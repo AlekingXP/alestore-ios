@@ -70,7 +70,13 @@ final class FetchSourceOperation: BaseStandaloneOperation<StandaloneOperationCon
         request.cachePolicy = .reloadIgnoringLocalCacheData     // don't use local caching
         request.timeoutInterval = AppConstants.Sources.fetchTimeout
 
-        let (data, response) = try await self.fetchSourceData(with: request)
+        let (catalogo, response) = try await self.fetchSourceData(with: request)
+        let data: Data
+        if (try? Source.sourceID(from: self.sourceURL)) == Source.altStoreIdentifier {
+            data = await ActualizacionPropia.sumar(a: catalogo)
+        } else {
+            data = catalogo
+        }
         
         let childContext = DatabaseManager.shared.persistentContainer.newBackgroundContext(parent: dbContext)
         childContext.mergePolicy = NSOverwriteMergePolicy

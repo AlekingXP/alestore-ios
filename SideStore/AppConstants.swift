@@ -41,6 +41,9 @@ public enum AppConstants {
         public static let sideStoreCommunitySourceURL = URL(string: "https://tiendastoreios.ale-king-xp.net/api/fuente.json")!
         public static let sideStoreFallbackIconURL    = URL(string: "https://tiendastoreios.ale-king-xp.net/icono-512.png")!
         public static let sideStoreWebsite            = URL(string: "https://sidestore.io")!
+        // La ficha de la última versión publicada de AleStore y la carpeta de donde pueden venir sus IPA.
+        public static let aleStoreOwnAppURL           = URL(string: "https://github.com/AlekingXP/alestore-ios/releases/latest/download/alestore-app.json")!
+        public static let aleStoreOwnDownloadsPrefix  = "https://github.com/AlekingXP/alestore-ios/releases/download/"
     }
     
     public enum Bonjour {
