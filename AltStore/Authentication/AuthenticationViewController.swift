@@ -129,6 +129,36 @@ final class AuthenticationViewController: UIViewController
 
 private extension AuthenticationViewController
 {
+    /// Los errores de Apple que se repiten, dichos en una frase y con lo que hay que hacer.
+    static func explained(_ error: NSError) -> NSError
+    {
+        let said = error.localizedDescription
+        func has(_ codes: [String]) -> Bool { codes.contains { (code: String) -> Bool in said.contains(code) } }
+
+        let text: String
+        if said.contains("<html>")
+        {
+            text = NSLocalizedString("Apple didn't accept the sign-in right now, and your password was not checked. Wait a few minutes and try again.", comment: "")
+        }
+        else if error.domain == NSURLErrorDomain && error.code == NSURLErrorBadServerResponse
+        {
+            text = NSLocalizedString("The server that helps AleStore sign in to Apple isn't answering, and your password was not sent. Pick another one in Settings › Anisette Servers, or try again later.", comment: "")
+        }
+        else if has(["-20101", "-22406"])
+        {
+            text = NSLocalizedString("Apple says the account or the password isn't right. Use the password of your Apple Account, the same one as for iCloud and the App Store.", comment: "") + "\n" + said
+        }
+        else if has(["-20970", "-29004"])
+        {
+            text = NSLocalizedString("Apple turned the sign-in down before checking your password, so don't change it. Look for a newer version of AleStore.", comment: "") + "\n" + said
+        }
+        else
+        {
+            return error
+        }
+        return NSError(domain: "AleStore.SignIn", code: error.code, userInfo: [NSLocalizedDescriptionKey: text])
+    }
+
     func update()
     {
         if let _ = self.validate()
@@ -183,18 +213,7 @@ private extension AuthenticationViewController
             case .failure(let error as NSError):
                 debugLog("AuthenticationViewController: Authentication failed with error: \(error)")
                 DispatchQueue.main.async {
-                    // Apple a veces contesta con una página de error entera: se dice en una frase, no se enseña el HTML
-                    let isErrorPage = error.localizedDescription.contains("<html>")
-                    let busy = NSLocalizedString("Apple didn't accept the sign-in right now, and your password was not checked. Wait a few minutes and try again.", comment: "")
-                    let noHelper = NSLocalizedString("The server that helps AleStore sign in to Apple isn't answering, and your password was not sent. Pick another one in Settings › Anisette Servers, or try again later.", comment: "")
-                    let isHelperDown = error.domain == NSURLErrorDomain && error.code == NSURLErrorBadServerResponse
-                    let wrong = NSLocalizedString("Apple says the account or the password isn't right. Use the password of your Apple Account, the same one as for iCloud and the App Store.", comment: "")
-                    let refused = NSLocalizedString("Apple turned the sign-in down before checking your password, so don't change it. Look for a newer version of AleStore.", comment: "")
-                    let said = error.localizedDescription
-                    let text = isErrorPage ? busy : isHelperDown ? noHelper
-                        : ["-20101", "-22406"].contains(where: said.contains) ? "\(wrong)\n\(said)"
-                        : ["-20970", "-29004"].contains(where: said.contains) ? "\(refused)\n\(said)" : nil
-                    let shown: NSError = text.map { NSError(domain: "AleStore.SignIn", code: error.code, userInfo: [NSLocalizedDescriptionKey: $0]) } ?? error
+                    let shown = Self.explained(error)
                     let toastView = ToastView(error: shown.withLocalizedTitle(NSLocalizedString("Failed to Sign In", comment: "")))
                     toastView.show(in: self)
                     toastView.backgroundColor = .white
