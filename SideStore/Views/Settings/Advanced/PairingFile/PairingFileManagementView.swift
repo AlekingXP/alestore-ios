@@ -323,7 +323,7 @@ struct PairingFileManagementView: View {
                 .font(.system(size: 22))
                 .foregroundColor(proto == .rppairing ? .cyan : .green)
 
-            Text(proto == .rppairing ? "Remote Pairing File" : "Lockdown Pairing File")
+            Text(LocalizedStringKey(proto == .rppairing ? "Remote Pairing File" : "Lockdown Pairing File"))
                 .font(.system(size: 16, weight: .bold))
                 .foregroundColor(.white)
 
@@ -361,7 +361,7 @@ struct PairingFileManagementView: View {
                 .font(.system(size: 22))
                 .foregroundColor(Color.white.opacity(0.3))
 
-            Text(proto == .rppairing ? "Remote Pairing File" : "Lockdown Pairing File")
+            Text(LocalizedStringKey(proto == .rppairing ? "Remote Pairing File" : "Lockdown Pairing File"))
                 .font(.system(size: 16, weight: .bold))
                 .foregroundColor(Color.white.opacity(0.8))
 

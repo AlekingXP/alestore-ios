@@ -108,7 +108,7 @@ public enum OperationError: LocalizedError, CustomNSError, Sendable, Equatable {
         case .openAppFailed(let name):
             return "AleStore was denied permission to launch \(name)."
         case .pairingNotComplete(let reason):
-            return "Pairing Required: \(reason)\n\nWithout a valid pairing file, AleStore operations cannot connect to your device. Please pair your device or import a valid pairing file."
+            return String(format: NSLocalizedString("The pairing file is missing. Go to Settings › Pairing, tap Remote Pairing File and choose it. Then close AleStore and open it again.\n\nDetail: %@", comment: ""), reason)
         case .pledgeInactive(let appName):
             return "Your pledge is no longer active. Please renew it to continue using \(appName) normally."
         case .SideJITIssue(let error):
