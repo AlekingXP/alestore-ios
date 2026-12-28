@@ -16,6 +16,7 @@ private extension Color {
 
 struct UserCustomizationsView: View {
     @State private var selectedBackend: GatewayBackend = selectedGatewayBackendCache
+    @State private var sonidosActivos: Bool = UserDefaults.standard.sonidosAlTocar
     @State private var isBackgroundServiceEnabled: Bool = UserDefaults.standard.isBackgroundServiceEnabled
     @State private var selectedBackgroundServiceMode: BackgroundServiceMode = UserDefaults.standard.backgroundServiceMode
     @State private var useOnDeviceAnisette: Bool = UserDefaults.standard.useOnDeviceAnisette
@@ -105,6 +106,20 @@ struct UserCustomizationsView: View {
                         .padding(.horizontal, 16)
                         .padding(.vertical, 14)
                     }
+                    .background(Color.settingsRowBackground)
+                    .cornerRadius(14)
+                    
+                    toggleRow(
+                        title: NSLocalizedString("Sounds when tapping", comment: ""),
+                        subtitle: NSLocalizedString("The same ones as the web store. The iPhone's silent switch mutes them.", comment: ""),
+                        isOn: Binding(
+                            get: { sonidosActivos },
+                            set: { nuevo in
+                                sonidosActivos = nuevo
+                                UserDefaults.standard.sonidosAlTocar = nuevo
+                            }
+                        )
+                    )
                     .background(Color.settingsRowBackground)
                     .cornerRadius(14)
                 }

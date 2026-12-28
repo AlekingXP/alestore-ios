@@ -208,7 +208,7 @@ private extension AppDetailCollectionViewController
             
             cell.contentConfiguration = UIHostingConfiguration {
                 AppPermissionsCard(title: "Privacy",
-                                   description: String(format: NSLocalizedString("%@ may request access to the following:", comment: ""), self.app.name),
+                                   description: LocalizedStringKey(String(format: NSLocalizedString("%@ may request access to the following:", comment: ""), self.app.name)),
                                    tintColor: Color(uiColor: self.app.tintColor ?? .altPrimary),
                                    permissions: self.privacyPermissions)
             }

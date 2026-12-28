@@ -37,6 +37,8 @@ class ToastView: UIControl
     public let textLabel = UILabel()
     public let detailTextLabel = UILabel()
     public let activityIndicatorView = UIActivityIndicatorView(style: .medium)
+    
+    private var esError = false
 
     var presentationEdge: PresentationEdge = .bottom {
         didSet {
@@ -131,6 +133,7 @@ class ToastView: UIControl
         let detailText = ErrorProcessing(mode).getDescription(error: error)
 
         self.init(text: text, detailText: detailText)
+        self.esError = true
     }
 
     required init(coder aDecoder: NSCoder) {
@@ -325,6 +328,10 @@ class ToastView: UIControl
         }
 
         isShown = true
+        
+        if self.esError {
+            Sonidos.shared.suena(.mal)
+        }
 
         if opensErrorLog, case let configuration = UIImage.SymbolConfiguration(font: self.textLabel.font),
            let icon = UIImage(systemName: "chevron.right.circle", withConfiguration: configuration) {

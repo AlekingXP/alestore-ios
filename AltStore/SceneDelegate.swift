@@ -21,6 +21,8 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate
         // This delegate does not imply the connecting scene or session are new (see `application:configurationForConnectingSceneSession` instead).
         guard let _ = (scene as? UIWindowScene) else { return }
         
+        OidoDeToques.poner(en: self.window)
+        
         if let context = connectionOptions.urlContexts.first
         {
             URLHandler.shared.handle(context.url)
@@ -53,6 +55,9 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate
         }
 
         Task.detached { await AppBootManager.shared.resumeIfNeeded() }
+        
+        // por si la ventana aún no existía al conectar la escena
+        OidoDeToques.poner(en: self.window)
         
         if DatabaseManager.shared.isStarted {
             Task {

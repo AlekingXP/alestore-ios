@@ -449,6 +449,7 @@ final class AppManager: ObservableObject, @unchecked Sendable
                  completionHandler: @escaping (Result<InstalledApp, Error>) -> Void) -> RefreshGroup
     {
         debugLog("[AppManager] install() called for target: \(target)")
+        let pideLaPantalla = presentingViewController != nil
         let pipelineHandler = self.makePipelineHandler(presentingViewController: presentingViewController)
         let dbContext = self.getValidDbContext(dbBackgroundContext ?? context?.dbBackgroundContext)
 
@@ -463,6 +464,11 @@ final class AppManager: ObservableObject, @unchecked Sendable
                    installedApp.bundleIdentifier != StoreApp.altstoreAppID {
                     Task { @MainActor in
                         UIApplication.shared.open(installedApp.openAppURL)
+                    }
+                }
+                if case .success = result, pideLaPantalla {
+                    Task { @MainActor in
+                        Sonidos.shared.suena(.bien)
                     }
                 }
                 completionHandler(result)

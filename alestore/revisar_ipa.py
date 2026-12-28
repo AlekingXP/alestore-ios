@@ -43,6 +43,9 @@ pide(any("mobiledevicepairing" in str(t.get("UTTypeTagSpecification")) for t in 
      "abre archivos de emparejamiento")
 pide("es.lproj/Localizable.strings" in [n[len(app):] for n in nombres], "trae los textos en español")
 pide(b"X-Apple-Client-App-Name" in programa, "le dice a Apple qué app es")
+sonidos = [f"son-{n}.wav" for n in ("toque", "clic", "roce", "enciende", "apaga", "bien", "mal", *(f"gota-{k}" for k in range(5)))]
+faltan = [n for n in sonidos if app + n not in nombres]
+pide(not faltan, f"trae los sonidos {faltan or ''}")
 pide(app + "SideStore.conf" in nombres and b"127.0.0.1:51820" in z.read(app + "SideStore.conf"), "trae el túnel para WireGuard")
 ay = [n for n in nombres if n.endswith("SideBackup.ipa")]
 pide(len(ay) == 1, "trae el ayudante de respaldos")

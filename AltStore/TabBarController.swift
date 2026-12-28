@@ -806,6 +806,10 @@ extension TabBarController: UITabBarControllerDelegate
     func tabBarController(_ tabBarController: UITabBarController, didSelectTab selectedTab: UITab, previousTab: UITab?)
     {
         self.lastTabSelection = Date()
+        if selectedTab !== previousTab, let puesto = Tab.allCases.firstIndex(where: { $0.identifier == selectedTab.identifier })
+        {
+            Sonidos.shared.gota(puesto)
+        }
         if let root = (self.activeNavigationController)?.viewControllers.first, root.isViewLoaded
         {
             debugLog("[TabSwitch] \(selectedTab.identifier): sidebar \(self.sidebar.isHidden ? "hidden" : "shown"), margins [\(root.view.layoutMargins.left), \(root.view.layoutMargins.right)], safe left \(root.view.safeAreaInsets.left), width \(root.view.bounds.width)")
