@@ -7,7 +7,7 @@ La app de la tienda [AleStore](https://tiendastoreios.ale-king-xp.net). Firma la
 ## Qué necesita
 
 - iOS 15 o más nuevo y una cuenta de Apple. Con la gratuita, las apps vencen a los 7 días y caben 3 por iPhone, contando esta.
-- [LocalDevVPN](https://apps.apple.com/app/id6755608044), gratis en la App Store.
+- [WireGuard](https://apps.apple.com/app/id1441195209), gratis en la App Store. LocalDevVPN salió de la App Store en diciembre de 2026.
 - Emparejar el iPhone una vez. Desde iOS 27 se hace en el mismo iPhone; antes hace falta una computadora.
 
 ## Qué cambia frente a SideStore

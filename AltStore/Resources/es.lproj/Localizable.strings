@@ -321,7 +321,7 @@
 "%@ could not be backed up." = "%@ no se pudo respaldar.";
 "%@ could not be restored." = "%@ no se pudo restaurar.";
 "Import a valid mobiledevicepairing file." = "Importa un archivo de emparejamiento válido.";
-"Make sure LocalDevVPN is connected and running!" = "Revisa que LocalDevVPN esté conectada.";
+"Make sure the tunnel is on in WireGuard!" = "Revisa que el túnel esté encendido en WireGuard.";
 "Connect to a Wi-Fi network, Bridge or a Wired network connection!" = "Conéctate a un Wi-Fi o a una red por cable.";
 "The source “%@” is not supported by this version of AleStore." = "Esta versión de AleStore no admite la fuente “%@”.";
 "the bundle identifier %@" = "el identificador %@";
@@ -464,12 +464,13 @@
 "Select Pairing File" = "Elegir archivo";
 "How do I get a pairing file?" = "¿Cómo consigo ese archivo?";
 "Set Up Later" = "Hacerlo después";
-"LocalDevVPN" = "LocalDevVPN";
-"AleStore communicates with on-device services over a local loopback VPN. Enable LocalDevVPN before verifying." = "AleStore habla con tu iPhone por una VPN local. Conecta LocalDevVPN antes de comprobar.";
-"LocalDevVPN is connected." = "LocalDevVPN está conectada.";
+"Local VPN" = "VPN local";
+"AleStore talks to this iPhone through a tunnel that never leaves it. Get WireGuard, add the tunnel and turn it on. If you already have one called Loopback or SideStore, turn that one on." = "AleStore habla con este iPhone por un túnel que nunca sale de él. Baja WireGuard, agrega el túnel y enciéndelo. Si ya tienes uno llamado Loopback o SideStore, enciende ese.";
+"The tunnel is on." = "El túnel está encendido.";
 "Verify VPN" = "Comprobar VPN";
-"Get LocalDevVPN on App Store" = "Bajar LocalDevVPN de la App Store";
-"LocalDevVPN is not installed on this device." = "LocalDevVPN no está instalada.";
+"Get WireGuard" = "Bajar WireGuard";
+"Add the tunnel" = "Agregar el túnel";
+"The tunnel is off. Turn it on in WireGuard and come back." = "El túnel está apagado. Enciéndelo en WireGuard y vuelve.";
 "Apple ID" = "Cuenta de Apple";
 "AleStore requires an Apple ID to create development certificates and provisioning profiles for signing apps." = "AleStore necesita una cuenta de Apple para crear el certificado y los perfiles con que se firman las apps.";
 "Signed in" = "Ya entraste";
@@ -544,11 +545,11 @@
 "Launch AleStore" = "Abre AleStore";
 "Leave AleStore running in the background on your idevice." = "Déjala abierta en segundo plano en tu iPhone.";
 "Connect to Wi-Fi and VPN" = "Conecta el Wi-Fi y la VPN";
-"Enable LocalDevVPN and use Sidestore on the go." = "Enciende LocalDevVPN para usar AleStore donde estés.";
+"Turn on WireGuard to use AleStore anywhere." = "Enciende WireGuard para usar AleStore.";
 "Download Apps" = "Descarga apps";
 "Browse and download apps directly from AleStore." = "Búscalas y descárgalas desde AleStore.";
 "Apps Refresh Automatically" = "Las apps se renuevan";
-"Apps are refreshed in the background while you are on LocalDevVPN!" = "AleStore lo intenta en segundo plano si LocalDevVPN está encendida. iOS decide cuándo.";
+"Apps are refreshed in the background while WireGuard is on." = "AleStore lo intenta en segundo plano si WireGuard está encendida. iOS decide cuándo.";
 "Got it" = "Entendido";
 "How it works" = "Cómo funciona";
 "Resign AleStore" = "Volver a firmar AleStore";
@@ -597,3 +598,5 @@
 "Follow us on Twitter!" = "SideStore en Twitter";
 "Follow us on Instagram!" = "SideStore en Instagram";
 "Version Notes" = "Notas de la versión";
+"The tunnel is off. Open WireGuard, turn on the AleStore tunnel (or Loopback) and try again with Wi-Fi on.\n\nDetail: %@" = "El túnel está apagado. Abre WireGuard, enciende el túnel de AleStore (o Loopback) y prueba otra vez con el Wi-Fi encendido.\n\nDetalle: %@";
+"AleStore can't reach this iPhone through the tunnel. Close SideStore and siboot completely, check that WireGuard is on, and open AleStore again.\n\nDetail: %@" = "AleStore no logra hablar con este iPhone por el túnel. Cierra SideStore y siboot del todo, revisa que WireGuard esté encendido y abre AleStore otra vez.\n\nDetalle: %@";

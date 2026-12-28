@@ -84,7 +84,7 @@ public enum OperationError: LocalizedError, CustomNSError, Sendable, Equatable {
         case .invalidResponse(let reason):
             return "Invalid server response: \(reason)"
         case .invalidVPN(let reason):
-            return "VPN Connection Error:\n\(reason)\n\nPlease make sure LocalDevVPN is connected and running properly."
+            return String(format: NSLocalizedString("The tunnel is off. Open WireGuard, turn on the AleStore tunnel (or Loopback) and try again with Wi-Fi on.\n\nDetail: %@", comment: ""), reason)
         case .minimuxerNotStarted(let reason):
             return "Minimuxer has not been started yet: \(reason)\n\nPlease complete pairing or start minimuxer before performing operations."
         case .missingAppBundle(let reason):
@@ -100,9 +100,9 @@ public enum OperationError: LocalizedError, CustomNSError, Sendable, Equatable {
         case .noConnection(let reason):
             return "Network Connection Error:\n\(reason)\n\nPlease connect to Wi-Fi before attempting further operations."
         case .noDevice(let reason):
-            return "AleStore is unable to reach the device endpoint:\n\(reason)\n\nPlease check your Connection Configuration in Settings."
+            return String(format: NSLocalizedString("AleStore can't reach this iPhone through the tunnel. Close SideStore and siboot completely, check that WireGuard is on, and open AleStore again.\n\nDetail: %@", comment: ""), reason)
         case .noVPN(let reason):
-            return "VPN Connection Error:\n\(reason)\n\nPlease make sure LocalDevVPN is connected and running properly."
+            return String(format: NSLocalizedString("The tunnel is off. Open WireGuard, turn on the AleStore tunnel (or Loopback) and try again with Wi-Fi on.\n\nDetail: %@", comment: ""), reason)
         case .notReachable(let reason):
             return reason.isEmpty ? "Device is not reachable at the specified IP or Endpoint." : reason
         case .openAppFailed(let name):
@@ -131,7 +131,7 @@ public enum OperationError: LocalizedError, CustomNSError, Sendable, Equatable {
         case .invalidPairingFile:
             return NSLocalizedString("Import a valid mobiledevicepairing file.", comment: "")
         case .invalidVPN, .noVPN:
-            return NSLocalizedString("Make sure LocalDevVPN is connected and running!", comment: "")
+            return NSLocalizedString("Make sure the tunnel is on in WireGuard!", comment: "")
         case .noConnection:
             return NSLocalizedString("Connect to a Wi-Fi network, Bridge or a Wired network connection!", comment: "")
         default:

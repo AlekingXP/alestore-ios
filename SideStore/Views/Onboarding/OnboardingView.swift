@@ -328,33 +328,20 @@ private struct LocalDevVPNStep: View {
     @State private var isConnected = false
     @State private var errorMessage: String? = nil
 
-    private let vpnSchemeURL = URL(string: "localdevvpn://")!
-    private let vpnConnectURL = URL(string: "localdevvpn://enable?scheme=sidestore")!
-    private let appStoreURL = URL(string: "https://apps.apple.com/app/localdevvpn/id6755608044")!
+    @State private var tunnelURL: URL? = nil
 
-    private var isInstalled: Bool {
-        UIApplication.shared.canOpenURL(vpnSchemeURL)
-    }
+    private let appStoreURL = URL(string: "https://apps.apple.com/app/wireguard/id1441195209")!
 
     var body: some View {
         VStack(spacing: 24) {
             Spacer()
 
             ZStack(alignment: .bottomTrailing) {
-                if let uiImage = UIImage(named: "LocalDevVPN") {
-                    Image(uiImage: uiImage)
-                        .resizable()
-                        .aspectRatio(contentMode: .fit)
-                        .frame(width: 88, height: 88)
-                        .cornerRadius(20)
-                        .shadow(color: Color.black.opacity(0.15), radius: 8, x: 0, y: 4)
-                } else {
-                    Image(systemName: "network")
-                        .resizable()
-                        .aspectRatio(contentMode: .fit)
-                        .frame(width: 80, height: 80)
-                        .foregroundColor(.accentColor)
-                }
+                Image(systemName: "network")
+                    .resizable()
+                    .aspectRatio(contentMode: .fit)
+                    .frame(width: 80, height: 80)
+                    .foregroundColor(.accentColor)
 
                 if isConnected {
                     Image(systemName: "checkmark.circle.fill")
@@ -372,10 +359,10 @@ private struct LocalDevVPNStep: View {
             .animation(.easeInOut, value: isConnected)
 
             VStack(spacing: 8) {
-                Text(NSLocalizedString("LocalDevVPN", comment: ""))
+                Text(NSLocalizedString("Local VPN", comment: ""))
                     .font(.system(size: 28, weight: .bold))
 
-                Text(NSLocalizedString("AleStore communicates with on-device services over a local loopback VPN. Enable LocalDevVPN before verifying.", comment: ""))
+                Text(NSLocalizedString("AleStore talks to this iPhone through a tunnel that never leaves it. Get WireGuard, add the tunnel and turn it on. If you already have one called Loopback or SideStore, turn that one on.", comment: ""))
                     .font(.subheadline)
                     .foregroundColor(.secondary)
                     .multilineTextAlignment(.center)
@@ -386,7 +373,7 @@ private struct LocalDevVPNStep: View {
                 HStack(spacing: 8) {
                     Image(systemName: "checkmark.circle.fill")
                         .foregroundColor(.green)
-                    Text(NSLocalizedString("LocalDevVPN is connected.", comment: ""))
+                    Text(NSLocalizedString("The tunnel is on.", comment: ""))
                         .font(.footnote)
                         .foregroundColor(.secondary)
                 }
@@ -409,6 +396,21 @@ private struct LocalDevVPNStep: View {
                     }
                 }
 
+                #if !os(tvOS)
+                if !isConnected {
+                    HStack(spacing: 24) {
+                        SwiftUI.Button(action: { UIApplication.shared.open(appStoreURL) }) {
+                            SwiftUI.Label(NSLocalizedString("Get WireGuard", comment: ""), systemImage: "arrow.down.app")
+                        }
+                        SwiftUI.Button(action: { tunnelURL = Bundle.main.url(forResource: "SideStore", withExtension: "conf") }) {
+                            SwiftUI.Label(NSLocalizedString("Add the tunnel", comment: ""), systemImage: "square.and.arrow.up")
+                        }
+                    }
+                    .font(.subheadline.weight(.medium))
+                    .foregroundColor(.accentColor)
+                }
+                #endif
+
                 if let errorMessage {
                     VStack(spacing: 8) {
                         HStack(spacing: 6) {
@@ -419,19 +421,6 @@ private struct LocalDevVPNStep: View {
                                 .foregroundColor(.secondary)
                         }
                         .multilineTextAlignment(.center)
-
-                        if !isInstalled {
-                            SwiftUI.Button(action: {
-                                UIApplication.shared.open(appStoreURL)
-                            }) {
-                                HStack(spacing: 6) {
-                                    Image(systemName: "arrow.down.app")
-                                    Text(NSLocalizedString("Get LocalDevVPN on App Store", comment: ""))
-                                }
-                                .font(.subheadline.weight(.medium))
-                                .foregroundColor(.accentColor)
-                            }
-                        }
                     }
                     .padding(.horizontal, 16)
                 }
@@ -463,6 +452,13 @@ private struct LocalDevVPNStep: View {
             .padding(.horizontal, 24)
             .padding(.bottom, 16)
         }
+        #if !os(tvOS)
+        .sheet(isPresented: Binding(get: { tunnelURL != nil }, set: { if !$0 { tunnelURL = nil } })) {
+            if let tunnelURL {
+                ActivityViewController(activityItems: [tunnelURL])
+            }
+        }
+        #endif
         .onAppear {
             checkStatus()
         }
@@ -495,9 +491,6 @@ private struct LocalDevVPNStep: View {
             errorMessage = nil
         } else {
             isConnected = false
-            if isInstalled, errorMessage == NSLocalizedString("LocalDevVPN is not installed on this device.", comment: "") {
-                errorMessage = nil
-            }
         }
     }
 
@@ -508,20 +501,7 @@ private struct LocalDevVPNStep: View {
             return
         }
 
-        if isInstalled {
-            errorMessage = nil
-            UIApplication.shared.open(vpnConnectURL, options: [:]) { success in
-                if !success {
-                    errorMessage = NSLocalizedString("LocalDevVPN is not installed on this device.", comment: "")
-                }
-            }
-        } else {
-            UIApplication.shared.open(vpnConnectURL, options: [:]) { success in
-                if !success {
-                    errorMessage = NSLocalizedString("LocalDevVPN is not installed on this device.", comment: "")
-                }
-            }
-        }
+        errorMessage = NSLocalizedString("The tunnel is off. Turn it on in WireGuard and come back.", comment: "")
     }
 }
 
