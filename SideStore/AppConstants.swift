@@ -69,7 +69,8 @@ public enum AppConstants {
         public static var defaultODAMetadataURLString: String { defaultODAMetadataURL.absoluteString }
 
         // Proxied from upstream SideSign
-        public static let defaultClientInfo           = Constants.Anisette.defaultClientInfo
+        // Apple contesta 503 a quien dice «macOS;» desde el 20 de noviembre de 2026; el mismo equipo como «Mac OS X;» entra
+        public static let defaultClientInfo           = Constants.Anisette.defaultClientInfo.replacingOccurrences(of: "<macOS;", with: "<Mac OS X;")
         public static let defaultUserAgent            = Constants.Anisette.defaultUserAgent
 
         public enum URLs {

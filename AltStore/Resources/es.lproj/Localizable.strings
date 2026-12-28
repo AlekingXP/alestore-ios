@@ -600,3 +600,4 @@
 "Version Notes" = "Notas de la versión";
 "The tunnel is off. Open WireGuard, turn on the AleStore tunnel (or Loopback) and try again with Wi-Fi on.\n\nDetail: %@" = "El túnel está apagado. Abre WireGuard, enciende el túnel de AleStore (o Loopback) y prueba otra vez con el Wi-Fi encendido.\n\nDetalle: %@";
 "AleStore can't reach this iPhone through the tunnel. Close SideStore and siboot completely, check that WireGuard is on, and open AleStore again.\n\nDetail: %@" = "AleStore no logra hablar con este iPhone por el túnel. Cierra SideStore y siboot del todo, revisa que WireGuard esté encendido y abre AleStore otra vez.\n\nDetalle: %@";
+"Apple didn't accept the sign-in right now, and your password was not checked. Wait a few minutes and try again." = "Apple no aceptó la entrada en este momento, y no llegó a revisar tu clave. Espera unos minutos y prueba otra vez.";

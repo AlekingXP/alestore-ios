@@ -183,8 +183,11 @@ private extension AuthenticationViewController
             case .failure(let error as NSError):
                 debugLog("AuthenticationViewController: Authentication failed with error: \(error)")
                 DispatchQueue.main.async {
-                    let error = error.withLocalizedTitle(NSLocalizedString("Failed to Sign In", comment: ""))
-                    let toastView = ToastView(error: error)
+                    // Apple a veces contesta con una página de error entera: se dice en una frase, no se enseña el HTML
+                    let isErrorPage = error.localizedDescription.contains("<html>")
+                    let busy = NSLocalizedString("Apple didn't accept the sign-in right now, and your password was not checked. Wait a few minutes and try again.", comment: "")
+                    let shown: NSError = isErrorPage ? NSError(domain: "AleStore.SignIn", code: 503, userInfo: [NSLocalizedDescriptionKey: busy]) : error
+                    let toastView = ToastView(error: shown.withLocalizedTitle(NSLocalizedString("Failed to Sign In", comment: "")))
                     toastView.show(in: self)
                     toastView.backgroundColor = .white
                     toastView.textLabel.textColor = .altPrimary
