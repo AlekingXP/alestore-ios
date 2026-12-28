@@ -383,8 +383,12 @@ private extension NewsViewController
             self.placeholderView.activityIndicatorView.stopAnimating()
             
         case .success:
-            self.placeholderView.textLabel.isHidden = true
-            self.placeholderView.detailTextLabel.isHidden = true
+            // Solo se ve cuando la lista está vacía: mejor decirlo que dejar la pantalla en blanco.
+            self.placeholderView.textLabel.isHidden = false
+            self.placeholderView.detailTextLabel.isHidden = false
+            
+            self.placeholderView.textLabel.text = NSLocalizedString("No news yet", comment: "")
+            self.placeholderView.detailTextLabel.text = NSLocalizedString("New apps and new versions from the store show up here.", comment: "")
             
             self.retryButton.isHidden = true
             self.placeholderView.activityIndicatorView.stopAnimating()
