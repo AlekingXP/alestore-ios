@@ -148,7 +148,12 @@ private extension AuthenticationViewController
         {
             text = NSLocalizedString("Apple says the account or the password isn't right. Use the password of your Apple Account, the same one as for iCloud and the App Store.", comment: "") + "\n" + said
         }
-        else if has(["-20970", "-29004"])
+        else if has(["-20970"])
+        {
+            // el mismo número sale si el correo no existe y si Apple no acepta a la app
+            text = NSLocalizedString("Apple doesn't recognize that email. Check that it's spelled right, .com and not .con for example. If it is, don't change your password: look for a newer version of AleStore.", comment: "") + "\n" + said
+        }
+        else if has(["-29004"])
         {
             text = NSLocalizedString("Apple turned the sign-in down before checking your password, so don't change it. Look for a newer version of AleStore.", comment: "") + "\n" + said
         }
