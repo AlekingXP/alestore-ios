@@ -14,7 +14,7 @@ i = plistlib.loads(z.read(next(n for n in z.namelist() if re.fullmatch(r"Payload
 version = i["CFBundleShortVersionString"]
 if etiqueta != f"v{version}":
     sys.exit(f"La etiqueta es {etiqueta} y el IPA dice {version}")
-novedades = (pathlib.Path(__file__).parent / "NOVEDADES.txt").read_text(encoding="utf-8").strip()
+novedades = (pathlib.Path(__file__).parent / "NOVEDADES.md").read_text(encoding="utf-8").strip()
 json.dump({
     "name": "AleStore",
     "bundleIdentifier": i["CFBundleIdentifier"],

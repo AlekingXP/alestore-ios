@@ -57,5 +57,5 @@ jobs:
         run: |
           E="v$V"
           python3 alestore/ficha_propia.py "AleStore-$V.ipa" "$E" > alestore-app.json
-          { cat alestore/NOVEDADES.txt; printf '\n\nEl código de esta versión es la etiqueta %s.\n' "$E"; } > notas.md
+          { cat alestore/NOVEDADES.md; printf '\n\nEl código de esta versión es la etiqueta %s.\n' "$E"; } > notas.md
           gh release create "$E" "AleStore-$V.ipa" alestore-app.json --target "$GITHUB_SHA" --title "AleStore $V" --notes-file notas.md
