@@ -9,6 +9,7 @@
 import Foundation
 import UIKit
 import Minimuxer
+import MinimuxerCommon
 
 public final class AppBootManager {
     public static let shared = AppBootManager()
@@ -27,6 +28,11 @@ public final class AppBootManager {
         set { lock.withLock { cachedNeedsSideJITPrompt = newValue } }
     }
     
+    // siempre bajo `lock`
+    private var tunnelIsTaken = false
+    private var hasBooted = false
+    private var isResuming = false
+
     private init() {}
     
 
@@ -36,7 +42,7 @@ public final class AppBootManager {
         
         if UserDefaults.standard.enableEMPforWireguard {
             debugLog("[AppBootManager] Starting EMProxy before minimuxer...")
-            try await startEMProxy()
+            await self.answerTunnel()
         }
 
         let preferred = PairingFileManager.shared.preferredProtocol
@@ -104,9 +110,47 @@ public final class AppBootManager {
         }
     }
     
+    /// Contesta el túnel de WireGuard. Si otra app lo tiene (SideStore, SideInstaller, siboot), no detiene lo demás: se intenta otra vez al volver.
+    private nonisolated func answerTunnel() async {
+        do {
+            try await startEMProxy()
+            lock.withLock { tunnelIsTaken = false }
+        } catch {
+            debugLog("[AppBootManager] The tunnel is taken by another app: \(error)")
+            lock.withLock { tunnelIsTaken = true }
+        }
+    }
+
+    /// Al volver a la app, o al elegir el emparejamiento: arranca lo que antes no pudo arrancar.
+    public nonisolated func resumeIfNeeded() async {
+        #if !targetEnvironment(simulator)
+        let mayStart = lock.withLock { () -> Bool in
+            guard hasBooted, !isResuming else { return false }
+            isResuming = true
+            return true
+        }
+        guard mayStart else { return }
+        defer { lock.withLock { isResuming = false } }
+
+        if minimuxerPairingProtocol() == .unknown {
+            guard let pf = PairingFileManager.shared.fetchPairingFile() else { return }
+            do {
+                try await self.startMinimuxer(pairingFile: pf)
+            } catch {
+                debugLog("[AppBootManager] resumeIfNeeded(): \(error)")
+            }
+        } else if lock.withLock({ tunnelIsTaken }) {
+            await self.answerTunnel()
+        }
+        #endif
+    }
+
     public nonisolated func performBootSequence() async {
         debugLog("[AppBootManager] performBootSequence() entered")
-        defer { debugLog("[AppBootManager] performBootSequence() exited") }
+        defer {
+            lock.withLock { hasBooted = true }
+            debugLog("[AppBootManager] performBootSequence() exited")
+        }
         
         async let jitCheck: Void = {
             debugLog("[AppBootManager] performBootSequence(): JIT check starting")

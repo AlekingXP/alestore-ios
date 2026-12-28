@@ -57,7 +57,7 @@ final class PairingFileManager: NSObject {
         if let mode = persistedActiveProtocol, hasPairingFile(for: mode) {
             return true
         }
-        return false
+        return hasPairingFile(for: .rppairing) || hasPairingFile(for: .lockdown)
     }
 
     nonisolated func metadata(for mode: PairingProtocol) -> PairingFileMetadata {
@@ -91,10 +91,11 @@ final class PairingFileManager: NSObject {
         if let targetPreferred, let contents = fetchPairingFile(for: targetPreferred) {
             return contents
         }
-        if let persisted = persistedActiveProtocol {
-            return fetchPairingFile(for: persisted)
+        if let persisted = persistedActiveProtocol, let contents = fetchPairingFile(for: persisted) {
+            return contents
         }
-        return nil
+        // hay uno guardado aunque no conste cuál se usaba: sirve igual
+        return fetchPairingFile(for: .rppairing) ?? fetchPairingFile(for: .lockdown)
     }
     
     nonisolated func migratePairingFilesIfNeeded() {

@@ -51,6 +51,8 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate
             // dump sidebackup logs if any
             Task.detached { await AppDelegate.dumpSideBackupLogsIfNeeded() }
         }
+
+        Task.detached { await AppBootManager.shared.resumeIfNeeded() }
         
         if DatabaseManager.shared.isStarted {
             Task {

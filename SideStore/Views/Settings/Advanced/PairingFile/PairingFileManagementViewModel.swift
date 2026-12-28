@@ -55,6 +55,15 @@ public final class PairingFileManagementViewModel: ObservableObject {
         preferredProtocol = PairingFileManager.shared.preferredProtocol
     }
 
+    /// Usa enseguida el emparejamiento recién elegido, sin cerrar la app.
+    private func connect() {
+        refresh()
+        Task {
+            await AppBootManager.shared.resumeIfNeeded()
+            refresh()
+        }
+    }
+
     public func toggleGlobalHide() {
         isGlobalHideActive.toggle()
         if isGlobalHideActive {
@@ -82,7 +91,7 @@ public final class PairingFileManagementViewModel: ObservableObject {
                 do {
                     try PairingFileManager.shared.importPairingFile(from: url, preferred: targetImportMode)
                     targetImportMode = nil
-                    refresh()
+                    connect()
                 } catch {
                     activeAlert = .importError("Failed to import pairing file: \(error.localizedDescription)")
                 }
@@ -98,7 +107,7 @@ public final class PairingFileManagementViewModel: ObservableObject {
             do {
                 try PairingFileManager.shared.importPairingFile(from: url, preferred: parsed.mode)
                 targetImportMode = nil
-                refresh()
+                connect()
             } catch {
                 activeAlert = .importError("Failed to import pairing file: \(error.localizedDescription)")
             }
@@ -112,7 +121,7 @@ public final class PairingFileManagementViewModel: ObservableObject {
             PairingFileManager.shared.preferredProtocol = newProtocol
             try PairingFileManager.shared.importPairingFile(from: url, preferred: newProtocol)
             targetImportMode = nil
-            refresh()
+            connect()
         } catch {
             activeAlert = .importError("Failed to import pairing file: \(error.localizedDescription)")
         }
@@ -122,7 +131,7 @@ public final class PairingFileManagementViewModel: ObservableObject {
         do {
             try PairingFileManager.shared.importPairingFile(from: url, preferred: mode)
             targetImportMode = nil
-            refresh()
+            connect()
         } catch {
             activeAlert = .importError("Failed to import pairing file: \(error.localizedDescription)")
         }
