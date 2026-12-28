@@ -1,13 +1,20 @@
-# Compila AleStore para iPhone. Se lanza a mano, o al poner una etiqueta de versión, que además crea la versión descargable.
+# Compila AleStore para iPhone. Se lanza a mano. Con «publicar» marcado, o al poner una etiqueta de versión,
+# además crea la versión descargable, que es la que la app ya instalada se ofrece en «Mis apps».
 name: AleStore para iPhone
 on:
   workflow_dispatch:
+    inputs:
+      publicar:
+        description: "Publicar esta versión: crea la etiqueta vX.Y.Z y su descarga pública"
+        type: boolean
+        default: false
   push:
     tags: ["v[0-9]+.[0-9]+.[0-9]+"]
 permissions:
   contents: write
 concurrency:
-  group: ${{ github.ref }}
+  # Publicar va en su propio grupo: no cancela una compilación de prueba ni se deja cancelar por otra.
+  group: ${{ github.ref }}${{ inputs.publicar && '-publicar' || '' }}
   cancel-in-progress: true
 jobs:
   compilar:
@@ -43,10 +50,12 @@ jobs:
         with: { name: AleStore-ipa, path: AleStore-*.ipa, if-no-files-found: error }
       - name: Revisar el IPA
         run: python3 alestore/revisar_ipa.py "AleStore-$V.ipa"
-      - if: github.ref_type == 'tag'
+      - if: github.ref_type == 'tag' || inputs.publicar
         env: { GH_TOKEN: "${{ github.token }}" }
         # La ficha va junto al IPA: con ella la app ya instalada se ofrece esta versión en «Mis apps».
+        # Lanzado a mano, la etiqueta no existe todavía: la crea aquí mismo, en el commit que se compiló.
         run: |
-          python3 alestore/ficha_propia.py "AleStore-$V.ipa" "$GITHUB_REF_NAME" > alestore-app.json
-          { cat alestore/NOVEDADES.txt; printf '\n\nEl código de esta versión es la etiqueta %s.\n' "$GITHUB_REF_NAME"; } > notas.md
-          gh release create "$GITHUB_REF_NAME" "AleStore-$V.ipa" alestore-app.json --verify-tag --title "AleStore $V" --notes-file notas.md
+          E="v$V"
+          python3 alestore/ficha_propia.py "AleStore-$V.ipa" "$E" > alestore-app.json
+          { cat alestore/NOVEDADES.txt; printf '\n\nEl código de esta versión es la etiqueta %s.\n' "$E"; } > notas.md
+          gh release create "$E" "AleStore-$V.ipa" alestore-app.json --target "$GITHUB_SHA" --title "AleStore $V" --notes-file notas.md
