@@ -72,6 +72,9 @@ public enum AppConstants {
         // Apple contesta 503 a quien dice «macOS;» desde el 20 de noviembre de 2026; el mismo equipo como «Mac OS X;» entra
         public static let defaultClientInfo           = Constants.Anisette.defaultClientInfo.replacingOccurrences(of: "<macOS;", with: "<Mac OS X;")
         public static let defaultUserAgent            = Constants.Anisette.defaultUserAgent
+        /// Con cuál se registra una identidad nueva. No es de ninguna Mac: el cuarto carácter siempre es una letra.
+        /// Sin él, Apple rechaza casi todas desde el 20 de diciembre de 2026 (-29004).
+        public static let defaultIdentitySerial       = "C02000000000"
 
         public enum URLs {
             public static let grandSlamLookup = Constants.Anisette.URLs.grandSlamLookup

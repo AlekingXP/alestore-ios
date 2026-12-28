@@ -153,6 +153,16 @@ public actor AnisetteConfigManager {
         )
     }
 
+    /// Una identidad solo entra con el número con que se registró. Si cambió, se hace otra desde cero.
+    public func renewIdentityIfNeeded() {
+        let serial = makeRequestHeaders().serialNumber
+        guard Keychain.shared.adiSerial != serial else { return }
+        debugLog("[AnisetteConfigManager] Identity was made with another serial number. Making a new one.")
+        Keychain.shared.adiPb = nil
+        Keychain.shared.identifier = nil
+        Keychain.shared.adiSerial = serial
+    }
+
     public func makeRequestHeaders() -> AnisetteRequestHeaders {
         let config = loadConfig()
         return AnisetteRequestHeaders().with {
@@ -162,7 +172,8 @@ public actor AnisetteConfigManager {
             if let customDev = config.customDeviceID, !customDev.isEmpty { $0.deviceID = customDev }
             if let loc = config.customLocale, !loc.isEmpty { $0.locale = loc }
             if let tz = config.customTimeZone, !tz.isEmpty { $0.timeZone = tz }
-            if let serial = config.customSerialNumber, !serial.isEmpty { $0.serialNumber = serial }
+            let serial = config.customSerialNumber ?? ""
+            $0.serialNumber = serial.isEmpty ? AppConstants.Anisette.defaultIdentitySerial : serial
             if let routing = config.customRoutingInfo, !routing.isEmpty { $0.routingInfo = routing }
         }
     }

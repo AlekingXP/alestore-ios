@@ -188,7 +188,13 @@ private extension AuthenticationViewController
                     let busy = NSLocalizedString("Apple didn't accept the sign-in right now, and your password was not checked. Wait a few minutes and try again.", comment: "")
                     let noHelper = NSLocalizedString("The server that helps AleStore sign in to Apple isn't answering, and your password was not sent. Pick another one in Settings › Anisette Servers, or try again later.", comment: "")
                     let isHelperDown = error.domain == NSURLErrorDomain && error.code == NSURLErrorBadServerResponse
-                    let shown: NSError = isErrorPage || isHelperDown ? NSError(domain: "AleStore.SignIn", code: 503, userInfo: [NSLocalizedDescriptionKey: isErrorPage ? busy : noHelper]) : error
+                    let wrong = NSLocalizedString("Apple says the account or the password isn't right. Use the password of your Apple Account, the same one as for iCloud and the App Store.", comment: "")
+                    let refused = NSLocalizedString("Apple turned the sign-in down before checking your password, so don't change it. Look for a newer version of AleStore.", comment: "")
+                    let said = error.localizedDescription
+                    let text = isErrorPage ? busy : isHelperDown ? noHelper
+                        : ["-20101", "-22406"].contains(where: said.contains) ? "\(wrong)\n\(said)"
+                        : ["-20970", "-29004"].contains(where: said.contains) ? "\(refused)\n\(said)" : nil
+                    let shown: NSError = text.map { NSError(domain: "AleStore.SignIn", code: error.code, userInfo: [NSLocalizedDescriptionKey: $0]) } ?? error
                     let toastView = ToastView(error: shown.withLocalizedTitle(NSLocalizedString("Failed to Sign In", comment: "")))
                     toastView.show(in: self)
                     toastView.backgroundColor = .white

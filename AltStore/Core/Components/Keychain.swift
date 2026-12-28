@@ -78,6 +78,10 @@ public class Keychain
     
     @KeychainItem(key: "identifier")
     public var identifier: String?
+
+    /// El número de serie con que se registró la identidad de `identifier` y `adiPb`.
+    @KeychainItem(key: "adiSerial")
+    public var adiSerial: String?
     
     @KeychainItem(key: "adiPb")
     public var adiPb: String?

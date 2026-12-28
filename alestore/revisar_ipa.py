@@ -42,6 +42,7 @@ pide(i.get("UIFileSharingEnabled") is True and i.get("LSSupportsOpeningDocuments
 pide(any("mobiledevicepairing" in str(t.get("UTTypeTagSpecification")) for t in i.get("UTImportedTypeDeclarations", [])),
      "abre archivos de emparejamiento")
 pide("es.lproj/Localizable.strings" in [n[len(app):] for n in nombres], "trae los textos en español")
+pide(b"X-Apple-Client-App-Name" in programa, "le dice a Apple qué app es")
 pide(app + "SideStore.conf" in nombres and b"127.0.0.1:51820" in z.read(app + "SideStore.conf"), "trae el túnel para WireGuard")
 ay = [n for n in nombres if n.endswith("SideBackup.ipa")]
 pide(len(ay) == 1, "trae el ayudante de respaldos")

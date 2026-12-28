@@ -1,0 +1,16 @@
+diff --git a/Sources/DeveloperPortal/Authentication.swift b/Sources/DeveloperPortal/Authentication.swift
+index 0b8e0f2..103454d 100644
+--- a/Sources/DeveloperPortal/Authentication.swift
++++ b/Sources/DeveloperPortal/Authentication.swift
+@@ -326,6 +326,11 @@ public extension DeveloperPortal {
+         ]
+         headers.forEach { request.setValue($1, forHTTPHeaderField: $0) }
+ 
++        // Desde el 25 de diciembre de 2026 Apple contesta -20970 si estos dos pasos no dicen qué app los pide
++        if let step = requestParameters["o"] as? String, step == "init" || step == "complete" {
++            request.setValue("AleStore", forHTTPHeaderField: "X-Apple-Client-App-Name")
++        }
++
+         if let allHeaders = request.allHTTPHeaderFields {
+             verboseLog("[SideSign] sendAuthenticationRequest HTTP headers: \(prettyJSONString(from: sanitizeHeadersForLogging(allHeaders)))")
+         }
