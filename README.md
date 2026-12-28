@@ -23,7 +23,7 @@ La lista exacta es `git diff a6cb0e7`.
 ## Qué sale del iPhone
 
 - **La clave de Apple** va a Apple. No pasa por AleStore.
-- **Los datos con que Apple reconoce el aparato** se piden al servidor `new.ani.sidestore.io`, de la comunidad de SideStore. Se puede cambiar en Ajustes.
+- **Los datos con que Apple reconoce el aparato** se piden al servidor `new.ani.sidestore.io`, de la comunidad de SideStore, o a `mac-ani.jkcoxson.com` si el primero no contesta. Se puede cambiar en Ajustes.
 - **La lista de fuentes conocidas y bloqueadas** se lee de `sidestore.io`.
 - **El catálogo y las apps** salen de `tiendastoreios.ale-king-xp.net`.
 

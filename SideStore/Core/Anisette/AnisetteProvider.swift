@@ -35,9 +35,13 @@ enum AnisetteProvider {
         let identifier = await AnisetteConfigManager.shared.resolveDeviceIdentifier()
         let headers = await AnisetteConfigManager.shared.makeRequestHeaders()
 
+        let rotates = !UserDefaults.standard.disableAnisetteRotation
+        // lo que ya se registró con un servidor no sirve en otro: el de respaldo solo entra mientras no hay nada registrado
+        let backup = existingBlob == nil ? [URL(string: AppConstants.Anisette.Servers.backupServerURL)!].filter { $0 != servers[startIndex] } : []
+
         let (anisetteData, newAdiBlob) = try await provider.fetchAnisetteDataWithFailover(
-            servers: UserDefaults.standard.disableAnisetteRotation ? [servers[startIndex]] : servers,
-            startIndex: startIndex,
+            servers: rotates ? servers : [servers[startIndex]] + backup,
+            startIndex: rotates ? startIndex : 0,
             identifier: identifier,
             existingAdiBlob: existingBlob,
             headers: headers,

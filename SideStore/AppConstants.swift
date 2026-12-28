@@ -98,6 +98,8 @@ public enum AppConstants {
         public enum Servers {
             public static let defaultSource        = "https://servers.sidestore.io/servers.json"
             public static let defaultServerURL     = "https://new.ani.sidestore.io"
+            // si el elegido no contesta al entrar por primera vez, se prueba este: también corre en una Mac
+            public static let backupServerURL      = "https://mac-ani.jkcoxson.com"
             public static let connectivityCheckURL = URL(string: "https://www.apple.com/library/test/success.html")!
         }
 
