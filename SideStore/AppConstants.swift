@@ -38,8 +38,8 @@ public enum AppConstants {
     public enum Sources {
         public static let fetchTimeout: TimeInterval  = 3.0
         public static let defaultSourcesURL           = URL(string: "https://sidestore.io/default-sources")!
-        public static let sideStoreCommunitySourceURL = URL(string: "https://sidestore.io/apps-v2.json/")!
-        public static let sideStoreFallbackIconURL    = URL(string: "https://sidestore.io/apps-v2.json/apps/sidestore/icon.png")!
+        public static let sideStoreCommunitySourceURL = URL(string: "https://tiendastoreios.ale-king-xp.net/api/fuente.json")!
+        public static let sideStoreFallbackIconURL    = URL(string: "https://tiendastoreios.ale-king-xp.net/icono-512.png")!
         public static let sideStoreWebsite            = URL(string: "https://sidestore.io")!
     }
     
@@ -96,7 +96,7 @@ public enum AppConstants {
 
         public enum Servers {
             public static let defaultSource        = "https://servers.sidestore.io/servers.json"
-            public static let defaultServerURL     = "https://ani.sidestore.io"
+            public static let defaultServerURL     = "https://new.ani.sidestore.io"
             public static let connectivityCheckURL = URL(string: "https://www.apple.com/library/test/success.html")!
         }
 
@@ -140,8 +140,8 @@ public enum AppConstants {
         public static let errorCodesDocumentation   = URL(string: "https://docs.sidestore.io/docs/troubleshooting/error-codes")!
         public static let sideStoreWebsite          = URL(string: "https://sidestore.io")!
         public static let sideStoreGitHub           = URL(string: "https://github.com/SideStore")!
-        public static let sideStoreIssues           = URL(string: "https://github.com/SideStore/SideStore/issues")!
-        public static let sideStoreDiscord          = URL(string: "https://discord.gg/sidestore-949183273383395328")!
+        public static let sideStoreIssues           = URL(string: "https://github.com/AlekingXP/alestore-ios/issues")!
+        public static let sideStoreDiscord          = URL(string: "https://tiendastoreios.ale-king-xp.net")!
     }
 
     public enum Minimuxer {

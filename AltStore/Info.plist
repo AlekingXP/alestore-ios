@@ -3,9 +3,11 @@
 <plist version="1.0">
 <dict>
 	<key>ALTAnisetteURL</key>
-	<string>https://ani.sidestore.io</string>
+	<string>https://new.ani.sidestore.io</string>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
+	<key>CFBundleDisplayName</key>
+	<string>AleStore</string>
 	<key>CFBundleDocumentTypes</key>
 	<array>
 		<dict>
@@ -52,20 +54,20 @@
 			<key>CFBundleTypeRole</key>
 			<string>Editor</string>
 			<key>CFBundleURLName</key>
-			<string>SideStore General</string>
+			<string>AleStore</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
-				<string>sidestore</string>
+				<string>alestore</string>
 			</array>
 		</dict>
 		<dict>
 			<key>CFBundleTypeRole</key>
 			<string>Editor</string>
 			<key>CFBundleURLName</key>
-			<string>SideStore Backup</string>
+			<string>AleStore Backup</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
-				<string>sidestore-$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+				<string>alestore-$(PRODUCT_BUNDLE_IDENTIFIER)</string>
 			</array>
 		</dict>
 	</array>
@@ -78,8 +80,7 @@
 	</array>
 	<key>LSApplicationQueriesSchemes</key>
 	<array>
-		<string>sidestore-com.SideStore.SideStore</string>
-		<string>sidestore-com.SideStore.SideStore.Beta</string>
+		<string>alestore-net.ale-king-xp.alestore</string>
 		<string>localdevvpn</string>
 	</array>
 	<key>LSRequiresIPhoneOS</key>
@@ -164,7 +165,7 @@
 		<string>_vnc._tcp</string>
 	</array>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>SideStore can use local network access to discover Bonjour (mDNS) services on your network. This is not required for core functionality.</string>
+	<string>AleStore usa la red local para emparejar tu iPhone consigo mismo y poder instalar apps.</string>
 	<key>NSUserActivityTypes</key>
 	<array>
 		<string>RefreshAllIntent</string>
@@ -172,7 +173,7 @@
 	</array>
 	<key>OSLogPreferences</key>
 	<dict>
-		<key>com.SideStore.SideStore</key>
+		<key>net.ale-king-xp.alestore</key>
 		<dict>
 			<key>AltJIT</key>
 			<dict>

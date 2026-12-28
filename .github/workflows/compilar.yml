@@ -1,0 +1,45 @@
+# Compila AleStore para iPhone. Se lanza a mano, o al poner una etiqueta de versión, que además crea la versión descargable.
+name: AleStore para iPhone
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+permissions:
+  contents: write
+concurrency:
+  group: ${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  compilar:
+    runs-on: xcode-27
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with: { submodules: recursive }
+      - run: brew install ldid xcbeautify
+      - uses: maxim-lobanov/setup-xcode@v1.7.0
+        with: { xcode-version: "27.2" }
+      - name: Versión
+        run: |
+          V=$(sed -n 's/^MARKETING_VERSION = //p' Build.xcconfig)
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "v$V" != "$GITHUB_REF_NAME" ]; then
+            echo "La etiqueta es $GITHUB_REF_NAME y Build.xcconfig dice $V"; exit 1
+          fi
+          echo "V=$V" >> "$GITHUB_ENV"
+      - name: Compilar
+        run: |
+          set -o pipefail
+          mkdir -p build/logs
+          NSUnbufferedIO=YES make -B build 2>&1 | tee build/logs/compilar.log | xcbeautify --renderer github-actions
+          make fakesign ipa
+          mv SideStore.ipa "AleStore-$V.ipa"
+      - name: Revisar el IPA
+        run: python3 alestore/revisar_ipa.py "AleStore-$V.ipa"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: registro, path: build/logs, if-no-files-found: ignore }
+      - uses: actions/upload-artifact@v4
+        with: { name: AleStore-ipa, path: AleStore-*.ipa, if-no-files-found: error }
+      - if: github.ref_type == 'tag'
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: gh release create "$GITHUB_REF_NAME" "AleStore-$V.ipa" --verify-tag --title "AleStore $V" --notes "El código de esta versión es la etiqueta $GITHUB_REF_NAME."

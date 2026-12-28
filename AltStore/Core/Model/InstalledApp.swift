@@ -469,7 +469,7 @@ public extension InstalledApp
     
     class func openAppURL(targetBundleIdentifier: String) -> URL
     {
-        let openAppURL = URL(string: "sidestore-" + targetBundleIdentifier + "://")!
+        let openAppURL = URL(string: "alestore-" + targetBundleIdentifier + "://")!
         return openAppURL
     }
 }

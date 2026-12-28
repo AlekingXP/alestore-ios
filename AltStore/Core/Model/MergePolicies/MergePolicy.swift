@@ -281,7 +281,8 @@ extension MergePolicy{
                 
                 for app in databaseObject.apps
                 {
-                    if !bundleIdentifiers.contains(app.bundleIdentifier)
+                    // AleStore: the store itself stays even if its source doesn't list it, or it could no longer refresh itself.
+                    if !bundleIdentifiers.contains(app.bundleIdentifier) && app.bundleIdentifier != StoreApp.altstoreAppID
                     {
                         // No longer listed in Source, so remove it from database.
                         app.managedObjectContext?.delete(app)
@@ -395,7 +396,7 @@ extension MergePolicy{
                 }
                 catch
                 {
-                    let nsError = error.serialized(withFailure: NSLocalizedString("SideStore's database could not be saved.", comment: ""))
+                    let nsError = error.serialized(withFailure: NSLocalizedString("AleStore's database could not be saved.", comment: ""))
                     throw nsError
                 }
                 

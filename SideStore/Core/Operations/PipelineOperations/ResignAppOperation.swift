@@ -85,7 +85,7 @@ final class ResignAppOperation: BasePipelineOperation<InstallAppOperationContext
         var allURLSchemes = infoDictionary[Bundle.Info.urlTypes] as? [[String: Any]] ?? []
         allURLSchemes.removeAll { urlType in
             guard let schemes = urlType["CFBundleURLSchemes"] as? [String] else { return false }
-            return schemes.contains { $0.hasPrefix("sidestore-") }
+            return schemes.contains { $0.hasPrefix("alestore-") }
         }
         
         let altstoreURLScheme = ["CFBundleTypeRole": "Editor",

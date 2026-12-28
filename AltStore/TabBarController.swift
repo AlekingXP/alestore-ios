@@ -269,7 +269,7 @@ private extension TabBarController
             defaults.synchronize()
             
             // All five tabs, Settings included, are children so every one of them can be dragged in the sidebar.
-            let group = UITabGroup(title: "SideStore",
+            let group = UITabGroup(title: "AleStore",
                                    image: UIImage(systemName: "square.grid.2x2"),
                                    identifier: "group.main",
                                    children: tabs) { [weak self] _ in
