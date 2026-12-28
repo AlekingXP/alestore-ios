@@ -33,13 +33,14 @@ jobs:
           NSUnbufferedIO=YES make -B build 2>&1 | tee build/logs/compilar.log | xcbeautify --renderer github-actions
           make fakesign ipa
           mv SideStore.ipa "AleStore-$V.ipa"
-      - name: Revisar el IPA
-        run: python3 alestore/revisar_ipa.py "AleStore-$V.ipa"
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: registro, path: build/logs, if-no-files-found: ignore }
+      # Se guarda antes de revisarlo: si la revisión falla, se puede mirar sin compilar otra vez.
       - uses: actions/upload-artifact@v4
         with: { name: AleStore-ipa, path: AleStore-*.ipa, if-no-files-found: error }
+      - name: Revisar el IPA
+        run: python3 alestore/revisar_ipa.py "AleStore-$V.ipa"
       - if: github.ref_type == 'tag'
         env: { GH_TOKEN: "${{ github.token }}" }
         run: gh release create "$GITHUB_REF_NAME" "AleStore-$V.ipa" --verify-tag --title "AleStore $V" --notes "El código de esta versión es la etiqueta $GITHUB_REF_NAME."

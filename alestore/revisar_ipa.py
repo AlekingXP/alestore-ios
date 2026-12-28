@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Mira el IPA terminado: que sea AleStore, que el ayudante de respaldos le responda y que no lleve llaves."""
-import io, plistlib, re, sys, zipfile
+import io, plistlib, re, struct, sys, zipfile
 
 ID = "net.ale-king-xp.alestore"
 males = []
@@ -8,6 +8,25 @@ def pide(bien, que):
     print(("bien   " if bien else "FALLA  ") + que)
     if not bien:
         males.append(que)
+
+def cortos(programa):
+    """Los textos de 8 letras o más que Swift mete en el código en vez de guardarlos como texto.
+
+    Uno de hasta 15 letras viaja en dos registros: las primeras 8 letras se arman con MOVZ y tres MOVK. Buscar
+    `b"alestore-"` en el archivo no lo encuentra nunca, esté o no.
+    """
+    regs, salen = {}, set()
+    for (n,) in struct.iter_unpack("<I", programa[: len(programa) // 4 * 4]):
+        tipo = n & 0xFF800000
+        if tipo not in (0xD2800000, 0xF2800000):  # MOVZ y MOVK de 64 bits
+            continue
+        reg, trozo, valor = n & 31, n >> 21 & 3, n >> 5 & 0xFFFF
+        if tipo == 0xD2800000:
+            regs[reg] = {}
+        regs.setdefault(reg, {})[trozo] = valor
+        if len(regs[reg]) == 4:
+            salen.add(struct.pack("<4H", *(regs[reg][k] for k in range(4))))
+    return salen
 
 z = zipfile.ZipFile(sys.argv[1])
 nombres = z.namelist()
@@ -17,7 +36,11 @@ esquemas = [e for t in i.get("CFBundleURLTypes", []) for e in t.get("CFBundleURL
 pide(i["CFBundleIdentifier"] == ID, f"identificador {i['CFBundleIdentifier']}")
 pide(i.get("CFBundleDisplayName") == "AleStore", "se llama AleStore")
 pide(set(esquemas) == {"alestore", f"alestore-{ID}"}, f"abre sus propios enlaces: {esquemas}")
-pide(i.get("ALTPairingFile") is not None, "tiene el lugar del emparejamiento")
+programa = z.read(app + i["CFBundleExecutable"])
+pide(i.get("UIFileSharingEnabled") is True and i.get("LSSupportsOpeningDocumentsInPlace") is True
+     and b"ALTPairingFile.mobiledevicepairing" in programa, "la computadora puede dejarle el emparejamiento en Documentos")
+pide(any("mobiledevicepairing" in str(t.get("UTTypeTagSpecification")) for t in i.get("UTImportedTypeDeclarations", [])),
+     "abre archivos de emparejamiento")
 pide("es.lproj/Localizable.strings" in [n[len(app):] for n in nombres], "trae los textos en español")
 ay = [n for n in nombres if n.endswith("SideBackup.ipa")]
 pide(len(ay) == 1, "trae el ayudante de respaldos")
@@ -26,7 +49,8 @@ if ay:
     e = next(n for n in b.namelist() if re.fullmatch(r"Payload/[^/]+\.app/Info\.plist", n))
     d = plistlib.loads(b.read(e))
     pide(d["CFBundleIdentifier"].startswith(ID), f"el ayudante es de AleStore: {d['CFBundleIdentifier']}")
-    pide(b"alestore-" in b.read(e[: -len("Info.plist")] + d["CFBundleExecutable"]), "el ayudante responde a AleStore")
+    textos = cortos(b.read(e[: -len("Info.plist")] + d["CFBundleExecutable"]))
+    pide(b"alestore" in textos and b"sidestor" not in textos, "el ayudante responde a AleStore y no a SideStore")
 llaves = [n for n in nombres if re.search(r"\.(p12|pem|key|mobiledevicepairing|sideconf)$", n, re.I)]
 pide(not llaves, f"no lleva llaves ni emparejamientos {llaves or ''}")
 sys.exit(1 if males else 0)
