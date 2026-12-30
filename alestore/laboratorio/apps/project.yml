@@ -1,0 +1,284 @@
+# Un solo proyecto para todos los escenarios: cada app es un objetivo con su esquema.
+name: PruebasAleStore
+
+options:
+  deploymentTarget:
+    iOS: "15.0"
+  createIntermediateGroups: true
+
+# EQUIPO, PREFIJO y GRUPO salen de Ajustes.xcconfig, que pone quien compila.
+# construir.sh escribe además generado/Ajustes.swift, que este proyecto necesita para generarse.
+configFiles:
+  Debug: Ajustes.xcconfig
+  Release: Ajustes.xcconfig
+
+settings:
+  base:
+    DEVELOPMENT_TEAM: $(EQUIPO)
+    CODE_SIGN_STYLE: Automatic
+    SWIFT_VERSION: "5.0"
+
+targetTemplates:
+  App:
+    type: application
+    platform: iOS
+    sources:
+      - Fuentes/Comun/Marco.swift
+      - Fuentes/Comun/PerfilInstalado.swift
+    # El esquema compartido es lo que usa construir.sh con xcodebuild -scheme.
+    scheme:
+      gatherCoverageData: false
+    info:
+      path: generado/${target_name}-Info.plist
+      properties:
+        LSRequiresIPhoneOS: true
+        UILaunchScreen: {}
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: true
+
+  Extension:
+    type: app-extension
+    platform: iOS
+    info:
+      path: generado/${target_name}-Info.plist
+      properties:
+        CFBundleDisplayName: $(PRODUCT_NAME)
+
+targets:
+  # A. App básica, sin archivo de permisos.
+  PruebaA:
+    templates: [App]
+    sources:
+      - Fuentes/Apps/AppSencilla.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(PREFIJO).a
+    info:
+      properties:
+        AleEscenario: "A"
+        AleTitulo: "App básica sin capacidades adicionales"
+        AleNota: "Debe abrir y mostrar esta pantalla."
+
+  # B. App con un widget propio. Ninguno de los dos lleva archivo de permisos.
+  PruebaB:
+    templates: [App]
+    sources:
+      - Fuentes/Apps/AppSencilla.swift
+    dependencies:
+      - target: PruebaBWidget
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(PREFIJO).b
+    info:
+      properties:
+        AleEscenario: "B"
+        AleTitulo: "App con un widget propio, sin datos compartidos"
+        AleNota: "Añade el widget «Prueba B» a la pantalla de inicio. Debe mostrar la hora en que se cargó."
+
+  PruebaBWidget:
+    templates: [Extension]
+    sources:
+      - Fuentes/Extensiones/WidgetSencillo.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(PREFIJO).b.widget
+    info:
+      properties:
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+
+  # C. App con App Groups.
+  PruebaC:
+    templates: [App]
+    sources:
+      - Fuentes/Comun/GrupoCompartido.swift
+      - generado/Ajustes.swift
+      - Fuentes/Comun/SeccionContador.swift
+      - Fuentes/Apps/AppGrupo.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(PREFIJO).c
+        CODE_SIGN_ENTITLEMENTS: Permisos/PruebaC.entitlements
+    info:
+      properties:
+        AleEscenario: "C"
+        AleTitulo: "App con App Groups"
+        AleNota: "Debe salir «App Group disponible» y el contador debe sumar."
+
+  # D. App y widget que comparten un contador por el mismo App Group.
+  PruebaD:
+    templates: [App]
+    sources:
+      - Fuentes/Comun/GrupoCompartido.swift
+      - generado/Ajustes.swift
+      - Fuentes/Comun/SeccionContador.swift
+      - Fuentes/Apps/AppGrupo.swift
+    dependencies:
+      - target: PruebaDWidget
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(PREFIJO).d
+        CODE_SIGN_ENTITLEMENTS: Permisos/PruebaD.entitlements
+    scheme:
+      testTargets: [PruebaDEnPantalla]
+    info:
+      properties:
+        AleEscenario: "D"
+        AleTitulo: "App y widget que comparten un contador"
+        AleNota: "Suma en la app y mira el widget «Prueba D». Los dos deben mostrar el mismo número."
+
+  PruebaDWidget:
+    templates: [Extension]
+    sources:
+      - Fuentes/Comun/PerfilInstalado.swift
+      - Fuentes/Comun/GrupoCompartido.swift
+      - generado/Ajustes.swift
+      - Fuentes/Extensiones/WidgetContador.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(PREFIJO).d.widget
+        CODE_SIGN_ENTITLEMENTS: Permisos/PruebaDWidget.entitlements
+    info:
+      properties:
+        AleEscenario: "D"
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+
+  # Pone el widget de D en la pantalla de inicio de un simulador y comprueba que lee lo que escribió la app. Lo corre simulador.sh.
+  PruebaDEnPantalla:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - Fuentes/Pruebas/WidgetEnInicio.swift
+    dependencies:
+      - target: PruebaD
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(PREFIJO).pantalla
+        GENERATE_INFOPLIST_FILE: YES
+
+  # E. App que pide avisos push, una capacidad que el perfil de prueba no tiene.
+  PruebaE:
+    templates: [App]
+    sources:
+      - Fuentes/Apps/AppPush.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(PREFIJO).e
+        CODE_SIGN_ENTITLEMENTS: Permisos/PruebaE.entitlements
+    info:
+      properties:
+        AleEscenario: "E"
+        AleTitulo: "App que pide avisos push"
+        AleNota: "Con un perfil sin avisos push debe salir «Avisos push no disponibles»."
+        # Lo que declara una app que recibe avisos con la pantalla apagada. No pasa por el perfil.
+        UIBackgroundModes: [remote-notification]
+
+  # F. App con tres extensiones: widget y compartir usan el App Group, la de avisos no pide nada.
+  PruebaF:
+    templates: [App]
+    sources:
+      - Fuentes/Comun/GrupoCompartido.swift
+      - generado/Ajustes.swift
+      - Fuentes/Comun/SeccionContador.swift
+      - Fuentes/Apps/AppExtensiones.swift
+    dependencies:
+      - target: PruebaFWidget
+      - target: PruebaFCompartir
+      - target: PruebaFAviso
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(PREFIJO).f
+        CODE_SIGN_ENTITLEMENTS: Permisos/PruebaF.entitlements
+    info:
+      properties:
+        AleEscenario: "F"
+        AleTitulo: "App con varias extensiones propias"
+        AleNota: "Prueba el contador, el widget «Prueba F», compartir un texto con «Prueba F» y el aviso local."
+
+  PruebaFWidget:
+    templates: [Extension]
+    sources:
+      - Fuentes/Comun/PerfilInstalado.swift
+      - Fuentes/Comun/GrupoCompartido.swift
+      - generado/Ajustes.swift
+      - Fuentes/Extensiones/WidgetContador.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(PREFIJO).f.widget
+        CODE_SIGN_ENTITLEMENTS: Permisos/PruebaFWidget.entitlements
+    info:
+      properties:
+        AleEscenario: "F"
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+
+  PruebaFCompartir:
+    templates: [Extension]
+    sources:
+      - Fuentes/Comun/PerfilInstalado.swift
+      - Fuentes/Comun/GrupoCompartido.swift
+      - generado/Ajustes.swift
+      - Fuentes/Extensiones/Compartir.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(PREFIJO).f.compartir
+        CODE_SIGN_ENTITLEMENTS: Permisos/PruebaFCompartir.entitlements
+    info:
+      properties:
+        # Es el nombre que sale en la hoja de compartir.
+        CFBundleDisplayName: Prueba F
+        AleEscenario: "F"
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.share-services
+          NSExtensionPrincipalClass: CompartirViewController
+          NSExtensionAttributes:
+            NSExtensionActivationRule:
+              NSExtensionActivationSupportsText: true
+              NSExtensionActivationSupportsWebURLWithMaxCount: 1
+
+  PruebaFAviso:
+    templates: [Extension]
+    sources:
+      - Fuentes/Extensiones/AvisoContenido.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(PREFIJO).f.aviso
+    info:
+      properties:
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.usernotifications.content-extension
+          NSExtensionPrincipalClass: AvisoViewController
+          NSExtensionAttributes:
+            # La misma categoría que pone la app en el aviso local.
+            UNNotificationExtensionCategory: alestore.prueba
+            UNNotificationExtensionInitialContentSizeRatio: 0.3
+
+  # H. App para un perfil de identificador explícito: iCloud clave-valor no existe en un comodín.
+  PruebaH:
+    templates: [App]
+    sources:
+      - Fuentes/Apps/AppICloud.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(PREFIJO).h
+        CODE_SIGN_ENTITLEMENTS: Permisos/PruebaH.entitlements
+    info:
+      properties:
+        AleEscenario: "H"
+        AleTitulo: "App para un perfil de identificador explícito"
+        AleNota: "Abajo debe salir «Identificador explícito» y el almacén de iCloud debe responder."
+
+  # I. App para un perfil comodín: sin archivo de permisos.
+  PruebaI:
+    templates: [App]
+    sources:
+      - Fuentes/Apps/AppSencilla.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(PREFIJO).i
+    info:
+      properties:
+        AleEscenario: "I"
+        AleTitulo: "App para un perfil comodín"
+        AleNota: "Debe abrir firmada con un perfil comodín. Abajo se ve qué perfil trae."

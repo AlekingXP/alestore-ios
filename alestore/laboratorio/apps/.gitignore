@@ -1,0 +1,9 @@
+# Valores de quien compila: equipo, prefijo y grupo.
+Ajustes.xcconfig
+
+# Todo esto lo generan xcodegen, construir.sh y G/crear.sh.
+PruebasAleStore.xcodeproj/
+generado/
+compilado/
+salida/
+G/app/

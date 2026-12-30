@@ -1,4 +1,4 @@
-# Pruebas del motor de firma en un Mac. No compila la app ni publica nada.
+# Prueba el motor de firma y las apps de prueba en un Mac. No compila la app ni publica nada.
 # Corre en un corredor estándar de GitHub, que en un repositorio público no se cobra.
 name: Laboratorio de firma
 on:
@@ -22,3 +22,20 @@ jobs:
       - name: Qué dice codesign de lo que firma cada motor
         if: always()
         run: alestore/laboratorio/codesign.sh
+  apps:
+    runs-on: xcode-27
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - run: brew install xcodegen
+      - name: Una app y su widget, con distintas firmas, en un simulador
+        run: alestore/laboratorio/apps/simulador.sh pantalla
+      - name: Las apps de prueba, para firmarlas después con los dos motores
+        if: always()
+        run: alestore/laboratorio/apps/construir.sh
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: apps-de-prueba, path: alestore/laboratorio/apps/salida, if-no-files-found: ignore }
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with: { name: registros, path: alestore/laboratorio/apps/compilado/registros, if-no-files-found: ignore }

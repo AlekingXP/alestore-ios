@@ -106,3 +106,6 @@ scratch*.sh
 *.sh
 # Las novedades de cada versión de AleStore sí van: el flujo las publica con la versión.
 !alestore/NOVEDADES.md
+# El laboratorio de firma necesita sus guiones y su muestra.
+!alestore/laboratorio/**/*.sh
+!alestore/laboratorio/muestras/*.zip

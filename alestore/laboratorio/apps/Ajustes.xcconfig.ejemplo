@@ -1,0 +1,11 @@
+// Copia este archivo como Ajustes.xcconfig y pon tus valores. Ajustes.xcconfig no se sube al repositorio.
+// Los de aquí son inventados: no corresponden a ninguna cuenta.
+
+// Identificador de equipo de tu cuenta de Apple Developer (10 caracteres).
+EQUIPO = XXXXXXXXXX
+
+// Prefijo de los identificadores de app. Cada escenario le añade su letra: prefijo.a, prefijo.d.widget.
+PREFIJO = com.ejemplo.alestoreprueba
+
+// App Group que usan los escenarios C, D y F.
+GRUPO = group.com.ejemplo.alestoreprueba

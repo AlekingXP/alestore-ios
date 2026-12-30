@@ -368,14 +368,14 @@ private func fallas(_ r: Firma.Resultado, _ ruta: String) -> [String] { r.partes
 /// Lo firma este motor y lo revisa el de la tienda. Hace falta su programa: ALESTORE_NUCLEO=…/alestore-nucleo swift test
 @Suite(.enabled(if: ProcessInfo.processInfo.environment["ALESTORE_NUCLEO"] != nil)) struct Cruzada
 {
-    private struct Respuesta: Decodable
+    fileprivate struct Respuesta: Decodable
     {
         let bien: Bool
         let partes: [Firma.Parte]
         let archivos: Firma.Archivos
     }
     
-    private func verifica(_ e: Firma.Encargo, _ t: Taller) throws -> Respuesta
+    fileprivate func verifica(_ e: Firma.Encargo, _ t: Taller) throws -> Respuesta
     {
         for (nombre, x) in [("firmada", e.carpeta), ("original", e.original!)]
         {
@@ -407,6 +407,38 @@ private func fallas(_ r: Firma.Resultado, _ ruta: String) -> [String] { r.partes
             #expect(a.contenido == b.contenido, "\(a.ruta)")
             #expect(a.firma?.cdhash == b.firma?.cdhash && a.firma?.equipo == b.firma?.equipo && a.firma?.derFormato == b.firma?.derFormato && a.firma?.version == b.firma?.version)
             #expect(a.revisiones == b.revisiones, "\(a.ruta): \(a.revisiones ?? []) / \(b.revisiones ?? [])")
+        }
+    }
+}
+
+/// Una app de verdad, con certificado y perfiles inventados: ALESTORE_IPA_REAL=ruta. Si además está el programa de la tienda, la revisan los dos.
+@Suite(.enabled(if: ProcessInfo.processInfo.environment["ALESTORE_IPA_REAL"] != nil)) struct Real
+{
+    @Test func seFirmaEnteraYNadaMasCambia() throws
+    {
+        let t = try Taller(); defer { t.limpiar() }
+        let ipa = ProcessInfo.processInfo.environment["ALESTORE_IPA_REAL"]!
+        #expect(try Taller.corre(["unzip", "-q", ipa, "Payload/*", "-d", t.sitio.path]).bien)
+        let payload = t.sitio.appendingPathComponent("Payload")
+        let app = payload.appendingPathComponent(try FileManager.default.contentsOfDirectory(atPath: payload.path).first { $0.hasSuffix(".app") }!)
+        let original = t.sitio.appendingPathComponent("original.app")
+        try FileManager.default.copyItem(at: app, to: original)
+        
+        var e = Firma.Encargo(carpeta: app, original: original, p12: Taller.buena.p12, perfiles: [:], pedidos: [:])
+        for p in Firma.fichas(de: original, comprobar: false) where ["app", "extension"].contains(p.tipo) && !p.ruta.contains(".app/")
+        {
+            e.pedidos[p.paquete] = p.permisos ?? [:]
+            e.perfiles[p.paquete] = try t.perfil(p.identificador!, [Firma.grupos: (p.permisos?[Firma.grupos]?.textos ?? []).map { $0 + ".ABCDE12345" }])
+        }
+        let antes = Date()
+        let r = try Firma.firmar(e)
+        print("\(app.lastPathComponent): \(r.partes.count) partes, \(r.archivos!.iguales) archivos iguales, \(r.archivos!.programasFirmados) programas firmados, \(String(format: "%.1f", Date().timeIntervalSince(antes))) s, \(r.hallazgos.map { "\($0.codigo) \($0.parte)" })")
+        #expect(r.bien, "\(r.partes.filter { $0.estado != "bien" }.map { ($0.ruta, $0.revisiones ?? []) })")
+        #expect(r.archivos?.inesperados.isEmpty == true && r.comparacion?.cuenta["con_codigo_cambiado"] == 0)
+        if ProcessInfo.processInfo.environment["ALESTORE_NUCLEO"] != nil
+        {
+            let suyo = try Cruzada().verifica(e, t)
+            #expect(suyo.bien && suyo.partes.map(\.ruta) == r.partes.map(\.ruta) && zip(suyo.partes, r.partes).allSatisfy { $0.contenido == $1.contenido && $0.permisos == $1.permisos && $0.firma?.cdhash == $1.firma?.cdhash })
         }
     }
 }
