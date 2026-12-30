@@ -143,10 +143,20 @@ final class UserCustomizationOperation: BasePipelineOperation<InstallAppOperatio
             let authTeam = try await AuthManager.shared.getAuthenticatedTeam()
             let mainTargetID = context.targetBundleIdentifier
             self.setProgress(70)
+            
+            // El motor de AleStore enseña lo que la app pide, con lo que la persona ya le había cambiado, y no los permisos de la firma anterior.
+            let propio = !UserDefaults.standard.usaMotorAnterior
+            if propio, let installedApp = context.installedApp { context.cargarDecisiones(app: installedApp.resignedBundleIdentifier) }
+            let declara = { (parte: ALTApplication) in Firma.Valor.diccionario(parte.entitlements) }
+            let inicial = { (parte: ALTApplication, guardados: [String: any Sendable]?) -> [String: any Sendable] in
+                guard propio else { return guardados ?? parte.entitlements }
+                let suyos = declara(parte)
+                return (context.decisiones?.partes[parte.bundleIdentifier]?.aplicar(a: suyos) ?? suyos).mapValues(\.plist)
+            }
 
             let targets: [EntitlementsTarget]
             if let installedApp = context.installedApp {
-                let mainEntitlements = installedApp.customEntitlements ?? targetAppBundle.entitlements
+                let mainEntitlements = inicial(targetAppBundle, installedApp.customEntitlements)
                 var list: [EntitlementsTarget] = [
                     EntitlementsTarget(
                         id: mainTargetID,
@@ -158,7 +168,7 @@ final class UserCustomizationOperation: BasePipelineOperation<InstallAppOperatio
 
                 for ext in targetAppBundle.allAppBundles where ext.isExtension {
                     let matchingExtension = installedApp.appExtensions.first(where: { $0.bundleIdentifier == ext.bundleIdentifier })
-                    let extEntitlements = matchingExtension?.customEntitlements ?? ext.entitlements
+                    let extEntitlements = inicial(ext, matchingExtension?.customEntitlements)
                     list.append(
                         EntitlementsTarget(
                             id: ext.bundleIdentifier,
@@ -201,6 +211,12 @@ final class UserCustomizationOperation: BasePipelineOperation<InstallAppOperatio
 
             for (targetID, targetEntitlements) in result {
                 context.customEntitlementsByBundleID[targetID] = targetEntitlements
+            }
+            if propio {
+                context.decisiones = targetAppBundle.allAppBundles.reduce(into: context.decisiones ?? .init()) { d, parte in
+                    guard let editado = result[parte.isExtension ? parte.bundleIdentifier : mainTargetID] else { return }
+                    d.partes[parte.bundleIdentifier] = Firma.AMano(de: declara(parte), a: Firma.Valor.diccionario(editado))
+                }
             }
 
             if let mainEntitlements = result[mainTargetID] {

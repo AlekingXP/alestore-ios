@@ -92,6 +92,7 @@ final class TabBarController: UITabBarController
         NotificationCenter.default.addObserver(self, selector: #selector(TabBarController.importApp(_:)), name: AppDelegate.importAppDeepLinkNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(TabBarController.presentSources(_:)), name: AppDelegate.addSourceDeepLinkNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(TabBarController.openErrorLog(_:)), name: ToastView.openErrorLogNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(TabBarController.showSigningNotice(_:)), name: Firma.hayInforme, object: nil)
     }
     
     override func viewDidLoad() 
@@ -201,7 +202,21 @@ private extension TabBarController
     {
         self.select(.settings)
     }
-    
+
+    /// Una app quedó firmada con algo que la persona debe saber. Al tocar el aviso se abre su informe.
+    @objc func showSigningNotice(_ notification: Notification)
+    {
+        guard let id = notification.object as? String, let informe = Firma.informes.uno(id) else { return }
+
+        let aviso = ToastView(text: String(format: NSLocalizedString("%@ was signed, with something to know", comment: ""), informe.app.nombre),
+                              detailText: NSLocalizedString("Tap to see its report.", comment: ""))
+        aviso.addAction(UIAction { [weak self] _ in
+            guard let self else { return }
+            (self.presentedViewController ?? self).present(InformeDeFirmaView.pantalla(informe), animated: true)
+        }, for: .touchUpInside)
+        aviso.show(in: self)
+    }
+
     /// iPad on iOS 18+: rebuild the storyboard tabs as `UITab`s so the system offers the sidebar.
     /// The existing navigation controllers are reused as-is, so deep links and per-tab state keep working.
     /// iPhone and iPad on iOS 17 and earlier keep the regular tab bar.

@@ -68,11 +68,13 @@ final class InstallAppOperation: BasePipelineOperation<InstallAppOperationContex
                 authTeam: authTeam
             )
             self.context.installedApp = installedApp
+            self.context.cerrarInforme(error: nil)
             await CellularRefreshManager.shared.turnOnDataIfNeeded()
             return installedApp
         } catch {
+            self.context.cerrarInforme(error: error)
             await CellularRefreshManager.shared.turnOnDataIfNeeded()
-            throw error
+            throw Firma.explicar(error)
         }
     }
     

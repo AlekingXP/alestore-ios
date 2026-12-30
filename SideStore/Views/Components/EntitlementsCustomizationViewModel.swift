@@ -180,8 +180,9 @@ final class EntitlementsCustomizationViewModel: ObservableObject {
             return false
         }
         if teamType == .free {
+            // Apple da a una cuenta gratuita más de lo que SideStore dejaba: también HealthKit, HomeKit y Data Protection
             let allowed = teamType.allowedEntitlements ?? Entitlement.freeEntitlements
-            return allowed.map(\.rawValue).contains(key)
+            return allowed.map(\.rawValue).contains(key) || Firma.Contrato.capacidad(de: key)?.gratis == true
         }
         return true
     }

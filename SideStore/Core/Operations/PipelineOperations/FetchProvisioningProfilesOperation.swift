@@ -177,16 +177,39 @@ class FetchProvisioningProfilesOperation: BasePipelineOperation<InstallAppOperat
         let appID = try await self.registerAppID(for: targetAppBundle, name: preferredName, bundleIdentifier: bundleID, team: team)
         self.debugLog("[FetchProvisioningProfiles] App ID registered successfully: \(appID.bundleIdentifier) (\(appID.identifier))")
         
+        // Lo que hay que pedirle a Apple para esta parte. Con el motor anterior, lo que pedía SideStore.
+        let instalado = self.context.permisosInstalados(app: parentID, parte: bundleID)
+        var pide: [String: Firma.Valor]?
+        if !UserDefaults.standard.usaMotorAnterior {
+            if parentAppBundle == nil { self.context.cargarDecisiones(app: parentID) }
+            pide = self.context.pedido(id: targetAppBundle.bundleIdentifier, declara: Firma.Valor.diccionario(targetAppBundle.entitlements), instalado: instalado)
+        }
+        
         self.debugLog("[FetchProvisioningProfiles] Updating features for App ID \(appID.bundleIdentifier)...")
-        let updatedAppID = try await self.updateFeatures(for: appID, targetAppBundle: targetAppBundle, team: team)
+        let updatedAppID: ALTAppID
+        if let pide {
+            updatedAppID = try await self.activarCapacidades(for: appID, pide: pide, team: team)
+        } else {
+            updatedAppID = try await self.updateFeatures(for: appID, targetAppBundle: targetAppBundle, team: team)
+        }
         
         self.debugLog("[FetchProvisioningProfiles] Updating app groups for App ID \(updatedAppID.bundleIdentifier)...")
-        let groupAppID = try await self.updateAppGroups(for: updatedAppID, targetAppBundle: targetAppBundle, team: team)
+        let groupAppID = try await self.updateAppGroups(for: updatedAppID, targetAppBundle: targetAppBundle, team: team, pide: pide, instalados: instalado?[Firma.grupos]?.textos ?? [])
         
         verboseLog(targetAppBundle.dumpMachOInfo())
         self.debugLog("[FetchProvisioningProfiles] Fetching provisioning profile from Apple for App ID \(groupAppID.bundleIdentifier)...")
         let profile = try await DeveloperPortalProxy.shared.downloadProvisioningProfile(for: groupAppID, deviceType: DeveloperPortalProxy.currentDeviceType, team: team)
         self.debugLog("[FetchProvisioningProfiles] Provisioning profile fetched for \(groupAppID.bundleIdentifier) (Name: \(profile.name), Expiration: \(String(describing: profile.expirationDate)))")
+        
+        // estar activada en el portal no es estar autorizada: cuenta lo que el perfil trae
+        let trae = profile.entitlements
+        let registro = self.context.registroDeFirma
+        for clave in (pide ?? [:]).keys where Firma.Contrato.portal[clave] != nil && trae[clave] == nil && registro.faltas[clave] == nil {
+            registro.falta(clave, Firma.Falta(codigo: "ENT-011", detalle: "Se activó en el identificador, pero el perfil que devolvió Apple no la trae."))
+        }
+        if self.context.soloRenueva, pide != nil, let instalado {
+            self.context.revisarRenovacion(app: parentID, parte: bundleID, instalado: instalado, trae: Firma.Valor.diccionario(trae))
+        }
         return profile
     }
 }
@@ -299,7 +322,99 @@ private extension FetchProvisioningProfilesOperation{
         }
     }
     
-    func updateAppGroups(for appID: ALTAppID, targetAppBundle: ALTApplication, team: ALTTeam) async throws -> ALTAppID {
+    /// Activa en el identificador lo que la app pide y su tipo de cuenta admite. Lo que no se puede queda anotado para el informe.
+    func activarCapacidades(for appID: ALTAppID, pide: [String: Firma.Valor], team: ALTTeam) async throws -> ALTAppID {
+        guard let deSiempre = team.type.allowedFeatures else {
+            throw OperationError.invalidParameters("Cannot update features for unknown team type.")
+        }
+        let registro = self.context.registroDeFirma
+        // sin estas la app no funciona. Son también las que se activaban antes: si Apple no quiere las demás, se queda como estaba
+        var basicas = Dictionary(uniqueKeysWithValues: AppConstants.mandatoryFeatures.filter(deSiempre.contains).map { ($0, "true") })
+        var ampliadas: [(clave: String, feature: ALTFeature, valor: String)] = []
+        
+        for (clave, valor) in pide.sorted(by: { $0.key < $1.key }) where !Firma.Contrato.delSistema.contains(clave) {
+            if valor == .booleano(false) || valor.textos?.isEmpty == true { continue }
+            let capacidad = Firma.Contrato.capacidad(de: clave)
+            let heredada = ALTFeature(entitlement: ALTEntitlement(rawValue: clave))
+            guard let portal = Firma.Contrato.portal[clave] ?? heredada.map({ Firma.Portal(id: $0.rawValue, valores: [:]) }) else { continue }
+            
+            // la tabla de Apple no habla de algunas: esas se piden, y si Apple no las da, se dice
+            if team.type == .free, capacidad?.gratis != true, !Firma.Contrato.sinDato.contains(clave) {
+                registro.falta(clave, Firma.Falta(codigo: "ENT-010", detalle: "Apple no da «\(capacidad?.nombre ?? clave)» a una cuenta gratuita."))
+                continue
+            }
+            guard let pone = portal.valores.isEmpty ? "true" : valor.comoTexto.flatMap({ portal.valores[$0] }) else { continue }
+            if let heredada, heredada.rawValue == portal.id, deSiempre.contains(heredada) { basicas[heredada] = pone }
+            else { ampliadas.append((clave, ALTFeature(portal.id), pone)) }
+        }
+        
+        let todas = ampliadas.reduce(into: basicas) { $0[$1.feature] = $1.valor }
+        guard todas.contains(where: { (appID.features[$0.key] ?? "false") != $0.value }) else { return appID }
+        do {
+            return try await self.activar(todas, en: appID, team: team)
+        } catch {
+            guard !ampliadas.isEmpty else { throw error }
+            self.debugLog("[FetchProvisioningProfiles] Apple no aceptó todas las capacidades juntas (\(error.localizedDescription)). Se piden una por una.")
+        }
+        var actual = try await self.activar(basicas, en: appID, team: team)
+        for x in ampliadas {
+            do {
+                actual = try await self.activar([x.feature: x.valor], en: actual, team: team)
+            } catch {
+                registro.falta(x.clave, Firma.Falta(codigo: "ENT-011", detalle: "Apple no dejó activarla: \(error.localizedDescription)"))
+            }
+        }
+        return actual
+    }
+    
+    private func activar(_ features: [ALTFeature: String], en appID: ALTAppID, team: ALTTeam) async throws -> ALTAppID {
+        var pedido = appID
+        pedido.features = features
+        return try await DeveloperPortalProxy.shared.updateAppID(pedido, team: team)
+    }
+    
+    /// Con qué nombre se registra un grupo en la cuenta. La regla está en `Firma.nombreDeGrupo`.
+    private func nombre(de grupo: String, instalados: [String], appID: ALTAppID, targetAppBundle: ALTApplication, team: ALTTeam) async throws -> String {
+        let registrados = (self.context.sharedContext.appGroups ?? []).map { $0.groupIdentifier }
+        let regla = Firma.nombreDeGrupo(grupo, equipo: team.identifier, instalados: instalados, registrados: registrados, renueva: self.context.soloRenueva,
+                                        quiereOriginal: self.context.decisiones?.gruposOriginales == true, propio: grupo.contains(Bundle.baseAltStoreAppGroupID))
+        let registro = self.context.registroDeFirma
+        if regla.nombre == grupo || (instalados.contains(regla.nombre) && !regla.intentaOriginal) {
+            if regla.codigo == "GROUP-007", regla.nombre == grupo { registro.anotar(Firma.Hallazgo("GROUP-007", clave: Firma.grupos, detalle: grupo)) }
+            return regla.nombre
+        }
+        
+        // la corrección de mayúsculas de SideStore, que puede preguntar a la persona
+        let heredado = instalados.contains(regla.nombre) ? regla.nombre : try await self.adjustedGroupIdentifier(for: grupo, appID: appID, targetAppBundle: targetAppBundle, team: team)
+        guard heredado == regla.nombre, regla.intentaOriginal else { return heredado }
+        do {
+            _ = try await self.registrarGrupo(grupo, pedido: grupo, team: team)
+            registro.anotar(Firma.Hallazgo("GROUP-007", clave: Firma.grupos, detalle: grupo))
+            return grupo
+        } catch {
+            registro.anotar(Firma.Hallazgo("GROUP-008", clave: Firma.grupos, detalle: "\(grupo): \(error.localizedDescription)"))
+            return heredado
+        }
+    }
+    
+    /// Registra un grupo en la cuenta, una sola vez aunque lo pidan a la vez la app y sus extensiones.
+    private func registrarGrupo(_ identificador: String, pedido: String, team: ALTTeam) async throws -> ALTAppGroup {
+        // Not all characters are allowed in group names, so we replace periods with spaces (like Apple does).
+        let name = "AleStore " + pedido.replacingOccurrences(of: ".", with: " ")
+        return try await TaskChainCoalescer.shared.coalesce(key: "add_app_group_\(identificador)") {
+            // skip add if already added into shared by other tasks
+            if let existing = self.context.sharedContext.appGroups?.first(where: { $0.groupIdentifier == identificador }) {
+                return existing
+            }
+            let newGroup = try await DeveloperPortalProxy.shared.addAppGroup(name: name, groupIdentifier: identificador, team: team)
+            self.context.sharedContext.appendAppGroup(newGroup)
+            self.verboseLog("[FetchProvisioningProfiles] Created new App Group \(newGroup.groupIdentifier).")
+            return newGroup
+        }
+    }
+    
+    /// `pide`: lo que hay que pedir para esta parte, si firma el motor de AleStore. `instalados`: los grupos que ya lleva la app instalada.
+    func updateAppGroups(for appID: ALTAppID, targetAppBundle: ALTApplication, team: ALTTeam, pide: [String: Firma.Valor]?, instalados: [String]) async throws -> ALTAppID {
         let bundleID = targetAppBundle.bundleIdentifier
         var entitlements = self.context.customEntitlementsByBundleID[bundleID]
             ?? targetAppBundle.entitlements
@@ -307,7 +422,7 @@ private extension FetchProvisioningProfilesOperation{
             entitlements[key] = value
         }
                 
-        guard var applicationGroups = entitlements[ALTEntitlement.appGroups.rawValue] as? [String], !applicationGroups.isEmpty else {
+        guard var applicationGroups = pide.map({ $0[Firma.grupos]?.textos ?? [] }) ?? entitlements[ALTEntitlement.appGroups.rawValue] as? [String], !applicationGroups.isEmpty else {
             verboseLog("[FetchProvisioningProfiles] App ID \(appID.bundleIdentifier) has no app groups, skipping assignment.")
             // Assigning an App ID to an empty app group array fails,
             // so just do nothing if there are no app groups.
@@ -372,26 +487,17 @@ private extension FetchProvisioningProfilesOperation{
             var groups = [ALTAppGroup]()
             
             for groupIdentifier in applicationGroups {
-                let adjustedGroupIdentifier = try await self.adjustedGroupIdentifier(for: groupIdentifier, appID: appID, targetAppBundle: targetAppBundle, team: team)
+                let adjustedGroupIdentifier = pide == nil
+                    ? try await self.adjustedGroupIdentifier(for: groupIdentifier, appID: appID, targetAppBundle: targetAppBundle, team: team)
+                    : try await self.nombre(de: groupIdentifier, instalados: instalados, appID: appID, targetAppBundle: targetAppBundle, team: team)
                 guard seenGroupIDs.insert(adjustedGroupIdentifier).inserted else { continue }
                 
                 let group: ALTAppGroup
                 if let existing = self.context.sharedContext.appGroups?.first(where: { $0.groupIdentifier == adjustedGroupIdentifier }) {
                     group = existing
                 } else {
-                    // Not all characters are allowed in group names, so we replace periods with spaces (like Apple does).
-                    let name = "AleStore " + groupIdentifier.replacingOccurrences(of: ".", with: " ")
                     do {
-                        group = try await TaskChainCoalescer.shared.coalesce(key: "add_app_group_\(adjustedGroupIdentifier)") {
-                            // skip add if already added into shared by other tasks
-                            if let existing = self.context.sharedContext.appGroups?.first(where: { $0.groupIdentifier == adjustedGroupIdentifier }) {
-                                return existing
-                            }
-                            let newGroup = try await DeveloperPortalProxy.shared.addAppGroup(name: name, groupIdentifier: adjustedGroupIdentifier, team: team)
-                            self.context.sharedContext.appendAppGroup(newGroup)
-                            self.verboseLog("[FetchProvisioningProfiles] Created new App Group \(newGroup.groupIdentifier).")
-                            return newGroup
-                        }
+                        group = try await self.registrarGrupo(adjustedGroupIdentifier, pedido: groupIdentifier, team: team)
                     } catch {
                         self.debugLog("[FetchProvisioningProfiles] Failed to create new App Group \(adjustedGroupIdentifier). \(error.localizedDescription)")
                         throw error
@@ -419,6 +525,11 @@ private extension FetchProvisioningProfilesOperation{
             return groupIdentifier
         }
         #endif
+
+        // Al volver a firmar llega con el sufijo ya puesto. Añadirlo otra vez crea un grupo nuevo y vacío, y al renovar la app deja de abrir.
+        if groupIdentifier.hasSuffix("." + team.identifier) {
+            return groupIdentifier
+        }
 
         let rawGroupID = groupIdentifier.hasPrefix("group.") ? String(groupIdentifier.dropFirst("group.".count)) : groupIdentifier
         let targetBundleID = targetAppBundle.bundleIdentifier

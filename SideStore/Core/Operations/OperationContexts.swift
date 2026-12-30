@@ -311,6 +311,11 @@ class InstallAppOperationContext: PipelineOperationContext
     var appBundleFingerprint: String?
     var releaseTrack: ReleaseTrack?
     var additionalEntitlements: [ALTEntitlement: any Sendable] = [:]
+
+    // Firma de AleStore: lo que se averigua por el camino, lo que la persona decidió y el informe del final.
+    var registroDeFirma = Firma.Registro()
+    var decisiones: Firma.Decisiones?
+    var informeDeFirma: Firma.Informe?
     
     var beginInstallationHandler: ((InstalledApp) -> Void)?
 

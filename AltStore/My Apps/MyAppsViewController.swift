@@ -1899,6 +1899,23 @@ private extension MyAppsViewController
         self.present(alertController, animated: true)
     }
     
+    /// El informe de la última firma, con la opción de volver a firmar con los grupos que la app necesita.
+    func showSigningReport(for installedApp: InstalledApp)
+    {
+        guard let informe = Firma.informes.uno(installedApp.resignedBundleIdentifier) else { return }
+
+        let pantalla = InformeDeFirmaView.pantalla(informe) { [weak self] gruposOriginales in
+            guard let self else { return }
+            do
+            {
+                try Firma.apuntarGrupos(de: informe, originales: gruposOriginales)
+                self.resign(installedApp)
+            }
+            catch { ToastView(error: error).show(in: self) }
+        }
+        self.present(pantalla, animated: true)
+    }
+
     func showAppInfo(_ installedApp: InstalledApp)
     {
         let appInfoView = AppInfoView(installedApp: installedApp)
@@ -2519,8 +2536,15 @@ extension MyAppsViewController
             #endif
         }
         
+        if Firma.informes.hay(installedApp.resignedBundleIdentifier)
+        {
+            actions.append(UIAction(title: NSLocalizedString("Signing Report", comment: ""), image: UIImage(systemName: "checkmark.seal")) { [weak self] (action) in
+                self?.showSigningReport(for: installedApp)
+            })
+        }
+
         actions.append(infoAction)
-        
+
         // Change the order of entries to make changes to how the context menu is displayed
         let orderedActions = [
             openMenu,

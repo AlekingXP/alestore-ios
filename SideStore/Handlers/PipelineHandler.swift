@@ -106,7 +106,7 @@ final class PipelineHandler: PipelineExecutionHandler,
                 firstSentence = NSLocalizedString("Non-developer Apple IDs are limited to creating 10 App IDs per week.", comment: "")
             }
             
-            let message = firstSentence + " " + String(format: NSLocalizedString("%@ has %@ extension(s), such as widgets. Remove them so they don't count towards your limit? The app works the same without them.", comment: ""), appBundle.name, String(appBundle.appExtensions.count))
+            let message = firstSentence + " " + String(format: NSLocalizedString("%@ has %@ extension(s), such as widgets. Remove them so they don't count towards your limit? Without them the app opens the same, but you lose its widgets and the rest of what they do.", comment: ""), appBundle.name, String(appBundle.appExtensions.count))
             
             let alertController = UIAlertController(title: NSLocalizedString("App Contains Extensions", comment: ""), message: message, preferredStyle: .alert)
             alertController.addAction(UIAlertAction(title: UIAlertAction.cancel.title, style: UIAlertAction.cancel.style, handler: { _ in

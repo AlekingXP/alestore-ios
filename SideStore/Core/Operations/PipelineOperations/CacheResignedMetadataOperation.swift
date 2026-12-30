@@ -47,11 +47,11 @@ final class CacheResignedMetadataOperation: BasePipelineOperation<InstallAppOper
         let profilesDirectory = app.directoryURL.appendingPathComponent("ProvisioningProfiles")
         try FileManager.default.createDirectory(at: profilesDirectory, withIntermediateDirectories: true, attributes: nil)
         
-        let validProfileIDs = Set(profiles.values.map { $0.bundleIdentifier })
+        let validProfileIDs = Set(profiles.values.map { $0.identificador(para: app.resignedBundleIdentifier) })
         cleanupStaleFiles(in: profilesDirectory, matchingExtension: "mobileprovision", validIDs: validProfileIDs, description: "profile")
         
         for (_, profile) in profiles {
-            let targetID = profile.bundleIdentifier
+            let targetID = profile.identificador(para: app.resignedBundleIdentifier)
             let fileURL = profilesDirectory.appendingPathComponent("\(targetID).mobileprovision")
             try profile.data.write(to: fileURL, options: .atomic)
             debugLog("[CacheResignedMetadataOperation] Cached provisioning profile for \(targetID) to \(fileURL.path)")
@@ -82,6 +82,18 @@ final class CacheResignedMetadataOperation: BasePipelineOperation<InstallAppOper
         guard let profiles = self.context.provisioningProfiles else { return }
         let entitlementsDirectory = app.directoryURL.appendingPathComponent("Entitlements")
         try FileManager.default.createDirectory(at: entitlementsDirectory, withIntermediateDirectories: true, attributes: nil)
+        
+        // Lo que de verdad lleva la firma de cada parte. Al renovar, el perfil nuevo tiene que autorizar esto mismo, ni más ni menos.
+        let firmadas = (self.context.informeDeFirma?.partes ?? []).filter { ["app", "extension"].contains($0.tipo) }
+        if !firmadas.isEmpty {
+            cleanupStaleFiles(in: entitlementsDirectory, matchingExtension: "plist", validIDs: Set(firmadas.compactMap(\.identificador)), description: "Entitlements")
+            for parte in firmadas {
+                guard let id = parte.identificador, let permisos = parte.permisos else { continue }
+                try Data(Firma.Valor.xml(permisos).utf8).write(to: entitlementsDirectory.appendingPathComponent("\(id).plist"), options: .atomic)
+            }
+            try self.context.guardarDecisiones(app: app.resignedBundleIdentifier)
+            return
+        }
         
         let validEntitlementIDs = Set(profiles.values.map { $0.bundleIdentifier })
         cleanupStaleFiles(in: entitlementsDirectory, matchingExtension: "plist", validIDs: validEntitlementIDs, description: "Entitlements")
@@ -115,6 +127,7 @@ final class CacheResignedMetadataOperation: BasePipelineOperation<InstallAppOper
         let bundleID = app.bundleIdentifier
         let resignedBundleID = app.resignedBundleIdentifier
         let appDirectoryURL = app.directoryURL
+        Firma.informes.borrar(resignedBundleID)
         
         ProfileManager.shared.setAssignedProfile(nil, for: bundleID)
         if resignedBundleID != bundleID {

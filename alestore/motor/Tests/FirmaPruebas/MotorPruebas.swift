@@ -1,0 +1,428 @@
+import Foundation
+import Testing
+@testable import Firma
+
+private let grupo = "group.com.prueba.app"
+private let conSufijo = grupo + ".ABCDE12345"
+private let widget = "PlugIns/W.appex"
+
+/// La app y el widget de muestra, los dos con el mismo grupo, y perfiles que lo traen con el nombre que le puso la cuenta.
+private func encargo(_ t: Taller, grupos: [String] = [conSufijo]) throws -> Firma.Encargo
+{
+    let original = try t.app("capacidades", "original.app")
+    let copia = try t.app("capacidades")
+    let da = [Firma.grupos: grupos]
+    return Firma.Encargo(carpeta: copia, original: original, p12: Taller.buena.p12,
+                         perfiles: ["": try t.perfil("com.prueba.app", da), widget: try t.perfil("com.prueba.app.widget", da)],
+                         pedidos: ["": permisos(original, "App"), widget: permisos(original, widget + "/W")])
+}
+
+private func permisos(_ app: URL, _ programa: String) -> [String: Firma.Valor]
+{
+    return Firma.leer(app, programa).flatMap { Firma.Programa($0, comprobar: false) }?.permisos ?? [:]
+}
+
+private func info(_ app: URL, _ parte: String = "") -> [String: Firma.Valor] { Firma.Valor.diccionario(plist: Firma.leer(app, (parte.isEmpty ? "" : parte + "/") + "Info.plist")!)! }
+
+private func escribe(_ app: URL, _ ruta: String, _ x: Data) throws
+{
+    let u = app.appendingPathComponent(ruta)
+    try FileManager.default.createDirectory(at: u.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try x.write(to: u)
+}
+
+private func fallas(_ r: Firma.Resultado, _ ruta: String) -> [String] { r.partes.first { $0.ruta == ruta }?.revisiones?.filter { !$0.bien && $0.grave }.map(\.que) ?? ["no está"] }
+
+@Suite struct Firmar
+{
+    @Test func laAppYSuWidgetQuedanConElMismoGrupo() throws
+    {
+        let t = try Taller(); defer { t.limpiar() }
+        let e = try encargo(t)
+        let r = try Firma.firmar(e)
+        
+        #expect(r.bien)
+        #expect(r.partes.map(\.ruta) == ["App", widget + "/W"])
+        for p in r.partes { #expect(p.estado == "bien" && p.permisos?[Firma.grupos] == .textos([conSufijo]), "\(p.ruta)") }
+        // se dice que el grupo lleva otro nombre, y la app puede leerlo en su Info.plist
+        #expect(r.hallazgos.filter { $0.codigo == "GROUP-006" }.map(\.parte) == ["", widget])
+        #expect(!r.hallazgos.contains { $0.codigo == "GROUP-003" })
+        #expect(info(e.carpeta)[Firma.claveDeGrupos] == .textos([conSufijo]) && info(e.carpeta, widget)[Firma.claveDeGrupos] == .textos([conSufijo]))
+        // y nada más cambió
+        let a = try #require(r.archivos), c = try #require(r.comparacion)
+        #expect(a.inesperados.isEmpty && a.programasFirmados == 2 && a.infoEditado.map(\.claves) == [[Firma.claveDeGrupos], [Firma.claveDeGrupos]])
+        #expect(c.cuenta["con_codigo_cambiado"] == 0 && c.cuenta["firmadas"] == 2)
+        // los avisos los pide la app y una cuenta gratuita no los da: tiene que constar
+        #expect(r.filas.contains { $0.clave == "aps-environment" && $0.resultado == "incompatible" && $0.codigo == "ENT-002" })
+        #expect(c.partes[0].permisos.contains { $0.clave == "aps-environment" && $0.clase == "quitada" })
+    }
+    
+    @Test func conElNombreOriginalNoHayNadaQueAvisar() throws
+    {
+        let t = try Taller(); defer { t.limpiar() }
+        let r = try Firma.firmar(encargo(t, grupos: [grupo]))
+        #expect(r.bien && r.partes.allSatisfy { $0.permisos?[Firma.grupos] == .textos([grupo]) })
+        #expect(!r.hallazgos.contains { $0.codigo.hasPrefix("GROUP") })
+    }
+    
+    /// La app firmada solo lleva los grupos que pidió, aunque su perfil traiga más.
+    @Test func noSeConcedeLoQueNadiePidio() throws
+    {
+        let t = try Taller(); defer { t.limpiar() }
+        var e = try encargo(t, grupos: [grupo, "group.de.otra"])
+        e.perfiles[""] = try t.perfil("com.prueba.app", [Firma.grupos: [grupo, "group.de.otra"], "com.apple.developer.homekit": true])
+        let r = try Firma.firmar(e)
+        #expect(r.partes[0].permisos?[Firma.grupos] == .textos([grupo]) && r.partes[0].permisos?["com.apple.developer.homekit"] == nil)
+    }
+    
+    /// Un permiso añadido a mano a una app que no declara nada llega a la firma. Con el motor heredado se registraba en Apple y se perdía aquí.
+    @Test func loAnadidoAManoQuedaEnLaFirma() throws
+    {
+        let t = try Taller(); defer { t.limpiar() }
+        let app = try t.app("indicios")
+        #expect(permisos(app, "App").isEmpty)
+        let r = try Firma.firmar(Firma.Encargo(carpeta: app, p12: Taller.buena.p12, perfiles: ["": try t.perfil("com.prueba.indicios", [Firma.grupos: ["group.com.prueba.indicios"]])],
+                                               pedidos: ["": [Firma.grupos: .textos(["group.com.prueba.indicios"])]]))
+        #expect(r.bien && r.partes[0].permisos?[Firma.grupos] == .textos(["group.com.prueba.indicios"]))
+    }
+    
+    @Test func losPermisosVanSoloEnLaAppYSusExtensiones() throws
+    {
+        let t = try Taller(); defer { t.limpiar() }
+        var e = try encargo(t)
+        let programa = try Data(contentsOf: Taller.muestras.appendingPathComponent("indicios/App"))
+        // una biblioteca dentro del widget, otra que se llama como él, y un programa suelto
+        for (ruta, nombre) in [(widget + "/Frameworks/Dentro.framework", "Dentro"), ("Frameworks/W.framework", "W")]
+        {
+            for x in [e.carpeta, e.original!]
+            {
+                try escribe(x, "\(ruta)/\(nombre)", programa)
+                try escribe(x, "\(ruta)/Info.plist", PropertyListSerialization.data(fromPropertyList: ["CFBundleExecutable": nombre, "CFBundleIdentifier": "org.lib.\(nombre)"], format: .binary, options: 0))
+            }
+        }
+        for x in [e.carpeta, e.original!] { try escribe(x, "Frameworks/libsuelta.dylib", programa) }
+        e.pedidos[""]?["aps-environment"] = nil
+        
+        let r = try Firma.firmar(e)
+        #expect(r.bien, "\(r.hallazgos.map(\.detalle))")
+        #expect(r.partes.count == 5)
+        for p in r.partes where !["app", "extension"].contains(p.tipo) { #expect(p.permisos?.isEmpty ?? true, "\(p.ruta) lleva permisos") }
+    }
+    
+    @Test func unaExtensionFueraDePlugInsTambienCuenta() throws
+    {
+        let t = try Taller(); defer { t.limpiar() }
+        var e = try encargo(t)
+        for x in [e.carpeta, e.original!]
+        {
+            try FileManager.default.createDirectory(at: x.appendingPathComponent("Extensions"), withIntermediateDirectories: true)
+            try FileManager.default.moveItem(at: x.appendingPathComponent(widget), to: x.appendingPathComponent("Extensions/W.appex"))
+        }
+        e.perfiles["Extensions/W.appex"] = e.perfiles.removeValue(forKey: widget)
+        e.pedidos["Extensions/W.appex"] = e.pedidos.removeValue(forKey: widget)
+        let r = try Firma.firmar(e)
+        #expect(r.bien && r.partes.contains { $0.ruta == "Extensions/W.appex/W" && $0.tipo == "extension" && $0.permisos?[Firma.grupos] == .textos([conSufijo]) })
+    }
+    
+    /// Un .class de Java empieza con los mismos cuatro bytes que un programa de varias arquitecturas. El motor heredado se detiene ahí.
+    @Test func unArchivoDeJavaNoDetieneLaFirma() throws
+    {
+        let t = try Taller(); defer { t.limpiar() }
+        let e = try encargo(t)
+        let clase = Data([0xca, 0xfe, 0xba, 0xbe, 0, 0, 0, 0x34, 0, 9]) + Data(repeating: 7, count: 300)
+        for x in [e.carpeta, e.original!] { try escribe(x, "java/Hola.class", clase) }
+        let r = try Firma.firmar(e)
+        #expect(r.bien && r.archivos?.inesperados.isEmpty == true)
+        #expect(Firma.leer(e.carpeta, "java/Hola.class") == clase)
+    }
+    
+    @Test func unComodinDelPerfilNoVaEnLaFirma() throws
+    {
+        let t = try Taller(); defer { t.limpiar() }
+        var e = try encargo(t)
+        e.perfiles = try ["": t.perfil("*", ["com.apple.developer.associated-domains": "*"]), widget: t.perfil("*")]
+        e.pedidos[""] = ["com.apple.developer.associated-domains": .textos(["applinks:ejemplo.com"])]
+        let r = try Firma.firmar(e)
+        #expect(r.bien)
+        #expect(r.partes[0].permisos?["application-identifier"] == .texto("ABCDE12345.com.prueba.app"))
+        #expect(r.partes[1].permisos?["application-identifier"] == .texto("ABCDE12345.com.prueba.app.widget"))
+        #expect(r.partes[0].permisos?["com.apple.developer.associated-domains"] == .textos(["applinks:ejemplo.com"]))
+    }
+    
+    @Test func lasExtensionesConElPerfilDeLaAppNoSonUnaFalla() throws
+    {
+        let t = try Taller(); defer { t.limpiar() }
+        var e = try encargo(t)
+        e.perfiles[widget] = e.perfiles[""]
+        let sinDecirlo = try Firma.firmar(e)
+        #expect(!sinDecirlo.bien && fallas(sinDecirlo, widget + "/W") == ["identidad"] && sinDecirlo.hallazgos.contains { $0.codigo == "VERIFY-005" })
+        e.conPerfilDeLaApp = true
+        #expect(try Firma.firmar(e).bien)
+    }
+    
+    @Test func siLaExtensionSeQuedaSinElGrupoSeDice() throws
+    {
+        let t = try Taller(); defer { t.limpiar() }
+        var e = try encargo(t)
+        e.perfiles[widget] = try t.perfil("com.prueba.app.widget")
+        let r = try Firma.firmar(e)
+        #expect(r.hallazgos.contains { $0.codigo == "GROUP-002" && $0.parte == widget } && r.hallazgos.contains { $0.codigo == "GROUP-003" && $0.parte == widget })
+    }
+    
+    /// Si ya se sabe por qué falta algo, el informe lo dice con ese código y no con el general.
+    @Test func laRazonDeUnaFaltaLlegaAlInforme() throws
+    {
+        let t = try Taller(); defer { t.limpiar() }
+        var e = try encargo(t)
+        e.faltas = ["aps-environment": Firma.Falta(codigo: "ENT-010", detalle: "Una cuenta gratuita no la activa.")]
+        let r = try Firma.firmar(e)
+        #expect(r.filas.contains { $0.clave == "aps-environment" && $0.codigo == "ENT-010" && $0.nota == "Una cuenta gratuita no la activa." })
+    }
+    
+    /// Lo que la persona cambió a mano se aplica también a la versión siguiente, sin tapar lo que esa pida de nuevo.
+    @Test func losCambiosAManoPasanALaVersionSiguiente() throws
+    {
+        let antes: [String: Firma.Valor] = ["application-identifier": .texto("X.a"), Firma.grupos: .textos(["group.a.b"]), "aps-environment": .texto("production")]
+        let cambio = Firma.AMano(de: antes, a: ["application-identifier": .texto("OTRO"), Firma.grupos: .textos(["group.a.b", "group.mio.x"]), "inter-app-audio": .booleano(true)])
+        #expect(cambio.pone.keys.sorted() == [Firma.grupos, "inter-app-audio"] && cambio.quita == ["aps-environment"])
+        let nueva = cambio.aplicar(a: ["aps-environment": .texto("production"), "com.apple.developer.homekit": .booleano(true)])
+        #expect(nueva == [Firma.grupos: .textos(["group.a.b", "group.mio.x"]), "inter-app-audio": .booleano(true), "com.apple.developer.homekit": .booleano(true)])
+        #expect(Firma.AMano(de: antes, a: antes).vacio)
+        #expect(try JSONDecoder().decode(Firma.AMano.self, from: JSONEncoder().encode(cambio)) == cambio)
+    }
+    
+    @Test func firmarDosVecesDejaLoMismo() throws
+    {
+        let t = try Taller(); defer { t.limpiar() }
+        let e = try encargo(t)
+        _ = try Firma.firmar(e)
+        var otra = e
+        otra.original = nil
+        let r = try Firma.firmar(otra)
+        #expect(r.bien && r.partes.allSatisfy { $0.permisos?[Firma.grupos] == .textos([conSufijo]) })
+    }
+}
+
+/// Cada prueba estropea una app bien firmada de una manera, y la revisión tiene que verlo.
+@Suite struct Revisar
+{
+    private func dañada(_ que: (URL, Taller) throws -> Void) throws -> (partes: [Firma.Parte], hallazgos: [Firma.Hallazgo], bien: Bool)
+    {
+        let t = try Taller(); defer { t.limpiar() }
+        let e = try encargo(t)
+        for x in [e.carpeta, e.original!] { try escribe(x, "recurso.txt", Data("hola".utf8)) }
+        #expect(try Firma.firmar(e).bien)
+        try que(e.carpeta, t)
+        return Firma.revisar(Firma.fichas(de: e.carpeta, comprobar: true))
+    }
+    
+    private func ve(_ r: (partes: [Firma.Parte], hallazgos: [Firma.Hallazgo], bien: Bool), _ ruta: String, _ que: String, _ codigo: String) -> Bool
+    {
+        let p = r.partes.first { $0.ruta == ruta }
+        return !r.bien && p?.estado == "falla" && p?.revisiones?.contains { $0.que == que && !$0.bien && $0.grave } == true && r.hallazgos.contains { $0.codigo == codigo && $0.parte == ruta }
+    }
+    
+    @Test func unRecursoCambiadoAgregadoOQuitado() throws
+    {
+        #expect(ve(try dañada { a, _ in try escribe(a, "recurso.txt", Data("otra cosa".utf8)) }, "App", "integridad", "VERIFY-004"))
+        #expect(ve(try dañada { a, _ in try escribe(a, "nuevo.txt", Data("x".utf8)) }, "App", "integridad", "VERIFY-004"))
+        #expect(ve(try dañada { a, _ in try FileManager.default.removeItem(at: a.appendingPathComponent("recurso.txt")) }, "App", "integridad", "VERIFY-004"))
+    }
+    
+    @Test func elInfoPlistCambiadoDespuesDeFirmar() throws
+    {
+        #expect(ve(try dañada { a, _ in
+            var d = try PropertyListSerialization.propertyList(from: Data(contentsOf: a.appendingPathComponent("Info.plist")), format: nil) as! [String: Any]
+            d["CFBundleName"] = "Otra"
+            try escribe(a, "Info.plist", PropertyListSerialization.data(fromPropertyList: d, format: .xml, options: 0))
+        }, "App", "integridad", "VERIFY-004"))
+    }
+    
+    @Test func unByteDelProgramaOLosPermisosCambiados() throws
+    {
+        #expect(ve(try dañada { a, _ in
+            var b = try Data(contentsOf: a.appendingPathComponent("App"))
+            b[9000] ^= 1
+            try escribe(a, "App", b)
+        }, "App", "integridad", "VERIFY-004"))
+        #expect(ve(try dañada { a, _ in
+            var b = try Data(contentsOf: a.appendingPathComponent("App"))
+            let r = try #require(b.range(of: Data("<string>\(conSufijo)".utf8)))
+            b[r.upperBound - 1] = UInt8(ascii: "6")
+            try escribe(a, "App", b)
+        }, "App", "permisos_en_der", "VERIFY-004"))
+    }
+    
+    @Test func unPerfilQueNoSirve() throws
+    {
+        for (que, revision) in [("vencido", "perfil"), ("otro certificado", "perfil"), ("otro identificador", "identidad"), ("falta", "perfil")]
+        {
+            let t = try Taller(); defer { t.limpiar() }
+            var e = try encargo(t)
+            switch que
+            {
+            case "vencido": e.perfiles[""] = try t.perfil("com.prueba.app", [Firma.grupos: [conSufijo]], dias: -1)
+            case "otro certificado": e.perfiles[""] = try t.perfil("com.prueba.app", [Firma.grupos: [conSufijo]], llave: Taller.otra)
+            case "otro identificador": e.perfiles[""] = try t.perfil("com.otra.cosa", [Firma.grupos: [conSufijo]])
+            default: e.perfiles[""] = nil
+            }
+            let r = try Firma.firmar(e)
+            #expect(!r.bien && fallas(r, "App").contains(revision) && r.hallazgos.contains { $0.codigo == "VERIFY-005" && $0.parte == "App" }, "\(que): \(fallas(r, "App"))")
+        }
+    }
+    
+    /// Es el rechazo más común de un iPhone (0xe8008016): la firma pide algo que el perfil de dentro no trae.
+    @Test func unPermisoQueElPerfilNoAutoriza() throws
+    {
+        #expect(ve(try dañada { a, t in try escribe(a, "embedded.mobileprovision", t.perfil("com.prueba.app").bytes)
+            try Firma.sellar(a, p12: Taller.buena.p12, permisos: ["": permisos(a, "App"), widget: permisos(a, widget + "/W")])
+        }, "App", "autorizados", "ENT-003"))
+    }
+    
+    @Test func unaExtensionQueNoEsDeLaApp() throws
+    {
+        let t = try Taller(); defer { t.limpiar() }
+        var e = try encargo(t)
+        var d = try PropertyListSerialization.propertyList(from: Data(contentsOf: e.carpeta.appendingPathComponent(widget + "/Info.plist")), format: nil) as! [String: Any]
+        d["CFBundleIdentifier"] = "com.ajena.widget"
+        try escribe(e.carpeta, widget + "/Info.plist", PropertyListSerialization.data(fromPropertyList: d, format: .xml, options: 0))
+        e.perfiles[widget] = try t.perfil("com.ajena.widget")
+        #expect(fallas(try Firma.firmar(e), widget + "/W") == ["prefijo_de_la_app"])
+    }
+    
+    @Test func loQueTraeLaMuestraNoValeParaInstalar() throws
+    {
+        // firma local, sin certificado
+        let r = Firma.revisar(Firma.fichas(de: Taller.muestras.appendingPathComponent("capacidades"), comprobar: true))
+        #expect(!r.bien && r.partes.allSatisfy { $0.revisiones?.first?.que == "firma" && $0.revisiones?.first?.bien == false })
+    }
+    
+    @Test func unaBibliotecaFirmadaPorOtroEquipo() throws
+    {
+        let t = try Taller(); defer { t.limpiar() }
+        let e = try encargo(t)
+        #expect(try Firma.firmar(e).bien)
+        // el widget, firmado aparte con otro certificado
+        let aparte = t.sitio.appendingPathComponent("B.app")
+        try FileManager.default.copyItem(at: e.carpeta.appendingPathComponent(widget), to: aparte)
+        try Firma.sellar(aparte, p12: Taller.otra.p12, permisos: [:])
+        try escribe(e.carpeta, widget + "/W", Data(contentsOf: aparte.appendingPathComponent("W")))
+        let r = Firma.revisar(Firma.fichas(de: e.carpeta, comprobar: true))
+        #expect(r.partes.first { $0.tipo == "extension" }?.revisiones?.contains { $0.que == "mismo_firmante" && !$0.bien } == true)
+    }
+}
+
+@Suite struct Informes
+{
+    private func uno(_ t: Taller) throws -> Firma.Informe
+    {
+        let r = try Firma.firmar(encargo(t))
+        return Firma.Informe(version: "0.1.7", cuando: Date(timeIntervalSince1970: 1_798_000_000), operacion: "instalar", cuenta: "gratuita", equipo: "ABCDE12345",
+                             app: .init(nombre: "Prueba", version: "1.2", identificador: "com.prueba.app", identificadorFirmado: "com.prueba.app.ABCDE12345", firmada: true),
+                             capacidades: r.filas, partes: r.partes, comparacion: r.comparacion, archivos: r.archivos, hallazgos: r.hallazgos, bien: r.bien, instalada: true)
+    }
+    
+    @Test func seGuardaYSeLeeIgual() throws
+    {
+        let t = try Taller(); defer { t.limpiar() }
+        let x = try uno(t)
+        let a = Firma.Archivador(carpeta: t.sitio.appendingPathComponent("informes"))
+        #expect(a.todos().isEmpty)
+        try a.guardar(x)
+        let y = try #require(a.uno(x.id))
+        #expect(try Firma.Informe.codificador.encode(y) == Firma.Informe.codificador.encode(x))
+        #expect(a.todos().count == 1)
+        a.borrar(x.id)
+        #expect(a.uno(x.id) == nil)
+    }
+    
+    /// Un informe es para enseñarlo. No puede llevar la cuenta de nadie.
+    @Test func elQueSeCompartNoLlevaLaCuenta() throws
+    {
+        let t = try Taller(); defer { t.limpiar() }
+        let texto = String(decoding: try uno(t).saneado(), as: UTF8.self)
+        #expect(!texto.contains("ABCDE12345") && !texto.contains("Apple Development: Prueba"))
+        #expect(texto.contains("group.com.prueba.app.<equipo>") && texto.contains("<titular>"))
+        // y se puede leer: es el mismo informe
+        #expect(try Firma.Informe.lector.decode(Firma.Informe.self, from: Data(texto.utf8)).partes.count == 2)
+    }
+    
+    @Test func loQueDiceElIPhoneTieneCodigo() throws
+    {
+        let t = try Taller(); defer { t.limpiar() }
+        var x = try uno(t)
+        #expect(x.estado == .falla) // pide avisos y esta cuenta no los da
+        x.hallazgos = []
+        #expect(x.estado == .bien)
+        x.anotar(rechazo: "ApplicationVerificationFailed: 0xe8008015 (A valid provisioning profile for this executable was not found.)")
+        #expect(x.rechazo?.codigo == "PROFILE-001" && x.estado == .falla && x.instalada == false)
+    }
+    
+    @Test func losGruposEscritosEnElPrograma() throws
+    {
+        #expect(Firma.Programa.gruposEscritos(en: try Data(contentsOf: Taller.muestras.appendingPathComponent("indicios/App"))) == ["group.com.prueba.indicios"])
+        #expect(Firma.Programa.gruposEscritos(en: Data("xgroup.a.b group. group.solo group.a..b migroup.c.d group.uno.dos.\u{0}group.x.y-z_1".utf8)) == ["group.uno.dos", "group.x.y-z_1"])
+    }
+}
+
+/// Lo firma este motor y lo revisa el de la tienda. Hace falta su programa: ALESTORE_NUCLEO=…/alestore-nucleo swift test
+@Suite(.enabled(if: ProcessInfo.processInfo.environment["ALESTORE_NUCLEO"] != nil)) struct Cruzada
+{
+    private struct Respuesta: Decodable
+    {
+        let bien: Bool
+        let partes: [Firma.Parte]
+        let archivos: Firma.Archivos
+    }
+    
+    private func verifica(_ e: Firma.Encargo, _ t: Taller) throws -> Respuesta
+    {
+        for (nombre, x) in [("firmada", e.carpeta), ("original", e.original!)]
+        {
+            let raiz = t.sitio.appendingPathComponent(nombre)
+            try FileManager.default.createDirectory(at: raiz.appendingPathComponent("Payload"), withIntermediateDirectories: true)
+            try FileManager.default.copyItem(at: x, to: raiz.appendingPathComponent("Payload/A.app"))
+            #expect(try Taller.corre(["sh", "-c", "cd \"$1\" && zip -qr \"$2\" Payload", "sh", raiz.path, t.sitio.appendingPathComponent(nombre + ".ipa").path]).bien)
+        }
+        let pedido = try JSONSerialization.data(withJSONObject: ["paquete": t.sitio.appendingPathComponent("firmada.ipa").path, "original": t.sitio.appendingPathComponent("original.ipa").path, "aparato": true])
+        let sale = try Taller.corre([ProcessInfo.processInfo.environment["ALESTORE_NUCLEO"]!, "verificar"], entrada: pedido).salida
+        let lector = JSONDecoder()
+        lector.keyDecodingStrategy = .convertFromSnakeCase
+        return try lector.decode(Respuesta.self, from: sale)
+    }
+    
+    @Test func losDosMotoresVenLoMismo() throws
+    {
+        let t = try Taller(); defer { t.limpiar() }
+        let e = try encargo(t)
+        let mio = try Firma.firmar(e)
+        let suyo = try verifica(e, t)
+        #expect(suyo.bien && mio.bien)
+        #expect(suyo.archivos.inesperados.isEmpty && suyo.archivos.iguales == mio.archivos?.iguales)
+        #expect(suyo.partes.count == mio.partes.count)
+        for (a, b) in zip(mio.partes, suyo.partes)
+        {
+            #expect(a.ruta == b.ruta && a.tipo == b.tipo && a.estado == b.estado && a.identificador == b.identificador && a.arquitecturas == b.arquitecturas)
+            #expect(a.permisos == b.permisos, "\(a.ruta)")
+            #expect(a.contenido == b.contenido, "\(a.ruta)")
+            #expect(a.firma?.cdhash == b.firma?.cdhash && a.firma?.equipo == b.firma?.equipo && a.firma?.derFormato == b.firma?.derFormato && a.firma?.version == b.firma?.version)
+            #expect(a.revisiones == b.revisiones, "\(a.ruta): \(a.revisiones ?? []) / \(b.revisiones ?? [])")
+        }
+    }
+}
+
+/// Deja en una carpeta una app firmada por este motor y su certificado, para que la miren las herramientas de Apple (alestore/laboratorio/codesign.sh).
+@Suite(.enabled(if: ProcessInfo.processInfo.environment["ALESTORE_GUARDA"] != nil)) struct Muestra
+{
+    @Test func dejaUnaAppFirmada() throws
+    {
+        let t = try Taller(); defer { t.limpiar() }
+        let e = try encargo(t)
+        #expect(try Firma.firmar(e).bien)
+        let sitio = URL(fileURLWithPath: ProcessInfo.processInfo.environment["ALESTORE_GUARDA"]!)
+        try FileManager.default.createDirectory(at: sitio, withIntermediateDirectories: true)
+        try FileManager.default.copyItem(at: e.carpeta, to: sitio.appendingPathComponent("A.app"))
+        try Data(contentsOf: Taller.buena.cert).write(to: sitio.appendingPathComponent("c.pem"))
+        try Data(contentsOf: Taller.buena.clave).write(to: sitio.appendingPathComponent("k.pem"))
+    }
+}

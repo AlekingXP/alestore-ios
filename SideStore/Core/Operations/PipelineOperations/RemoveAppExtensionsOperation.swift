@@ -99,11 +99,13 @@ final class RemoveAppExtensionsOperation: BasePipelineOperation<InstallAppOperat
                 self.setProgress(100)
 
             case .removeAll:
+                self.anotar(targetAppBundle.appExtensions, de: targetAppBundle)
                 try self.removeExtensions(from: targetAppBundle.appExtensions, endPercent: 85)
                 try self.updateManifest()
                 self.setProgress(100)
 
             case .removeSelected(let selection):
+                self.anotar(selection, de: targetAppBundle)
                 try self.removeExtensions(from: selection, endPercent: 100)
                 self.setProgress(100)
         }
@@ -111,6 +113,16 @@ final class RemoveAppExtensionsOperation: BasePipelineOperation<InstallAppOperat
         return targetAppBundle
     }
     
+    /// Lo que se quita queda en el informe de la firma, con quién lo decidió.
+    private func anotar(_ extensions: Set<ALTApplication>, de app: ALTApplication) {
+        let porAjuste = UserDefaults.standard.customizeAppExtensions == .removeAll
+        for x in extensions {
+            let ruta = x.fileURL.resolvingSymlinksInPath().path.replacingOccurrences(of: app.fileURL.resolvingSymlinksInPath().path + "/", with: "")
+            let quien = porAjuste ? "Lo pide tu ajuste «Customize Extensions»." : "Se decidió al instalar."
+            self.context.registroDeFirma.quitada(ruta, Firma.Hallazgo("IPA-004", parte: ruta, detalle: "\(x.name) (\(x.bundleIdentifier)). \(quien)"))
+        }
+    }
+
     private func removeExtensions(from extensions: Set<ALTApplication>, endPercent: Int64) throws {
         let isLoggingEnabled = OperationsLoggingControl.isLoggingEnabled(for: RemoveAppExtensionsOperation.self)
         let startProgress = self.progress.completedUnitCount

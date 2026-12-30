@@ -14,3 +14,59 @@ index 0b8e0f2..103454d 100644
          if let allHeaders = request.allHTTPHeaderFields {
              verboseLog("[SideSign] sendAuthenticationRequest HTTP headers: \(prettyJSONString(from: sanitizeHeadersForLogging(allHeaders)))")
          }
+diff --git a/Sources/Models/AppBundle.swift b/Sources/Models/AppBundle.swift
+index acf0c02..9f2c2ee 100644
+--- a/Sources/Models/AppBundle.swift
++++ b/Sources/Models/AppBundle.swift
+@@ -117,13 +117,13 @@ public struct AppBundle: Sendable, Identifiable, Hashable, Equatable {
+     }
+ 
+     private func loadExtensions() -> Set<AppBundle> {
+-        let pluginsURL = fileURL.appendingPathComponent("PlugIns")
+-        guard let contents = try? FileManager.default.contentsOfDirectory(
+-            at: pluginsURL,
+-            includingPropertiesForKeys: nil,
+-            options: [.skipsHiddenFiles]
+-        ) else {
+-            return []
++        // Las extensiones hechas con ExtensionKit (iOS 16) van en Extensions. Sin verlas quedaban sin perfil y con los permisos de la app
++        let contents = ["PlugIns", "Extensions"].flatMap { folder in
++            (try? FileManager.default.contentsOfDirectory(
++                at: fileURL.appendingPathComponent(folder),
++                includingPropertiesForKeys: nil,
++                options: [.skipsHiddenFiles]
++            )) ?? []
+         }
+         let extensions = contents
+             .filter { $0.pathExtension.lowercased() == "appex" }
+diff --git a/Sources/Models/AppID.swift b/Sources/Models/AppID.swift
+index 62b2f78..67fb38d 100644
+--- a/Sources/Models/AppID.swift
++++ b/Sources/Models/AppID.swift
+@@ -55,12 +55,26 @@ public struct AppID: Sendable, Codable, Identifiable {
+             self.features = featMap.reduce(into: [:]) { $0[Feature(rawValue: $1.key)] = $1.value }
+         } else if let boolMap = try? container.decodeIfPresent([String: Bool].self, forKey: .features) {
+             self.features = boolMap.reduce(into: [:]) { $0[Feature(rawValue: $1.key)] = $1.value ? "true" : "false" }
++        } else if let mixedMap = try? container.decodeIfPresent([String: FeatureValue].self, forKey: .features) {
++            // Apple mezcla en la misma lista síes, textos y números
++            self.features = mixedMap.reduce(into: [:]) { $0[Feature(rawValue: $1.key)] = $1.value.text }
+         } else {
+             self.features = [:]
+         }
+         self.entitlements = [:]
+     }
+ 
++    private struct FeatureValue: Decodable {
++        let text: String
++
++        init(from decoder: Decoder) throws {
++            let container = try decoder.singleValueContainer()
++            if let value = try? container.decode(Bool.self) { text = value ? "true" : "false" }
++            else if let value = try? container.decode(Int.self) { text = String(value) }
++            else { text = try container.decode(String.self) }
++        }
++    }
++
+     public func encode(to encoder: Encoder) throws {
+         var container = encoder.container(keyedBy: CodingKeys.self)
+         try container.encode(name, forKey: .name)

@@ -1,0 +1,1464 @@
+{
+ "capacidades": [
+  {
+   "aprobacion": false,
+   "claves": [
+    "com.apple.security.application-groups"
+   ],
+   "fuera": "",
+   "gratis": true,
+   "id": "grupos",
+   "nombre": "App Groups",
+   "que_es": "Un espacio compartido entre la app y sus extensiones, por ejemplo su widget.",
+   "que_hacer": "Firmar con un perfil del equipo que registró ese grupo. Si el grupo es de otro equipo, hay que registrar uno propio y compilar la app para que lo use.",
+   "requisitos": "Registrar el grupo (group.…) en la cuenta de Apple Developer, activarlo en el identificador de la app y en el de cada extensión que lo use, y generar otra vez sus perfiles.",
+   "sensible": false,
+   "sin_ella": "La app y sus extensiones dejan de compartir datos: un widget sale vacío o la app avisa que le falta el grupo."
+  },
+  {
+   "aprobacion": false,
+   "claves": [
+    "keychain-access-groups"
+   ],
+   "fuera": "",
+   "gratis": true,
+   "id": "llavero",
+   "nombre": "Keychain Sharing",
+   "que_es": "Guardar claves que comparten las apps del mismo equipo.",
+   "que_hacer": "Nada: al firmar con otro equipo, el grupo de claves pasa al equipo nuevo.",
+   "requisitos": "Viene en todo perfil, con el prefijo del equipo.",
+   "sensible": false,
+   "sin_ella": "Lo guardado por una versión firmada por otro equipo no se ve: la app pide entrar otra vez."
+  },
+  {
+   "aprobacion": false,
+   "claves": [
+    "com.apple.developer.associated-domains"
+   ],
+   "fuera": "el archivo apple-app-site-association de cada dominio",
+   "gratis": false,
+   "id": "dominios",
+   "nombre": "Associated Domains y Universal Links",
+   "que_es": "Abrir enlaces de una web directo en la app, y usar sus llaves de acceso.",
+   "que_hacer": "Si cambia el equipo o el identificador, quien maneja el dominio tiene que agregar el nuevo a ese archivo.",
+   "requisitos": "Activar Associated Domains en el identificador y publicar en cada dominio el archivo apple-app-site-association con el identificador de la app, equipo incluido.",
+   "sensible": true,
+   "sin_ella": "Los enlaces abren en Safari en vez de la app, y las llaves de acceso de esa web no aparecen."
+  },
+  {
+   "aprobacion": false,
+   "claves": [
+    "aps-environment",
+    "com.apple.developer.aps-environment"
+   ],
+   "fuera": "el servidor que envía los avisos",
+   "gratis": false,
+   "id": "push",
+   "nombre": "Push Notifications",
+   "que_es": "Avisos enviados desde un servidor.",
+   "que_hacer": "Usar un perfil con avisos. Si cambia el equipo o el identificador, el servidor de avisos tiene que enviar con los nuevos.",
+   "requisitos": "Activar Push Notifications en un identificador propio de la app y usar un perfil generado después. El servidor envía con la llave del equipo y el identificador de la app.",
+   "sensible": true,
+   "sin_ella": "No llegan avisos del servidor. Los que la app programa sola sí funcionan."
+  },
+  {
+   "aprobacion": false,
+   "claves": [
+    "com.apple.developer.icloud-services",
+    "com.apple.developer.icloud-container-identifiers",
+    "com.apple.developer.ubiquity-container-identifiers",
+    "com.apple.developer.ubiquity-kvstore-identifier",
+    "com.apple.developer.icloud-container-environment",
+    "com.apple.developer.icloud-container-development-container-identifiers"
+   ],
+   "fuera": "los contenedores de iCloud del equipo",
+   "gratis": false,
+   "id": "icloud",
+   "nombre": "iCloud y CloudKit",
+   "que_es": "Guardar documentos, ajustes o datos en iCloud.",
+   "que_hacer": "Usar un perfil del equipo dueño de los contenedores.",
+   "requisitos": "Activar iCloud en el identificador, registrar los contenedores (iCloud.…) y asignarlos.",
+   "sensible": true,
+   "sin_ella": "Lo guardado en iCloud no aparece ni se sincroniza."
+  },
+  {
+   "aprobacion": false,
+   "claves": [
+    "com.apple.developer.applesignin"
+   ],
+   "fuera": "el servicio de cuentas de quien hizo la app",
+   "gratis": false,
+   "id": "apple_id",
+   "nombre": "Sign in with Apple",
+   "que_es": "Entrar con la cuenta de Apple.",
+   "que_hacer": "Usar un perfil que la traiga. Con otro equipo o identificador, las cuentas ya creadas no coinciden.",
+   "requisitos": "Activarla en el identificador de la app, en la cuenta de Apple Developer, y generar otra vez el perfil.",
+   "sensible": true,
+   "sin_ella": "El botón de entrar con Apple falla."
+  },
+  {
+   "aprobacion": false,
+   "claves": [
+    "com.apple.developer.in-app-payments"
+   ],
+   "fuera": "el identificador de comerciante",
+   "gratis": false,
+   "id": "apple_pay",
+   "nombre": "Apple Pay",
+   "que_es": "Cobrar con Apple Pay.",
+   "que_hacer": "Usar un perfil del equipo dueño del comerciante.",
+   "requisitos": "Registrar un identificador de comerciante (merchant.…) y asignarlo al identificador de la app.",
+   "sensible": true,
+   "sin_ella": "No se puede pagar con Apple Pay."
+  },
+  {
+   "aprobacion": false,
+   "claves": [
+    "com.apple.developer.healthkit",
+    "com.apple.developer.healthkit.access",
+    "com.apple.developer.healthkit.background-delivery",
+    "com.apple.developer.healthkit.recalibrate-estimates"
+   ],
+   "fuera": "",
+   "gratis": true,
+   "id": "healthkit",
+   "nombre": "HealthKit",
+   "que_es": "Leer o guardar datos de salud.",
+   "que_hacer": "Usar un perfil que la traiga, o aceptar firmar sin ella.",
+   "requisitos": "Activar HealthKit en el identificador. La app también explica el uso en su Info.plist.",
+   "sensible": true,
+   "sin_ella": "La app no puede leer ni guardar datos de salud."
+  },
+  {
+   "aprobacion": false,
+   "claves": [
+    "com.apple.developer.homekit"
+   ],
+   "fuera": "",
+   "gratis": true,
+   "id": "homekit",
+   "nombre": "HomeKit",
+   "que_es": "Controlar los aparatos de la casa.",
+   "que_hacer": "Usar un perfil que la traiga, o aceptar firmar sin ella.",
+   "requisitos": "Activarla en el identificador de la app, en la cuenta de Apple Developer, y generar otra vez el perfil.",
+   "sensible": true,
+   "sin_ella": "La app no ve la casa ni sus aparatos."
+  },
+  {
+   "aprobacion": false,
+   "claves": [
+    "com.apple.developer.game-center"
+   ],
+   "fuera": "",
+   "gratis": false,
+   "id": "game_center",
+   "nombre": "Game Center",
+   "que_es": "Logros, tablas y partidas de Game Center.",
+   "que_hacer": "Usar un perfil que la traiga, o aceptar firmar sin ella.",
+   "requisitos": "Activarla en el identificador de la app, en la cuenta de Apple Developer, y generar otra vez el perfil.",
+   "sensible": false,
+   "sin_ella": "No hay logros, tablas ni partidas con otras personas."
+  },
+  {
+   "aprobacion": false,
+   "claves": [
+    "com.apple.developer.siri"
+   ],
+   "fuera": "",
+   "gratis": false,
+   "id": "siri",
+   "nombre": "Siri",
+   "que_es": "Que Siri pida cosas a la app.",
+   "que_hacer": "Usar un perfil que la traiga, o aceptar firmar sin ella.",
+   "requisitos": "Activar Siri en el identificador. La app también explica el uso en su Info.plist.",
+   "sensible": true,
+   "sin_ella": "Siri no puede usar la app."
+  },
+  {
+   "aprobacion": false,
+   "claves": [
+    "com.apple.developer.usernotifications.time-sensitive",
+    "com.apple.developer.usernotifications.communication"
+   ],
+   "fuera": "",
+   "gratis": false,
+   "id": "avisos_especiales",
+   "nombre": "Avisos urgentes y de comunicación",
+   "que_es": "Avisos que pasan por encima de los modos de concentración.",
+   "que_hacer": "Usar un perfil que la traiga, o aceptar firmar sin ella.",
+   "requisitos": "Activarla en el identificador de la app, en la cuenta de Apple Developer, y generar otra vez el perfil.",
+   "sensible": true,
+   "sin_ella": "Esos avisos llegan como avisos comunes."
+  },
+  {
+   "aprobacion": true,
+   "claves": [
+    "com.apple.developer.usernotifications.critical-alerts"
+   ],
+   "fuera": "",
+   "gratis": false,
+   "id": "alertas_criticas",
+   "nombre": "Alertas críticas",
+   "que_es": "Avisos que suenan aunque el iPhone esté en silencio.",
+   "que_hacer": "Solo sirve un perfil del equipo al que Apple se la concedió.",
+   "requisitos": "Pedírsela a Apple: la concede caso por caso.",
+   "sensible": true,
+   "sin_ella": "Esos avisos respetan el silencio."
+  },
+  {
+   "aprobacion": false,
+   "claves": [
+    "com.apple.developer.nfc.readersession.formats"
+   ],
+   "fuera": "",
+   "gratis": false,
+   "id": "nfc",
+   "nombre": "Lectura de NFC",
+   "que_es": "Leer etiquetas NFC.",
+   "que_hacer": "Usar un perfil que la traiga, o aceptar firmar sin ella.",
+   "requisitos": "Activarla en el identificador de la app, en la cuenta de Apple Developer, y generar otra vez el perfil.",
+   "sensible": true,
+   "sin_ella": "La app no puede leer etiquetas."
+  },
+  {
+   "aprobacion": false,
+   "claves": [
+    "com.apple.developer.pass-type-identifiers"
+   ],
+   "fuera": "los identificadores de pase",
+   "gratis": false,
+   "id": "wallet",
+   "nombre": "Wallet",
+   "que_es": "Tarjetas y pases de Wallet.",
+   "que_hacer": "Usar un perfil del equipo dueño de los pases.",
+   "requisitos": "Registrar los identificadores de pase y activarlos en el identificador de la app.",
+   "sensible": true,
+   "sin_ella": "La app no puede leer sus pases."
+  },
+  {
+   "aprobacion": false,
+   "claves": [
+    "com.apple.developer.networking.networkextension",
+    "com.apple.developer.networking.vpn.api",
+    "com.apple.developer.networking.wifi-info",
+    "com.apple.developer.networking.HotspotConfiguration",
+    "com.apple.developer.networking.multipath"
+   ],
+   "fuera": "",
+   "gratis": false,
+   "id": "red",
+   "nombre": "Extensiones de red y VPN",
+   "que_es": "VPN, filtros de red y datos de la red wifi.",
+   "que_hacer": "Usar un perfil que la traiga, o aceptar firmar sin ella.",
+   "requisitos": "Activarla en el identificador de la app, en la cuenta de Apple Developer, y generar otra vez el perfil.",
+   "sensible": true,
+   "sin_ella": "La VPN, el filtro o la lectura de la red no funcionan."
+  },
+  {
+   "aprobacion": true,
+   "claves": [
+    "com.apple.developer.networking.multicast"
+   ],
+   "fuera": "",
+   "gratis": false,
+   "id": "multidifusion",
+   "nombre": "Multidifusión en la red local",
+   "que_es": "Buscar aparatos por multidifusión.",
+   "que_hacer": "Solo sirve un perfil del equipo al que Apple se la concedió.",
+   "requisitos": "Pedírsela a Apple: la concede caso por caso.",
+   "sensible": true,
+   "sin_ella": "La app no encuentra aparatos por multidifusión."
+  },
+  {
+   "aprobacion": true,
+   "claves": [
+    "com.apple.developer.carplay-audio",
+    "com.apple.developer.carplay-communication",
+    "com.apple.developer.carplay-charging",
+    "com.apple.developer.carplay-maps",
+    "com.apple.developer.carplay-parking",
+    "com.apple.developer.carplay-quick-ordering",
+    "com.apple.developer.playable-content"
+   ],
+   "fuera": "",
+   "gratis": false,
+   "id": "carplay",
+   "nombre": "CarPlay",
+   "que_es": "Mostrar la app en la pantalla del carro.",
+   "que_hacer": "Solo sirve un perfil del equipo al que Apple se la concedió.",
+   "requisitos": "Pedírsela a Apple: la concede caso por caso.",
+   "sensible": true,
+   "sin_ella": "La app no sale en CarPlay."
+  },
+  {
+   "aprobacion": true,
+   "claves": [
+    "com.apple.developer.family-controls"
+   ],
+   "fuera": "",
+   "gratis": false,
+   "id": "tiempo_pantalla",
+   "nombre": "Family Controls",
+   "que_es": "Controles de tiempo en pantalla.",
+   "que_hacer": "Usar un perfil que la traiga, o aceptar firmar sin ella.",
+   "requisitos": "Activarla en el identificador; para distribuir, Apple la concede con una solicitud aparte.",
+   "sensible": true,
+   "sin_ella": "Los controles de tiempo en pantalla no funcionan."
+  },
+  {
+   "aprobacion": false,
+   "claves": [
+    "com.apple.developer.weatherkit"
+   ],
+   "fuera": "",
+   "gratis": false,
+   "id": "weatherkit",
+   "nombre": "WeatherKit",
+   "que_es": "El tiempo de Apple.",
+   "que_hacer": "Usar un perfil que la traiga, o aceptar firmar sin ella.",
+   "requisitos": "Activarla en el identificador de la app, en la cuenta de Apple Developer, y generar otra vez el perfil.",
+   "sensible": false,
+   "sin_ella": "La app no recibe el tiempo de Apple."
+  },
+  {
+   "aprobacion": false,
+   "claves": [
+    "com.apple.developer.push-to-talk"
+   ],
+   "fuera": "",
+   "gratis": false,
+   "id": "hablar",
+   "nombre": "Push to Talk",
+   "que_es": "Pulsar para hablar.",
+   "que_hacer": "Usar un perfil que la traiga, o aceptar firmar sin ella.",
+   "requisitos": "Activarla en el identificador de la app, en la cuenta de Apple Developer, y generar otra vez el perfil.",
+   "sensible": true,
+   "sin_ella": "El pulsar para hablar no funciona."
+  },
+  {
+   "aprobacion": false,
+   "claves": [
+    "com.apple.developer.devicecheck.appattest-environment"
+   ],
+   "fuera": "el servidor que comprueba la app",
+   "gratis": false,
+   "id": "atestacion",
+   "nombre": "App Attest",
+   "que_es": "Probarle a un servidor que la app es la auténtica.",
+   "que_hacer": "Usar un perfil que la traiga, o aceptar firmar sin ella.",
+   "requisitos": "Activarla en el identificador de la app, en la cuenta de Apple Developer, y generar otra vez el perfil.",
+   "sensible": false,
+   "sin_ella": "El servidor de la app puede rechazarla."
+  },
+  {
+   "aprobacion": false,
+   "claves": [
+    "com.apple.developer.default-data-protection"
+   ],
+   "fuera": "",
+   "gratis": true,
+   "id": "proteccion",
+   "nombre": "Data Protection",
+   "que_es": "El nivel con que se cifran los archivos de la app.",
+   "que_hacer": "Usar un perfil que la traiga, o aceptar firmar sin ella.",
+   "requisitos": "Activarla en el identificador de la app, en la cuenta de Apple Developer, y generar otra vez el perfil.",
+   "sensible": false,
+   "sin_ella": "Los archivos usan el nivel normal del sistema."
+  },
+  {
+   "aprobacion": false,
+   "claves": [
+    "com.apple.developer.kernel.increased-memory-limit",
+    "com.apple.developer.kernel.extended-virtual-addressing",
+    "com.apple.developer.kernel.increased-debugging-memory-limit"
+   ],
+   "fuera": "",
+   "gratis": false,
+   "id": "memoria",
+   "nombre": "Más memoria",
+   "que_es": "Permiso para usar más memoria de la normal.",
+   "que_hacer": "Usar un perfil que la traiga, o aceptar firmar sin ella.",
+   "requisitos": "Activarla en el identificador de la app, en la cuenta de Apple Developer, y generar otra vez el perfil.",
+   "sensible": false,
+   "sin_ella": "Con mucho trabajo la app puede cerrarse por memoria."
+  },
+  {
+   "aprobacion": false,
+   "claves": [
+    "com.apple.developer.authentication-services.autofill-credential-provider"
+   ],
+   "fuera": "",
+   "gratis": false,
+   "id": "autorrelleno",
+   "nombre": "AutoFill de claves",
+   "que_es": "Ofrecer claves guardadas en otras apps.",
+   "que_hacer": "Usar un perfil que la traiga, o aceptar firmar sin ella.",
+   "requisitos": "Activarla en el identificador de la app, en la cuenta de Apple Developer, y generar otra vez el perfil.",
+   "sensible": true,
+   "sin_ella": "La app no aparece entre los gestores de claves."
+  },
+  {
+   "aprobacion": false,
+   "claves": [
+    "inter-app-audio"
+   ],
+   "fuera": "",
+   "gratis": true,
+   "id": "audio_entre_apps",
+   "nombre": "Inter-App Audio",
+   "que_es": "Pasar audio entre apps de música.",
+   "que_hacer": "Usar un perfil que la traiga, o aceptar firmar sin ella.",
+   "requisitos": "Activarla en el identificador de la app, en la cuenta de Apple Developer, y generar otra vez el perfil.",
+   "sensible": false,
+   "sin_ella": "Otras apps de música no la encuentran."
+  },
+  {
+   "aprobacion": false,
+   "claves": [
+    "com.apple.external-accessory.wireless-configuration"
+   ],
+   "fuera": "",
+   "gratis": true,
+   "id": "accesorios",
+   "nombre": "Wireless Accessory Configuration",
+   "que_es": "Configurar accesorios por wifi.",
+   "que_hacer": "Usar un perfil que la traiga, o aceptar firmar sin ella.",
+   "requisitos": "Activarla en el identificador de la app, en la cuenta de Apple Developer, y generar otra vez el perfil.",
+   "sensible": false,
+   "sin_ella": "La app no puede poner un accesorio en tu red."
+  },
+  {
+   "aprobacion": false,
+   "claves": [
+    "com.apple.developer.ClassKit-environment"
+   ],
+   "fuera": "",
+   "gratis": false,
+   "id": "classkit",
+   "nombre": "ClassKit",
+   "que_es": "Tareas de la app Tareas Escolares.",
+   "que_hacer": "Usar un perfil que la traiga, o aceptar firmar sin ella.",
+   "requisitos": "Activarla en el identificador de la app, en la cuenta de Apple Developer, y generar otra vez el perfil.",
+   "sensible": false,
+   "sin_ella": "Las tareas de clase no aparecen."
+  },
+  {
+   "aprobacion": false,
+   "claves": [
+    "com.apple.developer.user-fonts"
+   ],
+   "fuera": "",
+   "gratis": false,
+   "id": "fuentes",
+   "nombre": "Fuentes",
+   "que_es": "Instalar tipos de letra para otras apps.",
+   "que_hacer": "Usar un perfil que la traiga, o aceptar firmar sin ella.",
+   "requisitos": "Activarla en el identificador de la app, en la cuenta de Apple Developer, y generar otra vez el perfil.",
+   "sensible": false,
+   "sin_ella": "Sus tipos de letra no salen en otras apps."
+  },
+  {
+   "aprobacion": false,
+   "claves": [
+    "com.apple.developer.group-session"
+   ],
+   "fuera": "",
+   "gratis": false,
+   "id": "compartir_en_vivo",
+   "nombre": "SharePlay",
+   "que_es": "Hacer algo a la vez con otras personas en una llamada.",
+   "que_hacer": "Usar un perfil que la traiga, o aceptar firmar sin ella.",
+   "requisitos": "Activarla en el identificador de la app, en la cuenta de Apple Developer, y generar otra vez el perfil.",
+   "sensible": false,
+   "sin_ella": "No se puede compartir la actividad en una llamada."
+  },
+  {
+   "aprobacion": false,
+   "claves": [],
+   "fuera": "",
+   "gratis": true,
+   "id": "fondo",
+   "nombre": "Background Modes",
+   "que_es": "Seguir trabajando con la app cerrada (audio, ubicación, descargas).",
+   "que_hacer": "Nada. Si un modo depende de otra capacidad, esa sí tiene que estar autorizada.",
+   "requisitos": "Va en el Info.plist de la app (UIBackgroundModes). No pasa por el perfil.",
+   "sensible": false,
+   "sin_ella": "No aplica: la firma no la toca."
+  },
+  {
+   "aprobacion": false,
+   "claves": [],
+   "fuera": "",
+   "gratis": true,
+   "id": "extensiones",
+   "nombre": "Widgets y extensiones",
+   "que_es": "Partes que viven fuera de la app: widgets, compartir, avisos.",
+   "que_hacer": "Subir un perfil para cada extensión, o un comodín. Sin él solo queda firmar sin las extensiones.",
+   "requisitos": "Cada extensión tiene identificador propio, que empieza con el de la app, y un perfil que lo cubra.",
+   "sensible": false,
+   "sin_ella": "La app funciona, pero sin ese extra."
+  }
+ ],
+ "clases": [
+  {
+   "id": "conservada",
+   "que_es": "Está en la firma y el perfil la autoriza."
+  },
+  {
+   "id": "sustituida",
+   "que_es": "Es un grupo que está en la firma con el nombre que autoriza el perfil, no con el que la app pide."
+  },
+  {
+   "id": "ausente",
+   "que_es": "La app la pedía y no quedó en la firma."
+  },
+  {
+   "id": "incompatible",
+   "que_es": "Quedó en la firma y el perfil no la autoriza: iOS no instalaría la app."
+  },
+  {
+   "id": "no_solicitada",
+   "que_es": "La app no la pedía: la pone la firma."
+  },
+  {
+   "id": "requiere_configuracion",
+   "que_es": "Está en la firma, pero depende de una configuración de fuera."
+  },
+  {
+   "id": "pendiente_validacion_fisica",
+   "que_es": "Se concedió por un indicio: falta verla funcionar en el iPhone."
+  },
+  {
+   "id": "sin_confirmar",
+   "que_es": "Era un indicio y nadie confirmó concederla."
+  }
+ ],
+ "contrato": 2,
+ "del_sistema": [
+  "application-identifier",
+  "com.apple.developer.team-identifier",
+  "get-task-allow"
+ ],
+ "errores": [
+  {
+   "codigo": "ENT-001",
+   "componente": "analizador",
+   "gravedad": "aviso",
+   "motor": "ambos",
+   "origen": "paquete",
+   "recomendacion": "Subir el paquete ya firmado por quien lo compila, o una compilación con firma local, para que sus permisos vengan dentro.",
+   "tecnica": "Llegó sin firma: su programa no trae entitlements, así que no declara qué pide. Solo se ven indicios en su código y en su Info.plist.",
+   "usuario": "No se pudieron leer las capacidades que esta parte necesita."
+  },
+  {
+   "codigo": "ENT-002",
+   "componente": "perfil",
+   "gravedad": "grave",
+   "motor": "ambos",
+   "origen": "apple",
+   "recomendacion": "Activar la capacidad en el identificador de la app, generar otra vez el perfil y subirlo. O aceptar firmar sin ella.",
+   "tecnica": "Un entitlement pedido no está en el diccionario Entitlements del perfil, o su valor no cabe en el que el perfil trae.",
+   "usuario": "El perfil elegido no autoriza todas las capacidades que la app pide."
+  },
+  {
+   "codigo": "ENT-003",
+   "componente": "verificación",
+   "gravedad": "grave",
+   "motor": "ambos",
+   "origen": "alestore",
+   "recomendacion": "No distribuir este resultado. Firmar otra vez; si se repite, es un error del motor de firma.",
+   "tecnica": "Los entitlements leídos del paquete firmado difieren del plan o no caben en el perfil que lleva dentro.",
+   "usuario": "Lo que quedó en la firma no es lo que se había previsto."
+  },
+  {
+   "codigo": "ENT-004",
+   "componente": "perfil",
+   "gravedad": "grave",
+   "motor": "ambos",
+   "origen": "apple",
+   "recomendacion": "No tiene arreglo con un certificado de desarrollador: la app se firma sin esa capacidad y lo que dependa de ella no funciona.",
+   "tecnica": "Es un entitlement privado de Apple. Ningún perfil de terceros lo trae, y iOS no instala una app que lo declare sin esa autorización.",
+   "usuario": "La app pide una capacidad que Apple se reserva."
+  },
+  {
+   "codigo": "ENT-005",
+   "componente": "firma",
+   "gravedad": "aviso",
+   "motor": "ambos",
+   "origen": "apple",
+   "recomendacion": "Comprobar en el iPhone lo que dependa de ese valor.",
+   "tecnica": "El valor pedido llevaba el prefijo de otro equipo o un entorno distinto; quedó el que el perfil autoriza.",
+   "usuario": "Una capacidad se ajustó al perfil."
+  },
+  {
+   "codigo": "ENT-006",
+   "componente": "configuración externa",
+   "gravedad": "aviso",
+   "motor": "servidor",
+   "origen": "apple",
+   "recomendacion": "Si el equipo o el identificador cambiaron, actualizar esa configuración.",
+   "tecnica": "El perfil la autoriza, pero también depende de un servidor o de un archivo en un dominio que nombran al equipo y al identificador de la app.",
+   "usuario": "Una capacidad depende de algo que está fuera de la app."
+  },
+  {
+   "codigo": "ENT-007",
+   "componente": "firma",
+   "gravedad": "aviso",
+   "motor": "servidor",
+   "origen": "alestore",
+   "recomendacion": "Comprobarla en el iPhone.",
+   "tecnica": "La parte llegó sin firma, su código o su Info.plist nombran la capacidad y el perfil la autoriza: se puso en la firma.",
+   "usuario": "Se concedió una capacidad que la app no declaraba."
+  },
+  {
+   "codigo": "ENT-009",
+   "componente": "firma",
+   "gravedad": "aviso",
+   "motor": "servidor",
+   "origen": "alestore",
+   "recomendacion": "Confírmala solo si sabes que la app la usa. Las delicadas piden además tu clave.",
+   "tecnica": "La parte llegó sin firma, su código o su Info.plist la dan a entender y el perfil la autoriza. No se pone en la firma sin que quien firma lo confirme.",
+   "usuario": "Hay una capacidad que se puede conceder, si lo confirmas."
+  },
+  {
+   "codigo": "ENT-010",
+   "componente": "cuenta",
+   "gravedad": "aviso",
+   "motor": "aparato",
+   "origen": "apple",
+   "recomendacion": "Lo que dependa de esa capacidad no funciona con esta cuenta. Con una cuenta de pago de Apple Developer sí se puede activar.",
+   "tecnica": "El tipo de cuenta no admite esa capacidad en el portal de Apple, así que no entra en el perfil y la firma sale sin ella. Antes se quitaba sin decirlo.",
+   "usuario": "Tu cuenta de Apple no puede activar una capacidad que la app pide."
+  },
+  {
+   "codigo": "ENT-011",
+   "componente": "perfil",
+   "gravedad": "grave",
+   "motor": "aparato",
+   "origen": "apple",
+   "recomendacion": "Volver a intentarlo. Si se repite, esa capacidad no está disponible para esta cuenta o para este identificador.",
+   "tecnica": "Se activó en el identificador de la app, pero el perfil que Apple devolvió no la trae. Estar registrada en el portal no es estar autorizada.",
+   "usuario": "Apple no puso en el perfil una capacidad que se pidió."
+  },
+  {
+   "codigo": "ENT-008",
+   "componente": "paquete",
+   "gravedad": "grave",
+   "motor": "servidor",
+   "origen": "alestore",
+   "recomendacion": "Subir una versión sin esa parte, o firmarla con las herramientas de Apple.",
+   "tecnica": "Una app anidada (de reloj o App Clip) o un programa de dentro lleva permisos propios: necesita su identificador y su perfil, y este motor solo firma la app y sus extensiones.",
+   "usuario": "La app trae otra app dentro, y AleStore no la firma."
+  },
+  {
+   "codigo": "GROUP-001",
+   "componente": "app",
+   "gravedad": "info",
+   "motor": "ambos",
+   "origen": "paquete",
+   "recomendacion": "El perfil de la app y el de cada extensión tienen que traer el mismo grupo.",
+   "tecnica": "Pide com.apple.security.application-groups, o su código nombra un grupo.",
+   "usuario": "La app usa App Groups."
+  },
+  {
+   "codigo": "GROUP-002",
+   "componente": "perfil",
+   "gravedad": "grave",
+   "motor": "ambos",
+   "origen": "apple",
+   "recomendacion": "Agregar el grupo al identificador de la app en la cuenta del equipo que lo registró y generar otra vez el perfil. Un grupo registrado por otro equipo no se puede autorizar.",
+   "tecnica": "El grupo no está en com.apple.security.application-groups del perfil.",
+   "usuario": "El perfil no autoriza el grupo que la app pide."
+  },
+  {
+   "codigo": "GROUP-003",
+   "componente": "extensión",
+   "gravedad": "grave",
+   "motor": "ambos",
+   "origen": "apple",
+   "recomendacion": "Usar para la extensión un perfil que traiga el mismo grupo que el de la app.",
+   "tecnica": "Tras ajustar los permisos al perfil de cada parte, una conserva un grupo que la otra no.",
+   "usuario": "La app y su extensión no quedan con el mismo grupo."
+  },
+  {
+   "codigo": "GROUP-004",
+   "componente": "perfil",
+   "gravedad": "aviso",
+   "motor": "servidor",
+   "origen": "alestore",
+   "recomendacion": "Si la app comparte datos con una extensión: registrar el grupo, activarlo en sus identificadores y generar otra vez los perfiles.",
+   "tecnica": "El código de la app nombra un grupo que el perfil no trae. Como llegó sin firma, no se sabe si lo necesita.",
+   "usuario": "Hace falta configurar un grupo en Apple Developer."
+  },
+  {
+   "codigo": "GROUP-005",
+   "componente": "app",
+   "gravedad": "grave",
+   "motor": "servidor",
+   "origen": "sidestore",
+   "recomendacion": "Si el código de la app es tuyo, haz que lea el grupo desde sus propios permisos en vez del nombre fijo, y reconstruye. Si la app es de otro, esa parte no compartirá datos: la firma no puede renombrar lo que la app busca dentro de su código.",
+   "tecnica": "La app declara un grupo y el perfil autoriza ese grupo con el sufijo del equipo añadido (el renombre de una cuenta gratis). Para iOS son identificadores distintos, así que el que la app busca en su código no existe.",
+   "usuario": "El grupo que la app pide es el mismo que el perfil trae, pero con otro nombre."
+  },
+  {
+   "codigo": "GROUP-006",
+   "componente": "firma",
+   "gravedad": "aviso",
+   "motor": "ambos",
+   "origen": "sidestore",
+   "recomendacion": "Probar en el iPhone lo que la app comparte con su widget o sus extensiones. Si el código es tuyo, haz que lea el grupo desde sus permisos.",
+   "tecnica": "El perfil autoriza el grupo con el sufijo del equipo y la firma lleva ese. Para iOS es otro grupo: la app lo encuentra si lee su grupo desde sus permisos, y no si lo busca por el nombre fijo.",
+   "usuario": "La firma lleva el grupo con el nombre que le dio la cuenta, no con el que la app pide."
+  },
+  {
+   "codigo": "GROUP-007",
+   "componente": "cuenta",
+   "gravedad": "info",
+   "motor": "aparato",
+   "origen": "alestore",
+   "recomendacion": "Nada. La app encuentra su grupo con el nombre que ya conoce.",
+   "tecnica": "Apple dejó registrar en la cuenta el mismo identificador de grupo que la app pide: no hizo falta cambiarle el nombre.",
+   "usuario": "El grupo se registró con su nombre original."
+  },
+  {
+   "codigo": "GROUP-008",
+   "componente": "cuenta",
+   "gravedad": "aviso",
+   "motor": "aparato",
+   "origen": "apple",
+   "recomendacion": "Si la app es tuya, usa un nombre de grupo que nadie más tenga, o haz que lea el grupo desde sus permisos.",
+   "tecnica": "El identificador de grupo que la app pide ya es de otro equipo, o la cuenta no puede registrarlo. Se registró con el sufijo del equipo.",
+   "usuario": "Apple no dejó registrar el grupo con su nombre original."
+  },
+  {
+   "codigo": "GROUP-009",
+   "componente": "app",
+   "gravedad": "aviso",
+   "motor": "aparato",
+   "origen": "alestore",
+   "recomendacion": "Si la app es tuya, o sabes que lo necesita: añade el grupo desde su informe y vuelve a firmarla. Si no, no hace falta nada.",
+   "tecnica": "Llegó sin firma, o su firma no trae ese grupo. Que el nombre esté escrito en su código es un indicio, no una prueba de que lo use.",
+   "usuario": "El código de la app nombra un grupo que la app no declara."
+  },
+  {
+   "codigo": "PROFILE-001",
+   "componente": "perfil",
+   "gravedad": "grave",
+   "motor": "ambos",
+   "origen": "apple",
+   "recomendacion": "Usar un perfil de ese identificador, o uno comodín. Cada extensión necesita uno que la cubra.",
+   "tecnica": "El application-identifier del perfil no cubre su CFBundleIdentifier.",
+   "usuario": "El perfil no sirve para el identificador de esta parte."
+  },
+  {
+   "codigo": "PROFILE-002",
+   "componente": "certificado",
+   "gravedad": "grave",
+   "motor": "ambos",
+   "origen": "apple",
+   "recomendacion": "Subir el certificado y el perfil que se generaron juntos.",
+   "tecnica": "El certificado no está en DeveloperCertificates del perfil.",
+   "usuario": "El certificado no corresponde al perfil."
+  },
+  {
+   "codigo": "PROFILE-003",
+   "componente": "perfil",
+   "gravedad": "grave",
+   "motor": "ambos",
+   "origen": "apple",
+   "recomendacion": "Generar un perfil nuevo y subirlo.",
+   "tecnica": "Su ExpirationDate ya pasó.",
+   "usuario": "El perfil está vencido."
+  },
+  {
+   "codigo": "PROFILE-004",
+   "componente": "perfil",
+   "gravedad": "grave",
+   "motor": "servidor",
+   "origen": "alestore",
+   "recomendacion": "Usar un perfil de desarrollo o Ad Hoc.",
+   "tecnica": "Es de empresa (ProvisionsAllDevices): solo sirve dentro de esa empresa.",
+   "usuario": "El perfil no es de un tipo que AleStore use."
+  },
+  {
+   "codigo": "PROFILE-005",
+   "componente": "perfil",
+   "gravedad": "grave",
+   "motor": "ambos",
+   "origen": "paquete",
+   "recomendacion": "Descargarlo otra vez de la cuenta de Apple Developer y subirlo.",
+   "tecnica": "No es un CMS válido, su firma no cuadra o no trae la lista.",
+   "usuario": "El perfil está dañado."
+  },
+  {
+   "codigo": "PROFILE-006",
+   "componente": "perfil",
+   "gravedad": "grave",
+   "motor": "ambos",
+   "origen": "apple",
+   "recomendacion": "Registrar el iPhone en la cuenta, generar otra vez el perfil y subirlo.",
+   "tecnica": "Su identificador no está en ProvisionedDevices.",
+   "usuario": "Ese iPhone no está en el perfil."
+  },
+  {
+   "codigo": "PROFILE-007",
+   "componente": "perfil",
+   "gravedad": "info",
+   "motor": "ambos",
+   "origen": "apple",
+   "recomendacion": "Renovar la firma antes de que venza. Lo que dependa de una capacidad de pago no funciona con este perfil.",
+   "tecnica": "Dura 7 días y solo sirve en los aparatos registrados. Los grupos que trae llevan el sufijo del equipo, y no trae las capacidades que Apple reserva a las cuentas de pago.",
+   "usuario": "El perfil es de una cuenta gratuita de Apple."
+  },
+  {
+   "codigo": "ACCOUNT-001",
+   "componente": "cuenta",
+   "gravedad": "grave",
+   "motor": "aparato",
+   "origen": "apple",
+   "recomendacion": "Esperar a que venza alguno, o firmar la app sin sus extensiones para gastar menos.",
+   "tecnica": "Una cuenta gratuita puede registrar 10 identificadores de app cada 7 días. Cada app y cada extensión gasta uno.",
+   "usuario": "Tu cuenta de Apple llegó al límite de identificadores de app."
+  },
+  {
+   "codigo": "ACCOUNT-002",
+   "componente": "cuenta",
+   "gravedad": "grave",
+   "motor": "aparato",
+   "origen": "apple",
+   "recomendacion": "Desactivar una app que no uses y volver a intentarlo.",
+   "tecnica": "Con una cuenta gratuita, un iPhone admite 3 apps firmadas a la vez.",
+   "usuario": "Tu cuenta de Apple llegó al límite de apps activas."
+  },
+  {
+   "codigo": "CERT-001",
+   "componente": "certificado",
+   "gravedad": "grave",
+   "motor": "ambos",
+   "origen": "apple",
+   "recomendacion": "Crear un certificado nuevo y un perfil que lo incluya.",
+   "tecnica": "Su fecha de validez ya pasó.",
+   "usuario": "El certificado está vencido."
+  },
+  {
+   "codigo": "CERT-002",
+   "componente": "certificado",
+   "gravedad": "grave",
+   "motor": "servidor",
+   "origen": "paquete",
+   "recomendacion": "Subirlo otra vez en Certificados, con la clave que vino con él.",
+   "tecnica": "El .p12 no abre con la clave guardada, o está incompleto.",
+   "usuario": "No se pudo abrir el certificado."
+  },
+  {
+   "codigo": "IPA-001",
+   "componente": "paquete",
+   "gravedad": "grave",
+   "motor": "ambos",
+   "origen": "paquete",
+   "recomendacion": "Subir otra vez el archivo original.",
+   "tecnica": "El IPA está dañado, le falta algo o el analizador lo rechazó.",
+   "usuario": "El paquete no sirve."
+  },
+  {
+   "codigo": "IPA-002",
+   "componente": "paquete",
+   "gravedad": "grave",
+   "motor": "ambos",
+   "origen": "apple",
+   "recomendacion": "Firmar la app sin esa extensión, o corregir su identificador en el proyecto y compilar otra vez.",
+   "tecnica": "Su CFBundleIdentifier no empieza con el de la app. iOS rechaza la instalación entera (AppexBundleIDNotPrefixed).",
+   "usuario": "Una extensión no es de esta app."
+  },
+  {
+   "codigo": "IPA-003",
+   "componente": "aparato",
+   "gravedad": "grave",
+   "motor": "ambos",
+   "origen": "apple",
+   "recomendacion": "Actualizar el iPhone, o instalar una versión anterior de la app.",
+   "tecnica": "La versión de iOS del aparato es menor que MinimumOSVersion.",
+   "usuario": "El iPhone tiene un iOS más viejo que el que pide la app."
+  },
+  {
+   "codigo": "IPA-004",
+   "componente": "extensión",
+   "gravedad": "aviso",
+   "motor": "ambos",
+   "origen": "alestore",
+   "recomendacion": "Lo que hacía esa extensión (un widget, compartir, avisos) no estará. Para tenerla, instalar otra vez la app y conservar sus extensiones.",
+   "tecnica": "La extensión se quitó del paquete antes de firmar, porque lo eligió quien firma o por su ajuste de extensiones.",
+   "usuario": "La app se firmó sin una de sus extensiones."
+  },
+  {
+   "codigo": "IPA-005",
+   "componente": "paquete",
+   "gravedad": "aviso",
+   "motor": "aparato",
+   "origen": "alestore",
+   "recomendacion": "La app principal puede funcionar igual. Si el iPhone la rechaza, usar una versión sin esa parte.",
+   "tecnica": "Lleva una app de reloj, un App Clip u otra app anidada. Ese programa necesitaría su propio identificador y su propio perfil, y este motor no se los pide a Apple.",
+   "usuario": "La app trae otra app dentro."
+  },
+  {
+   "codigo": "CERT-003",
+   "componente": "certificado",
+   "gravedad": "grave",
+   "motor": "ambos",
+   "origen": "apple",
+   "recomendacion": "Firmar con otro certificado vigente. En la app de iPhone, renovar la app.",
+   "tecnica": "El certificado está vencido o revocado, o Apple retiró el perfil. Todo lo firmado con él deja de abrir.",
+   "usuario": "Apple ya no acepta este certificado o este perfil."
+  },
+  {
+   "codigo": "DEVICE-001",
+   "componente": "aparato",
+   "gravedad": "grave",
+   "motor": "ambos",
+   "origen": "apple",
+   "recomendacion": "En el iPhone: Ajustes, General, VPN y gestión del dispositivo. Tocar el nombre del desarrollador y aceptar.",
+   "tecnica": "iOS no abre una app de desarrollo hasta que la persona acepta a su desarrollador en los ajustes, y la primera vez necesita internet para comprobarlo.",
+   "usuario": "Falta confiar en quien firmó la app."
+  },
+  {
+   "codigo": "DEVICE-002",
+   "componente": "aparato",
+   "gravedad": "grave",
+   "motor": "ambos",
+   "origen": "apple",
+   "recomendacion": "Borrar la que está instalada (se pierden sus datos), o instalar esta con otro identificador para tener las dos.",
+   "tecnica": "El application-identifier de la app instalada es de otro equipo: iOS no la reemplaza.",
+   "usuario": "Ya hay una versión de esta app firmada por otra cuenta."
+  },
+  {
+   "codigo": "VERIFY-001",
+   "componente": "verificación",
+   "gravedad": "grave",
+   "motor": "ambos",
+   "origen": "alestore",
+   "recomendacion": "No distribuir este resultado y firmar otra vez.",
+   "tecnica": "La revisión del paquete firmado encontró algo que no cuadra con el sello, con el perfil o con lo previsto.",
+   "usuario": "No se pudo verificar por completo el resultado de la firma."
+  },
+  {
+   "codigo": "VERIFY-003",
+   "componente": "verificación",
+   "gravedad": "grave",
+   "motor": "servidor",
+   "origen": "alestore",
+   "recomendacion": "No instalar ese archivo. Firmar otra vez y comprobar las huellas de nuevo.",
+   "tecnica": "La huella del archivo guardado, o la de lo que se descargó, no coincide con la que dio la firma.",
+   "usuario": "El archivo guardado no es el que se firmó."
+  },
+  {
+   "codigo": "VERIFY-004",
+   "componente": "verificación",
+   "gravedad": "grave",
+   "motor": "ambos",
+   "origen": "apple",
+   "recomendacion": "No distribuir este resultado. Firmar otra vez; si se repite, mirar esa parte en el informe por partes.",
+   "tecnica": "Un programa del paquete (la app, una extensión, una biblioteca o un programa suelto) no lleva firma con certificado, la lleva de otro equipo, o su contenido no coincide con ella. iOS no instala la app o no carga esa parte.",
+   "usuario": "Una parte de la app no quedó bien firmada."
+  },
+  {
+   "codigo": "VERIFY-005",
+   "componente": "verificación",
+   "gravedad": "grave",
+   "motor": "ambos",
+   "origen": "apple",
+   "recomendacion": "No distribuir este resultado. Revisar que el perfil de cada parte cubra su identificador.",
+   "tecnica": "El identificador, el equipo o el certificado de la firma de una parte no son los del perfil que lleva dentro, o una extensión no lleva delante el identificador de la app.",
+   "usuario": "La identidad de una parte no coincide con su perfil."
+  },
+  {
+   "codigo": "VERIFY-006",
+   "componente": "verificación",
+   "gravedad": "grave",
+   "motor": "ambos",
+   "origen": "alestore",
+   "recomendacion": "No distribuir este resultado. Firmar otra vez; si se repite, es un error del motor de firma.",
+   "tecnica": "Al comparar el paquete original con el firmado, cambió un archivo o el código de un programa que la firma no tiene por qué tocar.",
+   "usuario": "La firma cambió algo que no debía."
+  },
+  {
+   "codigo": "VERIFY-007",
+   "componente": "firma",
+   "gravedad": "aviso",
+   "motor": "aparato",
+   "origen": "alestore",
+   "recomendacion": "Si la app funciona, no hace falta nada. Enviar el informe para corregirlo.",
+   "tecnica": "El motor de firma de AleStore no pudo terminar y la app se firmó con el heredado de SideStore, que no conserva los permisos añadidos a mano ni separa los de cada biblioteca.",
+   "usuario": "Se firmó con el motor anterior."
+  },
+  {
+   "codigo": "VERIFY-002",
+   "componente": "verificación",
+   "gravedad": "info",
+   "motor": "ambos",
+   "origen": "apple",
+   "recomendacion": "Instalarla en un iPhone del perfil y probar cada capacidad de la lista.",
+   "tecnica": "La firma y el perfil cuadran aquí. Que iOS la instale y que cada capacidad funcione solo se ve en un aparato del perfil.",
+   "usuario": "El resultado necesita comprobarse en un iPhone."
+  }
+ ],
+ "gratis": [
+  "grupos",
+  "llavero",
+  "healthkit",
+  "homekit",
+  "proteccion",
+  "audio_entre_apps",
+  "accesorios",
+  "fondo",
+  "extensiones"
+ ],
+ "mensajes_de_ios": [
+  {
+   "busca": "0xe8008016",
+   "codigo": "ENT-003",
+   "significa": "La firma lleva permisos que el perfil no autoriza."
+  },
+  {
+   "busca": "0xe8008015",
+   "codigo": "PROFILE-001",
+   "significa": "No hay un perfil que sirva para esta app."
+  },
+  {
+   "busca": "0xe800801e",
+   "codigo": "PROFILE-001",
+   "significa": "El perfil ya no está en el iPhone."
+  },
+  {
+   "busca": "0xe8008011",
+   "codigo": "PROFILE-003",
+   "significa": "El perfil está vencido."
+  },
+  {
+   "busca": "0xe8008012",
+   "codigo": "PROFILE-006",
+   "significa": "Ese iPhone no está en el perfil."
+  },
+  {
+   "busca": "0xe800801f",
+   "codigo": "PROFILE-004",
+   "significa": "El perfil no es de un tipo que se instale así."
+  },
+  {
+   "busca": "0xe8008003",
+   "codigo": "PROFILE-005",
+   "significa": "El perfil está dañado."
+  },
+  {
+   "busca": "0xe8008004",
+   "codigo": "PROFILE-005",
+   "significa": "La firma del perfil no es válida."
+  },
+  {
+   "busca": "0xe8008010",
+   "codigo": "PROFILE-005",
+   "significa": "El iPhone no admite ese perfil."
+  },
+  {
+   "busca": "0xe8008018",
+   "codigo": "CERT-003",
+   "significa": "El certificado con que se firmó ya no vale."
+  },
+  {
+   "busca": "0xe8008024",
+   "codigo": "CERT-003",
+   "significa": "Apple bloqueó el perfil."
+  },
+  {
+   "busca": "0xe8008017",
+   "codigo": "VERIFY-004",
+   "significa": "Un archivo sellado cambió, sobra o falta."
+  },
+  {
+   "busca": "0xe8008014",
+   "codigo": "VERIFY-004",
+   "significa": "Un programa lleva una firma que no es válida."
+  },
+  {
+   "busca": "0xe8008019",
+   "codigo": "VERIFY-004",
+   "significa": "La app no tiene una firma válida."
+  },
+  {
+   "busca": "0xe800801c",
+   "codigo": "VERIFY-004",
+   "significa": "A un programa le falta la firma."
+  },
+  {
+   "busca": "0xe800800f",
+   "codigo": "VERIFY-004",
+   "significa": "La firma no coincide con el contenido."
+  },
+  {
+   "busca": "0xe8008021",
+   "codigo": "ACCOUNT-002",
+   "significa": "Ya hay tantas apps de cuenta gratuita como Apple permite."
+  },
+  {
+   "busca": "0xe8008025",
+   "codigo": "DEVICE-001",
+   "significa": "Falta confiar en quien firmó la app."
+  },
+  {
+   "busca": "0xe8008026",
+   "codigo": "DEVICE-001",
+   "significa": "El iPhone tiene que comprobar el perfil por internet."
+  },
+  {
+   "busca": "AppexBundleIDNotPrefixed",
+   "codigo": "IPA-002",
+   "significa": "El identificador de una extensión no empieza con el de la app."
+  },
+  {
+   "busca": "MismatchedApplicationIdentifierEntitlement",
+   "codigo": "DEVICE-002",
+   "significa": "La app instalada es de otra cuenta."
+  },
+  {
+   "busca": "DeviceOSVersionTooLow",
+   "codigo": "IPA-003",
+   "significa": "El iPhone tiene un iOS más viejo que el que pide la app."
+  },
+  {
+   "busca": "IncorrectArchitecture",
+   "codigo": "IPA-001",
+   "significa": "La app no trae código para este iPhone."
+  },
+  {
+   "busca": "no fue posible verificar su integridad",
+   "codigo": "VERIFY-001",
+   "significa": "El iPhone no aceptó la firma y no dice por qué."
+  },
+  {
+   "busca": "integrity could not be verified",
+   "codigo": "VERIFY-001",
+   "significa": "El iPhone no aceptó la firma y no dice por qué."
+  },
+  {
+   "busca": "ApplicationVerificationFailed",
+   "codigo": "VERIFY-001",
+   "significa": "El iPhone no aceptó la firma."
+  }
+ ],
+ "motores": [
+  {
+   "id": "servidor",
+   "que_es": "El motor de la tienda: firma en el servidor con un certificado .p12 y un perfil subidos. No usa ninguna cuenta de Apple."
+  },
+  {
+   "id": "aparato",
+   "que_es": "El motor de la app de iPhone: firma en el propio aparato con el Apple ID de la persona y registra identificadores, grupos y perfiles en su cuenta."
+  },
+  {
+   "id": "ambos",
+   "que_es": "Lo pueden decir los dos motores, con el mismo significado."
+  }
+ ],
+ "no_gratis": [
+  {
+   "clave": "aps-environment",
+   "deja_de_andar": "avisos enviados desde un servidor"
+  },
+  {
+   "clave": "com.apple.developer.aps-environment",
+   "deja_de_andar": "avisos enviados desde un servidor"
+  },
+  {
+   "clave": "com.apple.developer.applesignin",
+   "deja_de_andar": "iniciar sesión con Apple"
+  },
+  {
+   "clave": "com.apple.developer.associated-domains",
+   "deja_de_andar": "abrir enlaces de una web directo en la app, y las llaves de acceso"
+  },
+  {
+   "clave": "com.apple.developer.icloud-container-identifiers",
+   "deja_de_andar": "guardar en iCloud"
+  },
+  {
+   "clave": "com.apple.developer.icloud-services",
+   "deja_de_andar": "guardar en iCloud"
+  },
+  {
+   "clave": "com.apple.developer.ubiquity-container-identifiers",
+   "deja_de_andar": "guardar en iCloud"
+  },
+  {
+   "clave": "com.apple.developer.ubiquity-kvstore-identifier",
+   "deja_de_andar": "guardar ajustes en iCloud"
+  },
+  {
+   "clave": "com.apple.developer.in-app-payments",
+   "deja_de_andar": "Apple Pay"
+  },
+  {
+   "clave": "com.apple.developer.game-center",
+   "deja_de_andar": "Game Center"
+  },
+  {
+   "clave": "com.apple.developer.nfc.readersession.formats",
+   "deja_de_andar": "leer etiquetas NFC"
+  },
+  {
+   "clave": "com.apple.developer.pass-type-identifiers",
+   "deja_de_andar": "tarjetas de Wallet"
+  },
+  {
+   "clave": "com.apple.developer.networking.networkextension",
+   "deja_de_andar": "VPN y filtros de red"
+  },
+  {
+   "clave": "com.apple.developer.networking.vpn.api",
+   "deja_de_andar": "VPN"
+  },
+  {
+   "clave": "com.apple.developer.networking.multicast",
+   "deja_de_andar": "buscar aparatos por multidifusión en la red local"
+  },
+  {
+   "clave": "com.apple.developer.weatherkit",
+   "deja_de_andar": "el tiempo de Apple"
+  },
+  {
+   "clave": "com.apple.developer.usernotifications.time-sensitive",
+   "deja_de_andar": "avisos urgentes"
+  },
+  {
+   "clave": "com.apple.developer.usernotifications.critical-alerts",
+   "deja_de_andar": "alertas críticas"
+  },
+  {
+   "clave": "com.apple.developer.carplay-audio",
+   "deja_de_andar": "CarPlay"
+  },
+  {
+   "clave": "com.apple.developer.family-controls",
+   "deja_de_andar": "controles de tiempo en pantalla"
+  },
+  {
+   "clave": "com.apple.developer.push-to-talk",
+   "deja_de_andar": "pulsar para hablar"
+  },
+  {
+   "clave": "com.apple.developer.siri",
+   "deja_de_andar": "Siri"
+  },
+  {
+   "clave": "com.apple.developer.networking.wifi-info",
+   "deja_de_andar": "leer el nombre de la red wifi"
+  },
+  {
+   "clave": "com.apple.developer.networking.HotspotConfiguration",
+   "deja_de_andar": "conectar a una red wifi"
+  },
+  {
+   "clave": "com.apple.developer.networking.multipath",
+   "deja_de_andar": "usar wifi y datos a la vez"
+  },
+  {
+   "clave": "com.apple.developer.authentication-services.autofill-credential-provider",
+   "deja_de_andar": "ofrecer claves guardadas en otras apps"
+  },
+  {
+   "clave": "com.apple.developer.devicecheck.appattest-environment",
+   "deja_de_andar": "probarle a un servidor que la app es la auténtica"
+  },
+  {
+   "clave": "com.apple.developer.ClassKit-environment",
+   "deja_de_andar": "tareas escolares"
+  },
+  {
+   "clave": "com.apple.developer.user-fonts",
+   "deja_de_andar": "instalar tipos de letra"
+  },
+  {
+   "clave": "com.apple.developer.group-session",
+   "deja_de_andar": "SharePlay"
+  },
+  {
+   "clave": "com.apple.developer.usernotifications.communication",
+   "deja_de_andar": "avisos de comunicación"
+  }
+ ],
+ "origenes": [
+  {
+   "id": "apple",
+   "que_es": "Regla de Apple: la imponen iOS al instalar o el portal de desarrolladores. Ninguna herramienta de firma la puede cambiar."
+  },
+  {
+   "id": "sidestore",
+   "que_es": "Decisión de diseño heredada de SideStore y AltStore. No la impone Apple: se puede cambiar en el código."
+  },
+  {
+   "id": "alestore",
+   "que_es": "Decisión de diseño de AleStore, o una comprobación propia. Se puede cambiar en el código."
+  },
+  {
+   "id": "paquete",
+   "que_es": "Un hecho del archivo que se subió o se va a firmar: no es una regla de nadie."
+  }
+ ],
+ "portal": [
+  {
+   "clave": "com.apple.security.application-groups",
+   "id": "APG3427HIY",
+   "valores": {}
+  },
+  {
+   "clave": "inter-app-audio",
+   "id": "IAD53UNK2F",
+   "valores": {}
+  },
+  {
+   "clave": "com.apple.developer.default-data-protection",
+   "id": "dataProtection",
+   "valores": {
+    "NSFileProtectionComplete": "complete",
+    "NSFileProtectionCompleteUnlessOpen": "unlessopen",
+    "NSFileProtectionCompleteUntilFirstUserAuthentication": "untilfirstauth"
+   }
+  },
+  {
+   "clave": "com.apple.developer.healthkit",
+   "id": "HK421J6T7P",
+   "valores": {}
+  },
+  {
+   "clave": "com.apple.developer.homekit",
+   "id": "homeKit",
+   "valores": {}
+  },
+  {
+   "clave": "com.apple.external-accessory.wireless-configuration",
+   "id": "WC421J6T7P",
+   "valores": {}
+  },
+  {
+   "clave": "com.apple.developer.associated-domains",
+   "id": "SKC3T5S89Y",
+   "valores": {}
+  },
+  {
+   "clave": "aps-environment",
+   "id": "push",
+   "valores": {}
+  },
+  {
+   "clave": "com.apple.developer.siri",
+   "id": "SI015DKUHP",
+   "valores": {}
+  },
+  {
+   "clave": "com.apple.developer.in-app-payments",
+   "id": "OM633U5T5G",
+   "valores": {}
+  },
+  {
+   "clave": "com.apple.developer.game-center",
+   "id": "gameCenter",
+   "valores": {}
+  },
+  {
+   "clave": "com.apple.developer.nfc.readersession.formats",
+   "id": "NFCTRMAY17",
+   "valores": {}
+  },
+  {
+   "clave": "com.apple.developer.pass-type-identifiers",
+   "id": "passbook",
+   "valores": {}
+  },
+  {
+   "clave": "com.apple.developer.networking.networkextension",
+   "id": "NWEXT04537",
+   "valores": {}
+  },
+  {
+   "clave": "com.apple.developer.networking.vpn.api",
+   "id": "V66P55NK2I",
+   "valores": {}
+  },
+  {
+   "clave": "com.apple.developer.networking.wifi-info",
+   "id": "AWEQ28MY3E",
+   "valores": {}
+  },
+  {
+   "clave": "com.apple.developer.networking.HotspotConfiguration",
+   "id": "HSC639VEI8",
+   "valores": {}
+  },
+  {
+   "clave": "com.apple.developer.networking.multipath",
+   "id": "MP49FN762P",
+   "valores": {}
+  },
+  {
+   "clave": "com.apple.developer.authentication-services.autofill-credential-provider",
+   "id": "CPEQ28MX4E",
+   "valores": {}
+  },
+  {
+   "clave": "com.apple.developer.ClassKit-environment",
+   "id": "PKTJAN2017",
+   "valores": {}
+  }
+ ],
+ "resultados": [
+  {
+   "id": "compatible",
+   "que_es": "La app la pide y el perfil la autoriza tal cual."
+  },
+  {
+   "id": "advertencia",
+   "que_es": "Queda en la firma, pero con un ajuste: mirar la nota."
+  },
+  {
+   "id": "incompatible",
+   "que_es": "La app la pide y el perfil no la autoriza: se pierde."
+  },
+  {
+   "id": "requiere_configuracion",
+   "que_es": "Depende de algo que está fuera de la app o del perfil."
+  },
+  {
+   "id": "no_verificado",
+   "que_es": "No se puede saber sin probar en un iPhone."
+  },
+  {
+   "id": "no_requerida",
+   "que_es": "La app no la pide."
+  },
+  {
+   "id": "por_confirmar",
+   "que_es": "Se puede conceder, si quien firma lo confirma."
+  }
+ ],
+ "sensibles": [
+  "dominios",
+  "push",
+  "icloud",
+  "apple_id",
+  "apple_pay",
+  "healthkit",
+  "homekit",
+  "siri",
+  "avisos_especiales",
+  "alertas_criticas",
+  "nfc",
+  "wallet",
+  "red",
+  "multidifusion",
+  "carplay",
+  "tiempo_pantalla",
+  "hablar",
+  "autorrelleno"
+ ],
+ "sin_dato": [
+  "com.apple.developer.kernel.increased-memory-limit"
+ ]
+}

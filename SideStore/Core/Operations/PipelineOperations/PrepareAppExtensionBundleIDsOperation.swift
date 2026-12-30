@@ -18,12 +18,16 @@ final class PrepareAppExtensionBundleIDsOperation: BasePipelineOperation<Install
         }
         try await super.executePreconditionCheck(parentProgress: parentProgress)
         
-        if self.context.useMainProfile {
-            if let appBundle = self.context.targetAppBundle, let profile = self.context.provisioningProfiles?[self.context.bundleIdentifier] {
+        // Con un solo perfil para todo, cada extensión conserva su nombre detrás del de la app. Sin esto llevaría el mismo que ella.
+        if self.context.useMainProfile || self.context.overrideProvisioningProfile != nil {
+            let target = self.context.targetBundleIdentifier
+            if let appBundle = self.context.targetAppBundle, let profile = self.context.provisioningProfiles?[target] {
                 var appexBundleIds: [String: String] = [:]
                 for appex in appBundle.appExtensions {
-                    appexBundleIds[appex.bundleIdentifier] = appex.bundleIdentifier
-                        .replacingOccurrences(of: appBundle.bundleIdentifier, with: profile.bundleIdentifier)
+                    let id = appex.bundleIdentifier
+                    let final = id.replacingOccurrences(of: appBundle.bundleIdentifier, with: profile.identificador(para: target))
+                    appexBundleIds[id] = final
+                    appexBundleIds[id.replacingOccurrences(of: appBundle.bundleIdentifier, with: target)] = final
                 }
                 self.context.appexBundleIds = appexBundleIds
             }

@@ -1,0 +1,86 @@
+import Crypto
+import Foundation
+import Testing
+@testable import Firma
+
+// Los casos de contrato/casos.json son los mismos que corre el motor de la tienda. Si los dos dejan de decidir igual, uno de los dos falla.
+
+private let carpeta = Bundle.module.resourceURL!.appendingPathComponent("Contrato")
+private let casos: [String: Firma.Valor] = {
+    guard case .grupo(let x)? = try? JSONDecoder().decode(Firma.Valor.self, from: Data(contentsOf: carpeta.appendingPathComponent("casos.json"))) else { return [:] }
+    return x
+}()
+
+private extension Firma.Valor
+{
+    subscript(_ k: String) -> Firma.Valor? { if case .grupo(let d) = self { return d[k] } else { return nil } }
+    var elementos: [Firma.Valor] { if case .lista(let x) = self { return x } else { return [] } }
+    var si: Bool { self == .booleano(true) }
+}
+
+private func cada(_ que: String, en raiz: [String: Firma.Valor] = casos) -> [Firma.Valor]
+{
+    let x = raiz[que]?.elementos ?? []
+    #expect(!x.isEmpty, "no hay casos de \(que)")
+    return x
+}
+
+@Test func elContratoEsElDeLaTienda() throws
+{
+    let bytes = try Data(contentsOf: carpeta.appendingPathComponent("firma.json"))
+    #expect(Firma.Contrato.huella == SHA256.hash(data: bytes).hex, "Contrato.swift y firma.json no salieron juntos: correr «pnpm contrato» en la tienda")
+    #expect(casos["contrato"] == .entero(Int64(Firma.Contrato.version)))
+}
+
+@Test func queQuedaDeCadaPermiso()
+{
+    for c in cada("resolver")
+    {
+        let que = Comment(rawValue: c["que"]?.comoTexto ?? "")
+        let r = Firma.resolver(c["clave"]!.comoTexto!, pide: c["pide"]!, da: c["da"], prefijo: "ABCDE12345")
+        #expect(r.juicio.rawValue == c["espera"]?["juicio"]?.comoTexto, que)
+        #expect(r.valor == c["espera"]?["valor"], que)
+        #expect(r.perdidos == c["espera"]?["perdidos"]?.textos, que)
+    }
+    for c in cada("autoriza") { #expect(Firma.autoriza(c["firmado"]!, da: c["da"]) == c["espera"]!.si, "\(c)") }
+    for c in cada("reservada") { #expect(Firma.reservada(c["clave"]!.comoTexto!) == c["espera"]!.si, "\(c)") }
+}
+
+@Test func losGruposYLosIdentificadores()
+{
+    for c in cada("renombres") { #expect(Firma.renombres(c["perdidos"]!.textos!, da: c["da"]).map { [$0.pedido, $0.autorizado] } == c["espera"]!.elementos.map { $0.textos! }, "\(c)") }
+    for c in cada("cubre") { #expect(Firma.cubre(c["patron"]!.comoTexto!, c["id"]!.comoTexto!) == c["espera"]!.si, "\(c)") }
+    for c in cada("es_de") { #expect(Firma.esDe(c["id"]!.comoTexto!, app: c["app"]!.comoTexto!) == c["espera"]!.si, "\(c)") }
+}
+
+@Test func loQueDiceElIPhoneYLosPermisosEnDER()
+{
+    for c in cada("mensajes") { #expect(Firma.Contrato.deMensaje(c["texto"]!.comoTexto!)?.codigo == c["codigo"]?.comoTexto, "\(c)") }
+    for c in cada("der")
+    {
+        let hex = Array(c["hex"]!.comoTexto!)
+        let bytes = Data(stride(from: 0, to: hex.count, by: 2).map { UInt8(String(hex[$0 ... $0 + 1]), radix: 16)! })
+        let r = Firma.permisos(der: bytes)
+        let que = Comment(rawValue: c["que"]!.comoTexto!)
+        #expect(r?.formato == c["formato"]?.comoTexto, que)
+        #expect(r.map { Firma.Valor.grupo($0.permisos) } == c["permisos"], que)
+    }
+}
+
+@Test func conQueNombreSeRegistraUnGrupo()
+{
+    guard case .grupo(let g)? = casos["nombre_de_grupo"] else { Issue.record("faltan los casos"); return }
+    for c in cada("casos", en: g)
+    {
+        let r = Firma.nombreDeGrupo(c["pedido"]!.comoTexto!, equipo: "ABCDE12345", instalados: c["instalados"]!.textos!, registrados: c["registrados"]!.textos!, renueva: c["renueva"]!.si, quiereOriginal: c["quiere_original"]!.si, propio: c["propio"]!.si)
+        #expect(r == Firma.NombreDeGrupo(nombre: c["espera"]!["nombre"]!.comoTexto!, codigo: c["espera"]!["codigo"]?.comoTexto, intentaOriginal: c["espera"]!["intenta_original"]!.si), Comment(rawValue: c["que"]!.comoTexto!))
+    }
+}
+
+/// Volver a firmar diez veces no puede cambiarle el grupo a la app: con cada nombre nuevo pierde lo que comparte con su widget.
+@Test func volverAFirmarNoCambiaElGrupo()
+{
+    var nombre = "group.com.x"
+    for _ in 0 ..< 10 { nombre = Firma.nombreDeGrupo(nombre, equipo: "ABCDE12345", instalados: [], registrados: [], renueva: false).nombre }
+    #expect(nombre == "group.com.x.ABCDE12345")
+}

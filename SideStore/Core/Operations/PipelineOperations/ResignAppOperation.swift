@@ -37,12 +37,12 @@ final class ResignAppOperation: BasePipelineOperation<InstallAppOperationContext
         
         self.setProgress(5)
         
-        let effectiveBundleId = self.context.targetBundleIdentifier
+        let ids = Firma.identificadores(de: self.context.appOriginal ?? appBundle.fileURL)
         let appBundleURL = try await self.prepareAppBundle(for: appBundle, profiles: profiles, appexBundleIds: context.appexBundleIds ?? [:])
         
         self.setProgress(40)
         
-        let resignedAppURL = try await self.resignAppBundle(at: appBundleURL, team: team, certificate: certificate, profiles: Array(profiles.values))
+        let resignedAppURL = try await self.firmar(appBundleURL, ids: ids, team: team, certificate: certificate, profiles: Array(profiles.values))
         guard let resignedAppBundle = ALTApplication(fileURL: resignedAppURL) else {
             throw OperationError.invalidApp(reason: "Could not load resigned app bundle at '\(resignedAppURL.lastPathComponent)'")
         }
@@ -59,7 +59,7 @@ final class ResignAppOperation: BasePipelineOperation<InstallAppOperationContext
         let bundleIdentifier = context.targetBundleIdentifier
         let finalBundleIdentifier: String
         if let profile = context.useMainProfile ? profiles.values.first : profiles[bundleIdentifier] {
-            finalBundleIdentifier = profile.bundleIdentifier
+            finalBundleIdentifier = profile.identificador(para: bundleIdentifier)
         } else {
             finalBundleIdentifier = bundleIdentifier
         }
@@ -129,7 +129,7 @@ final class ResignAppOperation: BasePipelineOperation<InstallAppOperationContext
         }
         var infoDictionary = parser.rawDictionary as [String: Any]
         
-        let newBundleID = appexBundleIds[identifier] ?? profile.bundleIdentifier
+        let newBundleID = appexBundleIds[identifier] ?? profile.identificador(para: identifier)
         infoDictionary[kCFBundleIdentifierKey as String] = newBundleID
 
         // Fix-up BGTaskScheduler identifiers so they stay under the new bundle ID.
@@ -170,7 +170,7 @@ final class ResignAppOperation: BasePipelineOperation<InstallAppOperationContext
         let installedAppUTI = ["UTTypeConformsTo": [],
                                "UTTypeDescription": "AltStore Installed App",
                                "UTTypeIconFiles": [],
-                               "UTTypeIdentifier": InstalledApp.installedAppUTI(forBundleIdentifier: profile.bundleIdentifier),
+                               "UTTypeIdentifier": InstalledApp.installedAppUTI(forBundleIdentifier: profile.identificador(para: identifier)),
                                "UTTypeTagSpecification": [:]] as [String : Any]
         
         var exportedUTIs = infoDictionary[Bundle.Info.exportedUTIs] as? [[String: Any]] ?? []
@@ -186,6 +186,43 @@ final class ResignAppOperation: BasePipelineOperation<InstallAppOperationContext
             try FileManager.default.removeItem(at: codeSignatureURL)
             self.verboseLog("[ResignAppOperation] Removed _CodeSignature folder at \(codeSignatureURL.path)")
         }
+    }
+    
+    /// Firma con el motor de AleStore, o con el heredado si la persona lo eligió o si el propio no pudo terminar. Firme quien firme, después
+    /// se comprueba cada parte y queda un informe.
+    private func firmar(_ carpeta: URL, ids: [String: String], team: ALTTeam, certificate: ALTCertificate, profiles: [ALTProvisioningProfile]) async throws -> URL {
+        // el siguiente que se firme con este contexto (la app, después de su respaldo) empieza de cero
+        defer { self.context.registroDeFirma = Firma.Registro() }
+        
+        let encargo = Result { try Firma.encargo(carpeta, ids: ids, context: self.context, certificado: certificate, perfiles: profiles) }
+        var resultado: Firma.Resultado?
+        if !UserDefaults.standard.usaMotorAnterior {
+            do {
+                resultado = try Firma.firmar(encargo.get()) { self.setProgress(40 + Int64($0 * 55)) }
+            } catch let error as Firma.NoSePudo where error.codigo.hasPrefix("PROFILE") {
+                // firmar esa parte con el perfil de otra solo cambiaría este error por uno del iPhone
+                throw error
+            } catch {
+                self.debugLog("[ResignAppOperation] El motor de AleStore no terminó (\(error)). Firma el anterior.")
+                self.context.registroDeFirma.anotar(Firma.Hallazgo("VERIFY-007", detalle: "\(error)"))
+            }
+        }
+        let firmoElPropio = resultado != nil
+        if !firmoElPropio {
+            _ = try await self.resignAppBundle(at: carpeta, team: team, certificate: certificate, profiles: profiles)
+            resultado = (try? encargo.get()).map(Firma.comprobar)
+        }
+        
+        if let e = try? encargo.get(), let r = resultado {
+            var informe = Firma.informe(e, r, ids: ids, context: self.context, equipo: team)
+            informe.firmoCon = firmoElPropio ? "alestore" : "anterior"
+            self.debugLog("[ResignAppOperation] Firma revisada: \(informe.partes.count) partes, \(informe.estado.rawValue). \(informe.hallazgos.map { "\($0.codigo) \($0.parte)" })")
+            if !self.context.firmaElRespaldo {
+                self.context.informeDeFirma = informe
+                try? Firma.informes.guardar(informe)
+            }
+        }
+        return carpeta
     }
     
     private func resignAppBundle(at fileURL: URL, team: ALTTeam, certificate: ALTCertificate, profiles: [ALTProvisioningProfile]) async throws -> URL {

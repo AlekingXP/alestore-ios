@@ -194,8 +194,24 @@ struct UserCustomizationsView: View {
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundColor(Color.white.opacity(0.6))
                         .padding(.horizontal, 16)
-                    
+
                     VStack(spacing: 0) {
+                        NavigationLink(destination: MotorDeFirmaView()) {
+                            HStack {
+                                Text("App Signing")
+                                    .font(.system(size: 17, weight: .bold))
+                                    .foregroundColor(.white)
+                                Spacer()
+                                Image(systemName: "chevron.right")
+                                    .font(.system(size: 14, weight: .semibold))
+                                    .foregroundColor(Color.white.opacity(0.4))
+                            }
+                            .padding(.horizontal, 16)
+                            .frame(height: 50)
+                        }
+
+                        divider
+
                         NavigationLink(destination: SideSignConfigurationView()) {
                             HStack {
                                 Text("SideSign Client Configuration")

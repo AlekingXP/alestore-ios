@@ -35,7 +35,9 @@ final class PatchInfoPlistOperation: BasePipelineOperation<InstallAppOperationCo
                 }
             }
             
-            if self.context.customEntitlementsByBundleID[bundle.bundleIdentifier] == nil {
+            // Lo guardado son los permisos de la firma anterior, con los nombres que les dio la cuenta. El motor de AleStore parte siempre de lo que
+            // pide la app: si partiera de ellos, lo que una vez se perdió no volvería nunca y a los grupos se les añadiría otro sufijo.
+            if UserDefaults.standard.usaMotorAnterior, self.context.customEntitlementsByBundleID[bundle.bundleIdentifier] == nil {
                 if let customEntitlements = installedEntity?.customEntitlements {
                     self.context.customEntitlementsByBundleID[bundle.bundleIdentifier] = customEntitlements
                 }

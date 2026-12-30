@@ -35,6 +35,14 @@ final class EmbedSigningCertOperation: BasePipelineOperation<InstallAppOperation
             throw OperationError.invalidParameters("EmbedSigningCertOperation: targetAppBundle is missing in context.")
         }
         
+        // Lo que va dentro de una app lo puede leer esa app, y este archivo lleva la llave privada con que se firma. Solo entra en las que
+        // firman ellas mismas: AleStore y LiveContainer. El motor anterior lo ponía en todas.
+        let firmaSola = appBundle.isAltStoreApp || self.context.bundleIdentifier.hasPrefix("com.kdt.livecontainer")
+        guard firmaSola || UserDefaults.standard.usaMotorAnterior else {
+            debugLog("[EmbedSigningCertOperation] \(appBundle.bundleIdentifier) no firma nada: se queda sin la llave.")
+            return
+        }
+        
         let p12Password = CertificateManager.shared.getPassword(for: cert)
         
         do {
