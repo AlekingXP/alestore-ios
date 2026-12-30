@@ -151,7 +151,7 @@ final class UserCustomizationOperation: BasePipelineOperation<InstallAppOperatio
             let inicial = { (parte: ALTApplication, guardados: [String: any Sendable]?) -> [String: any Sendable] in
                 guard propio else { return guardados ?? parte.entitlements }
                 let suyos = declara(parte)
-                return (context.decisiones?.partes[parte.bundleIdentifier]?.aplicar(a: suyos) ?? suyos).mapValues(\.plist)
+                return (self.context.decisiones?.partes[parte.bundleIdentifier]?.aplicar(a: suyos) ?? suyos).mapValues(\.plist)
             }
 
             let targets: [EntitlementsTarget]
