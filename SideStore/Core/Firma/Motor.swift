@@ -151,23 +151,21 @@ extension Firma
     /// Lo que lleva firma propia dentro de la app, de lo más hondo a lo de fuera. La app va al final: sella todo lo demás.
     private static func piezas(de carpeta: URL) -> [Pieza]
     {
-        let raiz = carpeta.resolvingSymlinksInPath().path + "/"
-        let dentro = { (x: URL) in String(x.resolvingSymlinksInPath().path.dropFirst(raiz.count)) }
         // un .class de Java empieza igual que un programa de varias arquitecturas: solo cuenta lo que de verdad se deja leer
         let sirve = { (ruta: String) in Self.leer(carpeta, ruta).map { Programa.pareceUno($0) && Programa($0, comprobar: false) != nil } ?? false }
+        let (archivos, carpetas) = Self.contenido(de: carpeta)
         
         var salen: [Pieza] = []
         var conPaquete: Set<String> = []
-        let todos = FileManager.default.enumerator(at: carpeta.resolvingSymlinksInPath(), includingPropertiesForKeys: [.isDirectoryKey])
-        for case let x as URL in todos ?? .init() where (try? x.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true
+        for ruta in carpetas where Constants.bundleExtensions.contains((ruta as NSString).pathExtension.lowercased())
         {
-            guard Constants.bundleExtensions.contains(x.pathExtension.lowercased()), let programa = MachOParser.findExecutable(at: x).map(dentro), sirve(programa) else { continue }
-            salen.append(Pieza(ruta: dentro(x), programa: programa, esPaquete: true))
-            conPaquete.insert(programa)
+            guard let nombre = MachOParser.findExecutable(at: carpeta.appendingPathComponent(ruta))?.lastPathComponent, sirve(ruta + "/" + nombre) else { continue }
+            salen.append(Pieza(ruta: ruta, programa: ruta + "/" + nombre, esPaquete: true))
+            conPaquete.insert(ruta + "/" + nombre)
         }
-        let suyo = MachOParser.findExecutable(at: carpeta).map(dentro) ?? ""
+        let suyo = MachOParser.findExecutable(at: carpeta)?.lastPathComponent ?? ""
         conPaquete.insert(suyo)
-        for ruta in Self.archivos(de: carpeta) where !conPaquete.contains(ruta) && sirve(ruta) { salen.append(Pieza(ruta: ruta, programa: ruta, esPaquete: false)) }
+        for ruta in archivos where !conPaquete.contains(ruta) && sirve(ruta) { salen.append(Pieza(ruta: ruta, programa: ruta, esPaquete: false)) }
         
         let hondo = { (p: Pieza) in p.ruta.utf8.filter { $0 == UInt8(ascii: "/") }.count }
         return salen.sorted { (hondo($1), $0.ruta) < (hondo($0), $1.ruta) } + [Pieza(ruta: "", programa: suyo, esPaquete: true)]

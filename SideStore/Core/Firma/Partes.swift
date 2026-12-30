@@ -114,19 +114,16 @@ extension Firma
 {
     private static let paquetes: Set = ["app", "appex", "framework", "bundle", "xpc"]
     
-    /// Los archivos de una carpeta, como rutas desde ella y en orden.
-    static func archivos(de carpeta: URL) -> [String]
+    /// Lo que hay dentro de una carpeta, como rutas desde ella y en orden. El sistema las da ya relativas. Comparar rutas enteras falla en un
+    /// iPhone: /var y /private/var son la misma carpeta y cada llamada contesta con una de las dos.
+    static func contenido(de carpeta: URL) -> (archivos: [String], carpetas: [String])
     {
-        let raiz = carpeta.resolvingSymlinksInPath().path + "/"
-        guard let todos = FileManager.default.enumerator(at: carpeta.resolvingSymlinksInPath(), includingPropertiesForKeys: [.isDirectoryKey]) else { return [] }
-        var salen: [String] = []
-        for case let x as URL in todos where (try? x.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory != true
-        {
-            let ruta = x.path
-            if ruta.hasPrefix(raiz) { salen.append(String(ruta.dropFirst(raiz.count))) }
-        }
-        return salen.sorted { $0.utf8.lexicographicallyPrecedes($1.utf8) }
+        let todo = ((try? FileManager.default.subpathsOfDirectory(atPath: carpeta.path)) ?? []).sorted { $0.utf8.lexicographicallyPrecedes($1.utf8) }
+        let carpetas = Set(todo.filter { (try? carpeta.appendingPathComponent($0).resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true })
+        return (todo.filter { !carpetas.contains($0) }, todo.filter(carpetas.contains))
     }
+    
+    static func archivos(de carpeta: URL) -> [String] { Self.contenido(de: carpeta).archivos }
     
     static func leer(_ carpeta: URL, _ ruta: String) -> Data?
     {
