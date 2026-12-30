@@ -1,0 +1,25 @@
+# Pruebas de los motores de firma con las herramientas de Apple. No compila la app ni publica nada.
+# Corre en un corredor estándar de GitHub, gratis en un repositorio público.
+name: Laboratorio de firma
+on:
+  workflow_dispatch:
+  push:
+    branches: ["claude/motor-de-firma"]
+    paths: ["alestore/laboratorio/**", ".github/workflows/laboratorio-firma.yml"]
+permissions:
+  contents: read
+concurrency:
+  group: laboratorio-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  codesign:
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      # el firmador de la app, en la misma revisión que fija su Package.resolved
+      - run: |
+          R=$(python3 -c "import json;print([p['state']['revision'] for p in json.load(open('AltStore.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved'))['pins'] if p['identity']=='codesignkit'][0])")
+          git clone -q https://github.com/mahee96/CodeSignKit "$RUNNER_TEMP/csk" && git -C "$RUNNER_TEMP/csk" checkout -q "$R"
+          cd "$RUNNER_TEMP/csk" && swift build -c release --product codesigntoolkit 2>&1 | tail -3
+      - run: alestore/laboratorio/codesign.sh "$RUNNER_TEMP/csk/.build/release/codesigntoolkit"
