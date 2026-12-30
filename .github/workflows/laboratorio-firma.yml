@@ -3,17 +3,21 @@
 name: Laboratorio de firma
 on:
   workflow_dispatch:
+    inputs:
+      en:
+        description: "En qué corredor: xcode-27 (Apple silicon) o macos-26-intel, que suele tener menos cola"
+        default: xcode-27
   push:
     branches: ["claude/motor-de-firma"]
     paths: ["alestore/laboratorio/**", "alestore/motor/**", "SideStore/Core/Firma/**", ".github/workflows/laboratorio-firma.yml"]
 permissions:
   contents: read
 concurrency:
-  group: laboratorio-${{ github.ref }}
+  group: laboratorio-${{ github.ref }}-${{ inputs.en }}
   cancel-in-progress: true
 jobs:
   motor:
-    runs-on: xcode-27
+    runs-on: ${{ inputs.en || 'xcode-27' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
@@ -23,7 +27,7 @@ jobs:
         if: always()
         run: alestore/laboratorio/codesign.sh
   apps:
-    runs-on: xcode-27
+    runs-on: ${{ inputs.en || 'xcode-27' }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
