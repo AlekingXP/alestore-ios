@@ -28,6 +28,18 @@ def cortos(programa):
             salen.add(struct.pack("<4H", *(regs[reg][k] for k in range(4))))
     return salen
 
+def permisos(programa):
+    """Los permisos que lleva un programa en su firma. Nada, si no lleva."""
+    i = programa.rfind(b"\xfa\xde\x71\x71")  # el bloque de permisos, detrás de todo el código
+    if i < 0:
+        return {}
+    return plistlib.loads(programa[i + 8 : i + struct.unpack(">I", programa[i + 4 : i + 8])[0]])
+
+def grupos_resueltos(programa, que):
+    """Un «$(…)» que Xcode no rellenó no es un App Group: con él, el ayudante no encuentra la carpeta de los respaldos."""
+    suyos = permisos(programa).get("com.apple.security.application-groups", [])
+    pide(any(ID in g for g in suyos) and "$(" not in str(permisos(programa)), f"{que} trae su grupo ya resuelto: {suyos}")
+
 z = zipfile.ZipFile(sys.argv[1])
 nombres = z.namelist()
 app = next(n for n in nombres if re.fullmatch(r"Payload/[^/]+\.app/Info\.plist", n))[: -len("Info.plist")]
@@ -37,6 +49,7 @@ pide(i["CFBundleIdentifier"] == ID, f"identificador {i['CFBundleIdentifier']}")
 pide(i.get("CFBundleDisplayName") == "AleStore", "se llama AleStore")
 pide(set(esquemas) == {"alestore", f"alestore-{ID}"}, f"abre sus propios enlaces: {esquemas}")
 programa = z.read(app + i["CFBundleExecutable"])
+grupos_resueltos(programa, "la app")
 pide(i.get("UIFileSharingEnabled") is True and i.get("LSSupportsOpeningDocumentsInPlace") is True
      and b"ALTPairingFile.mobiledevicepairing" in programa, "la computadora puede dejarle el emparejamiento en Documentos")
 pide(any("mobiledevicepairing" in str(t.get("UTTypeTagSpecification")) for t in i.get("UTImportedTypeDeclarations", [])),
@@ -54,7 +67,9 @@ if ay:
     e = next(n for n in b.namelist() if re.fullmatch(r"Payload/[^/]+\.app/Info\.plist", n))
     d = plistlib.loads(b.read(e))
     pide(d["CFBundleIdentifier"].startswith(ID), f"el ayudante es de AleStore: {d['CFBundleIdentifier']}")
-    textos = cortos(b.read(e[: -len("Info.plist")] + d["CFBundleExecutable"]))
+    suyo = b.read(e[: -len("Info.plist")] + d["CFBundleExecutable"])
+    grupos_resueltos(suyo, "el ayudante")
+    textos = cortos(suyo)
     pide(b"alestore" in textos and b"sidestor" not in textos, "el ayudante responde a AleStore y no a SideStore")
 llaves = [n for n in nombres if re.search(r"\.(p12|pem|key|mobiledevicepairing|sideconf)$", n, re.I)]
 pide(not llaves, f"no lleva llaves ni emparejamientos {llaves or ''}")

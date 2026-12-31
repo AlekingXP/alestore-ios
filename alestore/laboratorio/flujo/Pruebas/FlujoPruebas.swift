@@ -596,6 +596,41 @@ private let salud = "com.apple.developer.healthkit", casa = "com.apple.developer
         }
     }
     
+    /// De una app sin informe no se sabe qué lleva su firma: renovarla no se detiene, pero queda dicho, y con informe ya se compara.
+    @Test func renovarUnaSinInformeLoDejaDicho() async throws
+    {
+        let m = try Mundo()
+        try await m.hacer(.install(conWidget(m)))
+        let app = m.instaladas[0], id = app.resignedBundleIdentifier
+        Firma.informes.borrar(id)
+        try await m.hacer(.refresh(app))
+        #expect(!Firma.informes.hay(id)) // salió como siempre: no hay nada que contar
+        m.portal.calla = ["APG3427HIY"]
+        try await m.hacer(.refresh(app))
+        let x = try #require(Firma.informes.uno(id))
+        #expect(x.instalada == true && x.firmoCon == "anterior" && x.renovada != nil && x.hallazgos.contains { $0.codigo == "ENT-002" && $0.detalle.contains("vuelve a firmarla") }, "\(x.hallazgos)")
+        #expect(await seDetiene(m, .refresh(app)) == "PROFILE-008")
+        #expect(Firma.informes.uno(id)?.renovada == x.renovada)
+    }
+    
+    /// La conexión se cae a mitad de renovar, en cualquiera de las preguntas a Apple: ni un informe nuevo, ni un perfil cambiado, y a la siguiente sale.
+    @Test func renovarSinConexionNoCambiaNada() async throws
+    {
+        let m = try Mundo()
+        try await m.hacer(.install(conWidget(m)))
+        let app = m.instaladas[0], id = app.resignedBundleIdentifier, antes = [id, id + ".widget"].map { m.telefono.perfiles[$0]?.uuid }
+        var cortes = 0
+        for n in 0 ..< 40
+        {
+            m.portal.quedan = n
+            do { try await m.hacer(.refresh(app)); break } catch { #expect(error is URLError, "corte \(n): \(error)") }
+            cortes += 1
+            #expect([id, id + ".widget"].map { m.telefono.perfiles[$0]?.uuid } == antes && Firma.informes.uno(id)?.renovada == nil && Firma.informes.intentos.todos().isEmpty && m.temporales.isEmpty, "corte \(n)")
+            try m.telefono.abrir(id)
+        }
+        #expect(cortes > 4 && m.telefono.perfiles[id]?.uuid != antes[0] && Firma.informes.uno(id)?.renovada != nil, "\(cortes)")
+    }
+    
     /// Firmar muchas veces no puede ir engordando el Info.plist de la app.
     @Test func firmarMuchasVecesNoEngordaLaApp() async throws
     {

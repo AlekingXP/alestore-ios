@@ -54,14 +54,21 @@ import Testing
         #expect(m.telefono.grupos(self.id)[0] == ["group.com.ejemplo.nuevo.ABCDE12345"])
     }
     
-    /// Un corte de la conexión no dice nada del grupo: se corta la operación, no se firma sin él.
+    /// Un corte de la conexión no dice nada del grupo: se corta la operación, no se firma sin él. En cualquiera de las preguntas a Apple.
     @Test func sinRedNoSeFirmaSinElGrupo() async throws
     {
         let m = try Mundo()
-        m.portal.sinRed = true
-        let dice = await self.codigo(m, .install(try self.app(m, [self.suyo])))
-        #expect(dice?.contains("GROUP") == false && m.telefono.intentos == 0)
-        #expect(Firma.informes.intentos.todos().first?.rechazo?.quien != "iphone")
+        var cortes = 0
+        for n in 0 ..< 60
+        {
+            m.portal.quedan = n
+            guard let dice = await self.codigo(m, .install(try self.app(m, [self.suyo]))) else { break }
+            cortes += 1
+            #expect(!dice.contains("GROUP") && m.telefono.intentos == 0 && m.temporales.isEmpty, "corte \(n): \(dice)")
+            #expect(Firma.informes.intentos.todos().first?.rechazo?.quien == "conexion", "corte \(n): \(dice)")
+        }
+        // y al volver la conexión, con lo que ya se había hecho en la cuenta, sale igual
+        #expect(cortes > 5 && m.telefono.grupos(self.id) == [[self.conSufijo], [self.conSufijo]] && m.portal.grupos(m.cuenta.equipo).count == 1 && m.portal.ids(m.cuenta.equipo).count == 2, "\(cortes)")
     }
     
     /// Alguien lo borró en la página de Apple después de que AleStore leyera la lista: unirlo falla, y se vuelve a registrar.
@@ -178,6 +185,28 @@ import Testing
         try await m.hacer(.install(m.app("com.ejemplo.d", grupo, [".widget": grupo], ids: [".widget": "com.Ejemplo.D.widget"])))
         try m.telefono.escribir(2, desde: self.id)
         #expect(m.telefono.leen(self.id) == [2])
+    }
+    
+    /// Una extensión que ofrece archivos dice en su Info.plist en qué grupo están. Tiene que ser el que quedó en su firma, y no uno que se le parezca.
+    @Test func laExtensionDeArchivosApuntaASuGrupo() async throws
+    {
+        for anterior in [false, true]
+        {
+            let m = try Mundo()
+            UserDefaults.standard.usaMotorAnterior = anterior
+            let app = try self.app(m, ["group.com.ejemplo.d.otro", self.suyo])
+            let info = app.fileURL.appendingPathComponent("PlugIns/widget.appex/Info.plist")
+            var d = try PropertyListSerialization.propertyList(from: Data(contentsOf: info), options: [], format: nil) as! [String: Any]
+            d["NSExtension"] = ["NSExtensionPointIdentifier": "com.apple.fileprovider-nonui", "NSExtensionFileProviderDocumentGroup": self.suyo]
+            try PropertyListSerialization.data(fromPropertyList: d, format: .binary, options: 0).write(to: info)
+            try await m.hacer(.install(app))
+            for _ in 0 ..< 2
+            {
+                let suya = m.telefono.apps[self.id]![1].info["NSExtension"] as? [String: Any]
+                #expect(suya?["NSExtensionFileProviderDocumentGroup"] as? String == self.conSufijo, "\(anterior)")
+                try await m.hacer(.resign(m.instaladas[0]))
+            }
+        }
     }
     
     // MARK: 9. La cuenta

@@ -14,7 +14,7 @@ struct SignedApp {
     let target: ALTApplication?
     let profiles: [String: ALTProvisioningProfile]?
     let ipa: URL?
-    let report: Firma.Informe?
+    var report: Firma.Informe?
     let approved: Firma.Aprobada
 }
 

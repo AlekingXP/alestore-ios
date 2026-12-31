@@ -490,6 +490,14 @@ extension InstallAppOperationContext
         if v.entera != true { Firma.avisar(app) }
     }
     
+    /// Los archivos que no entraron en un respaldo. Van en el informe de la app que vuelve a su sitio, que ya está hecho y sustituye al de antes.
+    func anotarFaltas(_ omitidos: [Respaldo.Omitido])
+    {
+        guard var x = self.apartadas[.app]?.report else { return }
+        Self.anotar(omitidos, en: &x)
+        self.apartadas[.app]?.report = x
+    }
+    
     /// Lo que dijo el respaldo anterior ya no cuenta: vale lo que falte en este.
     static func anotar(_ omitidos: [Respaldo.Omitido], en x: inout Firma.Informe)
     {

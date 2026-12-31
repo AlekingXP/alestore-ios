@@ -22,8 +22,19 @@ final class Portal: @unchecked Sendable
     
     /// Capacidades que Apple no deja activar, las que activa y luego no pone en el perfil, y grupos que ya son de otra persona.
     var (rechaza, calla, ajenos): (Set<String>, Set<String>, Set<String>) = ([], [], [])
-    /// Grupos que acepta unir a un identificador y luego no pone en su perfil. Y si la conexión con Apple se corta al pedirle algo.
-    var (callaGrupos, sinRed): (Set<String>, Bool) = ([], false)
+    /// Grupos que acepta unir a un identificador y luego no pone en su perfil.
+    var callaGrupos: Set<String> = []
+    /// Cuántas preguntas más contesta Apple antes de que se corte la conexión. Sin número, todas.
+    var quedan: Int?
+    
+    func llamada() throws
+    {
+        try self.candado.withLock {
+            guard let q = self.quedan else { return }
+            guard q > 0 else { throw URLError(.notConnectedToInternet) }
+            self.quedan = q - 1
+        }
+    }
     /// Lo que duran los perfiles que da.
     var dias = 6.0
     
@@ -61,7 +72,6 @@ final class Portal: @unchecked Sendable
     func activar(_ features: [ALTFeature: String], en id: ALTAppID, _ equipo: ALTTeam) throws -> ALTAppID
     {
         return try self.candado.withLock {
-            if self.sinRed { throw URLError(.notConnectedToInternet) }
             self.anotado.append("activar \(features.map { "\($0.key.rawValue)=\($0.value)" }.sorted().joined(separator: ","))")
             for (f, valor) in features where valor != "false"
             {
@@ -77,7 +87,6 @@ final class Portal: @unchecked Sendable
     func registrar(grupo: String, nombre: String, _ equipo: ALTTeam) throws -> ALTAppGroup
     {
         return try self.candado.withLock {
-            if self.sinRed { throw URLError(.notConnectedToInternet) }
             self.anotado.append("grupo \(grupo)")
             let deOtra = self.cuentas.contains { $0.key != equipo.identifier && $0.value.grupos.contains { $0.identifier == grupo } }
             if self.ajenos.contains(grupo) || deOtra { throw Self.no("Ese grupo ya es de otra cuenta.") }
@@ -128,10 +137,17 @@ public final class DeveloperPortalProxy: @unchecked Sendable
 {
     public static let shared = DeveloperPortalProxy()
     public static var currentDeviceType: ALTDeviceType { .iPhone }
-    private var portal: Portal { Mundo.actual.portal }
+    private var portal: Portal
+    {
+        get throws
+        {
+            try Mundo.actual.portal.llamada()
+            return Mundo.actual.portal
+        }
+    }
     
-    public func fetchAppIDs(for team: ALTTeam) async throws -> [ALTAppID] { self.portal.ids(team) }
-    public func fetchAppGroups(for team: ALTTeam) async throws -> [ALTAppGroup] { self.portal.grupos(team) }
+    public func fetchAppIDs(for team: ALTTeam) async throws -> [ALTAppID] { try self.portal.ids(team) }
+    public func fetchAppGroups(for team: ALTTeam) async throws -> [ALTAppGroup] { try self.portal.grupos(team) }
     public func addAppID(name: String, bundleIdentifier: String, team: ALTTeam) async throws -> ALTAppID { try self.portal.registrar(id: bundleIdentifier, nombre: name, team) }
     public func updateAppID(_ appID: ALTAppID, team: ALTTeam) async throws -> ALTAppID { try self.portal.activar(appID.features, en: appID, team) }
     public func addAppGroup(name: String, groupIdentifier: String, team: ALTTeam) async throws -> ALTAppGroup { try self.portal.registrar(grupo: groupIdentifier, nombre: name, team) }

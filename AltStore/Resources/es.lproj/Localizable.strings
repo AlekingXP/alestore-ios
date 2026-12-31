@@ -684,3 +684,27 @@
 "Done" = "Listo";
 "Yes" = "Sí";
 "No" = "No";
+
+/* Respaldos y firma */
+"none" = "ninguno";
+"The iPhone does not open the shared folder where AleStore keeps its data. Its signature carries these App Groups: %@. Sign AleStore again with the same account as always. Do not delete it first: you would lose your backups. (GROUP-017)" = "El iPhone no abre la carpeta compartida donde AleStore guarda sus datos. Su firma lleva estos App Groups: %@. Vuelve a firmar AleStore con la misma cuenta de siempre. No la borres antes: perderías tus respaldos. (GROUP-017)";
+"“%@” would work without some features" = "«%@» funcionaría sin algunas cosas";
+"The rest of the app is signed and checked. Nothing has been installed yet." = "El resto de la app ya está firmado y revisado. Todavía no se ha instalado nada.";
+"Install Anyway" = "Instalar así";
+"Part of the backup of “%@” is damaged" = "Una parte del respaldo de «%@» está dañada";
+"Some files of “%@” cannot be backed up" = "Hay archivos de «%@» que no se pueden respaldar";
+"You can restore everything else. The backup is kept." = "Puedes restaurar todo lo demás. El respaldo no se borra.";
+"You can save everything else. The app and its data stay as they are." = "Puedes guardar todo lo demás. La app y sus datos se quedan como están.";
+"Continue Without Them" = "Seguir sin ellos";
+"The backup helper is using it right now." = "El ayudante de respaldos lo está usando ahora mismo.";
+"Backup of “%@” imported" = "Respaldo de «%@» importado";
+"Every file was checked. Use Restore Backup to put it in the app." = "Se comprobaron todos sus archivos. Para ponerlo en la app, usa «Restaurar respaldo».";
+"It is from an older version and has no list of files, so AleStore cannot tell if it is complete. Use Restore Backup to put it in the app." = "Es de una versión anterior y no trae su lista de archivos: AleStore no puede saber si está completo. Para ponerlo en la app, usa «Restaurar respaldo».";
+"Restore the backup you had before importing another one?" = "¿Restaurar el respaldo que tenías antes de importar otro?";
+"This will replace all data you currently have in %@ with what was saved. Once everything is back, the backup is deleted." = "Todo lo que hay ahora en %@ se cambia por lo que se guardó. Cuando ha vuelto entero, el respaldo se borra.";
+"“%@” was left halfway" = "«%@» se quedó a medias";
+"AleStore closed while its backup helper was in the app's place. Your data is safe. Finish now to get the app back." = "AleStore se cerró mientras su ayudante de respaldos ocupaba el lugar de la app. Tus datos están a salvo. Termina ahora y la app vuelve.";
+"Finish" = "Terminar";
+"“%@” has saved data" = "Hay datos guardados de «%@»";
+"The app was installed again without the data AleStore saved when you deactivated it. Do you want to put it back?" = "La app se instaló otra vez sin los datos que AleStore guardó al desactivarla. ¿Quieres devolvérselos?";
+"Not Now" = "Ahora no";

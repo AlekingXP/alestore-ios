@@ -94,7 +94,7 @@ final class PerformBackupRestoreOperation: BasePipelineOperation<InstallAppOpera
             } catch let falla as Respaldo.Falla {
                 throw Firma.NoSePudo(codigo: falla.codigo, detalle: falla.explicacion)
             }
-            Firma.anotar(en: app) { InstallAppOperationContext.anotar(result.omitidos, en: &$0) }
+            self.context.anotarFaltas(result.omitidos)
             Respaldo.quitarMarca(backups, app: app)
         case .restore:
             self.context.vuelta = result

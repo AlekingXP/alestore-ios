@@ -104,6 +104,7 @@ import Testing
         for (app, viejo) in zip(m.instaladas, antes)
         {
             try m.telefono.abrir(app.resignedBundleIdentifier)
+            #expect(app.expirationDate == m.telefono.perfiles[app.resignedBundleIdentifier]?.expirationDate) // si no, la vuelve a renovar cada día
             #expect(m.telefono.perfiles[app.resignedBundleIdentifier]?.uuid != viejo && Firma.informes.uno(app.resignedBundleIdentifier)?.renovada != nil)
         }
         // si a una le falta un grupo en el perfil nuevo, esa no entra, y las demás sí
