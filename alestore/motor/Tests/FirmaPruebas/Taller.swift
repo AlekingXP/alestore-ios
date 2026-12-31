@@ -74,7 +74,11 @@ extension Taller.Llave
         let d = FileManager.default.temporaryDirectory.appendingPathComponent("llave-" + UUID().uuidString)
         try FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
         let (cert, clave) = (d.appendingPathComponent("c.pem"), d.appendingPathComponent("k.pem"))
-        let hecho = try Taller.corre(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", clave.path, "-out", cert.path, "-days", "30", "-subj", "/CN=Apple Development: Prueba (XXXXX)/OU=\(equipo)/O=Prueba"])
+        // con los usos que lleva uno de Apple: sin ellos, codesign no lo acepta ni para probar
+        let pide = "[req]\ndistinguished_name=n\nx509_extensions=x\nprompt=no\n[n]\nCN=Apple Development: Prueba (XXXXX)\nOU=\(equipo)\nO=Prueba\n[x]\nbasicConstraints=critical,CA:false\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=critical,codeSigning\n"
+        let ajustes = d.appendingPathComponent("pide.cnf")
+        try Data(pide.utf8).write(to: ajustes)
+        let hecho = try Taller.corre(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", clave.path, "-out", cert.path, "-days", "30", "-config", ajustes.path])
         precondition(hecho.bien, "hace falta openssl")
         let der = ASN1Helper.decodePEM(String(decoding: try Data(contentsOf: cert), as: UTF8.self))!
         let privada = ASN1Helper.decodePEM(String(decoding: try Data(contentsOf: clave), as: UTF8.self))!

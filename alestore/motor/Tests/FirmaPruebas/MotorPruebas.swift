@@ -94,10 +94,12 @@ private func fallas(_ r: Firma.Resultado, _ ruta: String) -> [String] { r.partes
         // una biblioteca dentro del widget, otra que se llama como él, y un programa suelto
         for (ruta, nombre) in [(widget + "/Frameworks/Dentro.framework", "Dentro"), ("Frameworks/W.framework", "W")]
         {
+            // una sola vez para las dos: escrito dos veces, el orden de sus claves puede cambiar
+            let info = try PropertyListSerialization.data(fromPropertyList: ["CFBundleExecutable": nombre, "CFBundleIdentifier": "org.lib.\(nombre)"], format: .binary, options: 0)
             for x in [e.carpeta, e.original!]
             {
                 try escribe(x, "\(ruta)/\(nombre)", programa)
-                try escribe(x, "\(ruta)/Info.plist", PropertyListSerialization.data(fromPropertyList: ["CFBundleExecutable": nombre, "CFBundleIdentifier": "org.lib.\(nombre)"], format: .binary, options: 0))
+                try escribe(x, "\(ruta)/Info.plist", info)
             }
         }
         for x in [e.carpeta, e.original!] { try escribe(x, "Frameworks/libsuelta.dylib", programa) }
