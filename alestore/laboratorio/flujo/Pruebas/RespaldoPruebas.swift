@@ -728,4 +728,30 @@ import Testing
         #expect(!otras.isEmpty && otras.count < 6 && otras.values.allSatisfy { $0 == vuelta }, "\(otras.keys.sorted())")
         #expect(apagones > 20 && self.lee("Documents/notas.txt") == "hola" && self.lee("Documents/base.sqlite") == "tabla" && self.lee("Documents/base.sqlite-wal") == nil, "\(apagones)")
     }
+    
+    /// Se apagó restaurando, y lo siguiente que se pide es otro respaldo: primero se deshace lo que quedó a medias. Guardar la mezcla sería perder las dos cosas.
+    @Test func respaldarDeshaceAntesUnaRestauracionCortada() throws
+    {
+        try self.llenar()
+        #expect(try self.corte("respaldar", en: 0).bien)
+        let guardado = self.foto(self.datos)
+        var mezclas = 0
+        for cual in stride(from: 1, to: 200, by: 3)
+        {
+            for x in ["Documents/notas.txt", "Documents/base.sqlite", "Library/Preferences/com.ejemplo.plist"] { try self.pon(x, "de ahora") }
+            let ahora = self.foto(self.datos)
+            if try self.corte("restaurar", en: cual).bien { break }
+            if ![ahora, guardado].contains(self.foto(self.datos)) { mezclas += 1 }
+            try self.respalda("despues \(cual)")
+            #expect([ahora, guardado].contains(self.foto(self.datos)) && !FileManager.default.fileExists(atPath: self.taller.path), "movimiento \(cual)")
+            let hecho = try Respaldo.comprobar(self.suyo, app: self.app)
+            #expect(hecho.pedido == "despues \(cual)", "movimiento \(cual)")
+            // y se vuelve al respaldo del principio para el corte siguiente
+            try self.confirma("despues \(cual)")
+            try self.vaciar()
+            try self.llenar()
+            #expect(try self.corte("respaldar", en: 0).bien)
+        }
+        #expect(mezclas > 3, "\(mezclas)")
+    }
 }
