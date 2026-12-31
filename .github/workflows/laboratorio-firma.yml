@@ -7,16 +7,24 @@ on:
       en:
         description: "En qué corredor: xcode-27 (Apple silicon) o macos-26-intel, que suele tener menos cola"
         default: xcode-27
+      que:
+        description: "Qué correr"
+        type: choice
+        options: [todo, motor, simulador, widget, app]
+        default: todo
   push:
     branches: ["claude/motor-de-firma"]
     paths: ["alestore/laboratorio/**", "alestore/motor/**", "SideStore/Core/Firma/**", ".github/workflows/laboratorio-firma.yml"]
 permissions:
   contents: read
 concurrency:
-  group: laboratorio-${{ github.ref }}-${{ inputs.en }}
+  group: laboratorio-${{ github.ref }}-${{ inputs.en }}-${{ inputs.que }}
   cancel-in-progress: false
+env:
+  QUE: ${{ inputs.que || 'todo' }}
 jobs:
   motor:
+    if: contains(fromJSON('["", "todo", "motor"]'), inputs.que)
     runs-on: ${{ inputs.en || 'xcode-27' }}
     timeout-minutes: 30
     steps:
@@ -27,25 +35,32 @@ jobs:
         if: always()
         run: alestore/laboratorio/codesign.sh
   apps:
+    if: contains(fromJSON('["", "todo", "simulador", "widget"]'), inputs.que)
     runs-on: ${{ inputs.en || 'xcode-27' }}
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7
       - run: brew install xcodegen
-      - name: Una app y su widget, con distintas firmas, en un simulador
-        timeout-minutes: 45
+      - name: La misma app con cinco firmas
+        if: env.QUE != 'widget'
+        timeout-minutes: 40
+        run: alestore/laboratorio/apps/simulador.sh
+      - name: Su widget, en la pantalla de inicio
+        if: always() && env.QUE != 'simulador'
+        timeout-minutes: 40
         run: alestore/laboratorio/apps/simulador.sh pantalla
       - name: Las apps de prueba, para firmarlas después con los dos motores
-        if: always()
+        if: always() && env.QUE == 'todo'
         run: alestore/laboratorio/apps/construir.sh
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: apps-de-prueba, path: alestore/laboratorio/apps/salida, if-no-files-found: ignore, retention-days: 14 }
       - if: failure()
         uses: actions/upload-artifact@v4
-        with: { name: registros, path: "alestore/laboratorio/apps/compilado/registros\nalestore/laboratorio/apps/salida/*.xcresult", if-no-files-found: ignore, retention-days: 14 }
+        with: { name: registros, path: alestore/laboratorio/apps/compilado/registros, if-no-files-found: ignore, retention-days: 14 }
   # Con el Xcode que traiga el corredor. La versión que se instala la hace compilar.yml, con el suyo.
   app:
+    if: contains(fromJSON('["", "todo", "app"]'), inputs.que)
     runs-on: ${{ inputs.en || 'xcode-27' }}
     timeout-minutes: 90
     steps:

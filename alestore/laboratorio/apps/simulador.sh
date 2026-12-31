@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Corre el escenario D en un simulador con el mismo programa y distintas firmas, y comprueba qué nombre del grupo abre en cada una.
 # En un simulador no hay certificados ni perfiles: esto prueba qué hace iOS con el grupo que declara el programa, no la firma.
-# Uso: ./simulador.sh            sin tocar la pantalla
-#      ./simulador.sh pantalla   además pone el widget en la pantalla de inicio y mira si lee lo que escribió la app
+# Uso: ./simulador.sh            qué nombre abre con cada firma, sin tocar la pantalla
+#      ./simulador.sh pantalla   pone el widget en la pantalla de inicio y mira si lee lo que escribió la app
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -19,8 +19,10 @@ hasta() { perl -e 'alarm shift; exec @ARGV or die' "$@"; }
 aviso() { echo "[$(date +%H:%M:%S)] $*"; }
 
 ID="${SIMULADOR:-$(xcrun simctl list devices available -j | python3 -c '
-import json, sys
+import json, re, sys
 suyos = [d for r, l in sorted(json.load(sys.stdin)["devices"].items(), reverse=True) if "iOS" in r for d in l if d["name"].startswith("iPhone")]
+# uno corriente antes que los plegables y los pequeños: su pantalla de inicio es la que conoce la prueba
+suyos.sort(key=lambda d: not re.fullmatch(r"iPhone \d+( Pro)?", d["name"]))
 print(suyos[0]["udid"] if suyos else "")')}"
 [ -n "$ID" ] || { echo "simulador.sh: no hay ningún simulador de iPhone." >&2; exit 1; }
 aviso "Enciendo el simulador"
@@ -61,8 +63,9 @@ ver() {  # título app estado-esperado nombres-que-abren
   python3 - "$1" "$sale" "$3" "$4" <<'FINPY' || FALLAS=1
 import json, sys
 titulo, archivo, estado, abren = sys.argv[1:]
-try: x = json.load(open(archivo))
-except ValueError: sys.exit(f"FALLA  {titulo}: la app no contestó")
+respuestas = open(archivo).read().splitlines()   # iOS puede abrir la app dos veces: vale la primera
+if not respuestas: sys.exit(f"FALLA  {titulo}: la app no contestó")
+x = json.loads(respuestas[0])
 hay = " ".join(n["origen"] for n in x["nombres"] if n["abre"])
 bien = x["estado"] == estado and hay == abren and x.get("contador") == (1 if abren else None)
 print(("bien   " if bien else "FALLA  ") + titulo + ": " + x["estado"] + ", abre " + (hay or "ninguno") + ", contador " + str(x.get("contador")))
@@ -85,20 +88,21 @@ pantalla() {  # título carpeta: el widget de verdad, en la pantalla de inicio
 mkdir -p compilado/registros
 echo "La app busca $GRUPO"
 compilar igual "$GRUPO" "$GRUPO"
-ver "el grupo con su nombre" "$(producto igual)" abreElDelCodigo "Código"
-
 compilar otro "$OTRO" "$OTRO"
+
+if [ "${1:-}" = pantalla ]; then
+  avisar "$(producto otro)" info
+  pantalla "el grupo con su nombre, con el widget puesto" igual
+  pantalla "renombrado, con el widget puesto" otro
+  exit $FALLAS
+fi
+
+ver "el grupo con su nombre" "$(producto igual)" abreElDelCodigo "Código"
 ver "renombrado y nadie avisa a la app" "$(producto otro)" ningunoAbre ""
 avisar "$(producto otro)" perfil
 ver "renombrado, lo dice el perfil" "$(producto otro)" soloAbreElDeLaFirma "Perfil"
 avisar "$(producto otro)" info
 ver "renombrado, lo dice el Info.plist" "$(producto otro)" soloAbreElDeLaFirma "Info.plist"
-
 compilar sin "$GRUPO" "$GRUPO" CODE_SIGN_ENTITLEMENTS=
 ver "sin grupo en la firma" "$(producto sin)" ningunoAbre ""
-
-if [ "${1:-}" = pantalla ]; then
-  pantalla "el grupo con su nombre, con el widget puesto" igual
-  pantalla "renombrado, con el widget puesto" otro
-fi
 exit $FALLAS
