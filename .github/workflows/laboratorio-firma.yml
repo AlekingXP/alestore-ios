@@ -10,7 +10,7 @@ on:
       que:
         description: "Qué correr"
         type: choice
-        options: [todo, motor, simulador, widget, app]
+        options: [todo, motor, simulador, widget, pantallas, app]
         default: todo
   push:
     branches: ["claude/motor-de-firma"]
@@ -58,6 +58,17 @@ jobs:
       - if: failure()
         uses: actions/upload-artifact@v4
         with: { name: registros, path: alestore/laboratorio/apps/compilado/registros, if-no-files-found: ignore, retention-days: 14 }
+  pantallas:
+    if: contains(fromJSON('["", "todo", "pantallas"]'), inputs.que)
+    runs-on: ${{ inputs.en || 'xcode-27' }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - run: brew install xcodegen
+      - run: alestore/laboratorio/pantallas/correr.sh
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: pantallas, path: alestore/laboratorio/pantallas/salida, if-no-files-found: ignore, retention-days: 14 }
   # Con el Xcode que traiga el corredor. La versión que se instala la hace compilar.yml, con el suyo.
   app:
     if: contains(fromJSON('["", "todo", "app"]'), inputs.que)

@@ -1,0 +1,607 @@
+{
+  "app" : {
+    "firmada" : true,
+    "identificador" : "com.ejemplo.rutas",
+    "identificador_firmado" : "com.ejemplo.rutas.ABCDE12345",
+    "nombre" : "Rutas y caminos",
+    "version" : "1.2"
+  },
+  "archivos" : {
+    "agregados_por_la_app" : [
+
+    ],
+    "antes" : 6,
+    "de_la_firma" : 4,
+    "despues" : 8,
+    "iguales" : 0,
+    "inesperados" : [
+
+    ],
+    "info_editado" : [
+      {
+        "claves" : [
+          "ALTAppGroups",
+          "CFBundleIdentifier",
+          "CFBundleURLTypes",
+          "UTExportedTypeDeclarations"
+        ],
+        "ruta" : "Info.plist"
+      },
+      {
+        "claves" : [
+          "ALTAppGroups",
+          "CFBundleIdentifier",
+          "UTExportedTypeDeclarations"
+        ],
+        "ruta" : "PlugIns/widget.appex/Info.plist"
+      }
+    ],
+    "programas_firmados" : 2,
+    "quitados_con_su_extension" : 0
+  },
+  "bien" : true,
+  "capacidades" : [
+    {
+      "autorizada" : "no",
+      "clave" : "aps-environment",
+      "codigo" : "ENT-010",
+      "id" : "push",
+      "nombre" : "Push Notifications",
+      "nota" : "Apple no da «Push Notifications» a una cuenta gratuita.",
+      "parte" : "",
+      "pedido" : "production",
+      "resultado" : "incompatible",
+      "sin_ella" : "No llegan avisos del servidor. Los que la app programa sola sí funcionan."
+    },
+    {
+      "autorizada" : "si",
+      "autorizado" : true,
+      "clave" : "com.apple.developer.healthkit",
+      "id" : "healthkit",
+      "nombre" : "HealthKit",
+      "nota" : "",
+      "parte" : "",
+      "pedido" : true,
+      "queda" : true,
+      "resultado" : "compatible",
+      "sin_ella" : "La app no puede leer ni guardar datos de salud."
+    },
+    {
+      "autorizada" : "no",
+      "clave" : "com.apple.developer.homekit",
+      "codigo" : "ENT-011",
+      "id" : "homekit",
+      "nombre" : "HomeKit",
+      "nota" : "Apple no dejó activarla: Apple no deja activar homeKit.",
+      "parte" : "",
+      "pedido" : true,
+      "resultado" : "incompatible",
+      "sin_ella" : "La app no ve la casa ni sus aparatos."
+    },
+    {
+      "autorizada" : "no",
+      "clave" : "com.apple.developer.icloud-services",
+      "codigo" : "ENT-010",
+      "id" : "icloud",
+      "nombre" : "iCloud y CloudKit",
+      "nota" : "Apple no da «iCloud y CloudKit» a una cuenta gratuita.",
+      "parte" : "",
+      "pedido" : [
+        "CloudKit"
+      ],
+      "resultado" : "incompatible",
+      "sin_ella" : "Lo guardado en iCloud no aparece ni se sincroniza."
+    },
+    {
+      "autorizada" : "si",
+      "autorizado" : [
+        "group.com.ejemplo.rutas.ABCDE12345"
+      ],
+      "clave" : "com.apple.security.application-groups",
+      "codigo" : "GROUP-006",
+      "id" : "grupos",
+      "nombre" : "App Groups",
+      "nota" : "La firma lleva el grupo con el nombre que le dio la cuenta: «group.com.ejemplo.rutas» → «group.com.ejemplo.rutas.ABCDE12345».",
+      "parte" : "",
+      "pedido" : [
+        "group.com.ejemplo.rutas"
+      ],
+      "queda" : [
+        "group.com.ejemplo.rutas.ABCDE12345"
+      ],
+      "renombres" : [
+        {
+          "autorizado" : "group.com.ejemplo.rutas.ABCDE12345",
+          "pedido" : "group.com.ejemplo.rutas"
+        }
+      ],
+      "resultado" : "advertencia",
+      "sin_ella" : "La app y sus extensiones dejan de compartir datos: un widget sale vacío o la app avisa que le falta el grupo."
+    },
+    {
+      "autorizada" : "si",
+      "autorizado" : [
+        "group.com.ejemplo.rutas.ABCDE12345"
+      ],
+      "clave" : "com.apple.security.application-groups",
+      "codigo" : "GROUP-006",
+      "id" : "grupos",
+      "nombre" : "App Groups",
+      "nota" : "La firma lleva el grupo con el nombre que le dio la cuenta: «group.com.ejemplo.rutas» → «group.com.ejemplo.rutas.ABCDE12345».",
+      "parte" : "PlugIns/widget.appex",
+      "pedido" : [
+        "group.com.ejemplo.rutas"
+      ],
+      "queda" : [
+        "group.com.ejemplo.rutas.ABCDE12345"
+      ],
+      "renombres" : [
+        {
+          "autorizado" : "group.com.ejemplo.rutas.ABCDE12345",
+          "pedido" : "group.com.ejemplo.rutas"
+        }
+      ],
+      "resultado" : "advertencia",
+      "sin_ella" : "La app y sus extensiones dejan de compartir datos: un widget sale vacío o la app avisa que le falta el grupo."
+    }
+  ],
+  "comparacion" : {
+    "cuenta" : {
+      "agregadas" : 0,
+      "con_codigo_cambiado" : 0,
+      "firmadas" : 2,
+      "partes" : 2,
+      "permisos_agregados" : 0,
+      "permisos_cambiados" : 6,
+      "permisos_iguales" : 3,
+      "permisos_quitados" : 3,
+      "quitadas" : 0
+    },
+    "partes" : [
+      {
+        "antes" : {
+          "cdhash" : "1b4fa161eafffb596992f98814f3187ffe6f9452",
+          "certificado" : "Apple Development: Prueba (XXXXX)",
+          "equipo" : "ZZZZZ99999",
+          "firmado" : true,
+          "identificador" : "com.ejemplo.rutas",
+          "identificador_de_la_firma" : "com.ejemplo.rutas",
+          "local" : false
+        },
+        "clase" : "firmada",
+        "codigo_intacto" : true,
+        "despues" : {
+          "cdhash" : "1fd421827b8a59ad9aa900e7bcd90941fe944445",
+          "certificado" : "Apple Development: Prueba (XXXXX)",
+          "equipo" : "ABCDE12345",
+          "firmado" : true,
+          "identificador" : "com.ejemplo.rutas.ABCDE12345",
+          "identificador_de_la_firma" : "com.ejemplo.rutas.ABCDE12345",
+          "local" : false,
+          "perfil" : "Prueba com.ejemplo.rutas.ABCDE12345"
+        },
+        "permisos" : [
+          {
+            "antes" : "ZZZZZ99999.com.ejemplo.rutas",
+            "clase" : "cambiada",
+            "clave" : "application-identifier",
+            "despues" : "ABCDE12345.com.ejemplo.rutas.ABCDE12345"
+          },
+          {
+            "antes" : "production",
+            "clase" : "quitada",
+            "clave" : "aps-environment"
+          },
+          {
+            "antes" : true,
+            "clase" : "igual",
+            "clave" : "com.apple.developer.healthkit",
+            "despues" : true
+          },
+          {
+            "antes" : true,
+            "clase" : "quitada",
+            "clave" : "com.apple.developer.homekit"
+          },
+          {
+            "antes" : [
+              "CloudKit"
+            ],
+            "clase" : "quitada",
+            "clave" : "com.apple.developer.icloud-services"
+          },
+          {
+            "antes" : "ZZZZZ99999",
+            "clase" : "cambiada",
+            "clave" : "com.apple.developer.team-identifier",
+            "despues" : "ABCDE12345"
+          },
+          {
+            "antes" : [
+              "group.com.ejemplo.rutas"
+            ],
+            "clase" : "cambiada",
+            "clave" : "com.apple.security.application-groups",
+            "despues" : [
+              "group.com.ejemplo.rutas.ABCDE12345"
+            ]
+          },
+          {
+            "antes" : true,
+            "clase" : "igual",
+            "clave" : "get-task-allow",
+            "despues" : true
+          }
+        ],
+        "ruta" : "App",
+        "tipo" : "app"
+      },
+      {
+        "antes" : {
+          "cdhash" : "2454d01b6acec56dcc0f8297e100df2ee9781f83",
+          "certificado" : "Apple Development: Prueba (XXXXX)",
+          "equipo" : "ZZZZZ99999",
+          "firmado" : true,
+          "identificador" : "com.ejemplo.rutas.widget",
+          "identificador_de_la_firma" : "com.ejemplo.rutas.widget",
+          "local" : false
+        },
+        "clase" : "firmada",
+        "codigo_intacto" : true,
+        "despues" : {
+          "cdhash" : "2f714d0d081a4d5d190b248787791c5c716a157a",
+          "certificado" : "Apple Development: Prueba (XXXXX)",
+          "equipo" : "ABCDE12345",
+          "firmado" : true,
+          "identificador" : "com.ejemplo.rutas.ABCDE12345.widget",
+          "identificador_de_la_firma" : "com.ejemplo.rutas.ABCDE12345.widget",
+          "local" : false,
+          "perfil" : "Prueba com.ejemplo.rutas.ABCDE12345.widget"
+        },
+        "permisos" : [
+          {
+            "antes" : "ZZZZZ99999.com.ejemplo.rutas.widget",
+            "clase" : "cambiada",
+            "clave" : "application-identifier",
+            "despues" : "ABCDE12345.com.ejemplo.rutas.ABCDE12345.widget"
+          },
+          {
+            "antes" : "ZZZZZ99999",
+            "clase" : "cambiada",
+            "clave" : "com.apple.developer.team-identifier",
+            "despues" : "ABCDE12345"
+          },
+          {
+            "antes" : [
+              "group.com.ejemplo.rutas"
+            ],
+            "clase" : "cambiada",
+            "clave" : "com.apple.security.application-groups",
+            "despues" : [
+              "group.com.ejemplo.rutas.ABCDE12345"
+            ]
+          },
+          {
+            "antes" : true,
+            "clase" : "igual",
+            "clave" : "get-task-allow",
+            "despues" : true
+          }
+        ],
+        "ruta" : "PlugIns/widget.appex/W",
+        "tipo" : "extension"
+      }
+    ]
+  },
+  "contrato" : 2,
+  "cuando" : "2026-12-31T06:53:20Z",
+  "cuenta" : "gratuita",
+  "equipo" : "ABCDE12345",
+  "firmo_con" : "alestore",
+  "grupos_escritos" : {
+
+  },
+  "hallazgos" : [
+    {
+      "clave" : "aps-environment",
+      "codigo" : "ENT-010",
+      "componente" : "cuenta",
+      "detalle" : "Apple no da «Push Notifications» a una cuenta gratuita.",
+      "gravedad" : "aviso",
+      "parte" : "",
+      "recomendacion" : "Lo que dependa de esa capacidad no funciona con esta cuenta. Con una cuenta de pago de Apple Developer sí se puede activar.",
+      "tecnica" : "El tipo de cuenta no admite esa capacidad en el portal de Apple, así que no entra en el perfil y la firma sale sin ella. Antes se quitaba sin decirlo.",
+      "usuario" : "Tu cuenta de Apple no puede activar una capacidad que la app pide."
+    },
+    {
+      "clave" : "com.apple.developer.homekit",
+      "codigo" : "ENT-011",
+      "componente" : "perfil",
+      "detalle" : "Apple no dejó activarla: Apple no deja activar homeKit.",
+      "gravedad" : "grave",
+      "parte" : "",
+      "recomendacion" : "Volver a intentarlo. Si se repite, esa capacidad no está disponible para esta cuenta o para este identificador.",
+      "tecnica" : "Se activó en el identificador de la app, pero el perfil que Apple devolvió no la trae. Estar registrada en el portal no es estar autorizada.",
+      "usuario" : "Apple no puso en el perfil una capacidad que se pidió."
+    },
+    {
+      "clave" : "com.apple.developer.icloud-services",
+      "codigo" : "ENT-010",
+      "componente" : "cuenta",
+      "detalle" : "Apple no da «iCloud y CloudKit» a una cuenta gratuita.",
+      "gravedad" : "aviso",
+      "parte" : "",
+      "recomendacion" : "Lo que dependa de esa capacidad no funciona con esta cuenta. Con una cuenta de pago de Apple Developer sí se puede activar.",
+      "tecnica" : "El tipo de cuenta no admite esa capacidad en el portal de Apple, así que no entra en el perfil y la firma sale sin ella. Antes se quitaba sin decirlo.",
+      "usuario" : "Tu cuenta de Apple no puede activar una capacidad que la app pide."
+    },
+    {
+      "clave" : "com.apple.security.application-groups",
+      "codigo" : "GROUP-006",
+      "componente" : "firma",
+      "detalle" : "La firma lleva el grupo con el nombre que le dio la cuenta: «group.com.ejemplo.rutas» → «group.com.ejemplo.rutas.ABCDE12345».",
+      "gravedad" : "aviso",
+      "parte" : "",
+      "recomendacion" : "Probar en el iPhone lo que la app comparte con su widget o sus extensiones. Si el código es tuyo, haz que lea el grupo desde sus permisos.",
+      "tecnica" : "El perfil autoriza el grupo con el sufijo del equipo y la firma lleva ese. Para iOS es otro grupo: la app lo encuentra si lee su grupo desde sus permisos, y no si lo busca por el nombre fijo.",
+      "usuario" : "La firma lleva el grupo con el nombre que le dio la cuenta, no con el que la app pide."
+    },
+    {
+      "clave" : "com.apple.security.application-groups",
+      "codigo" : "GROUP-006",
+      "componente" : "firma",
+      "detalle" : "La firma lleva el grupo con el nombre que le dio la cuenta: «group.com.ejemplo.rutas» → «group.com.ejemplo.rutas.ABCDE12345».",
+      "gravedad" : "aviso",
+      "parte" : "PlugIns/widget.appex",
+      "recomendacion" : "Probar en el iPhone lo que la app comparte con su widget o sus extensiones. Si el código es tuyo, haz que lea el grupo desde sus permisos.",
+      "tecnica" : "El perfil autoriza el grupo con el sufijo del equipo y la firma lleva ese. Para iOS es otro grupo: la app lo encuentra si lee su grupo desde sus permisos, y no si lo busca por el nombre fijo.",
+      "usuario" : "La firma lleva el grupo con el nombre que le dio la cuenta, no con el que la app pide."
+    },
+    {
+      "clave" : "",
+      "codigo" : "PROFILE-007",
+      "componente" : "perfil",
+      "detalle" : "",
+      "gravedad" : "info",
+      "parte" : "",
+      "recomendacion" : "Renovar la firma antes de que venza. Lo que dependa de una capacidad de pago no funciona con este perfil.",
+      "tecnica" : "Dura 7 días y solo sirve en los aparatos registrados. Los grupos que trae llevan el sufijo del equipo, y no trae las capacidades que Apple reserva a las cuentas de pago.",
+      "usuario" : "El perfil es de una cuenta gratuita de Apple."
+    }
+  ],
+  "instalada" : true,
+  "motor" : "aparato",
+  "operacion" : "instalar",
+  "partes" : [
+    {
+      "arquitecturas" : [
+        "arm64"
+      ],
+      "certificado" : {
+        "equipo" : "ABCDE12345",
+        "nombre" : "Apple Development: Prueba (XXXXX)",
+        "vencido" : false
+      },
+      "contenido" : "535e3b31c528581f63665dfff41e2f547e1ba0b070f5d239f1acb734df2600ef",
+      "estado" : "bien",
+      "firma" : {
+        "casillas_rotas" : [
+
+        ],
+        "cdhash" : "1fd421827b8a59ad9aa900e7bcd90941fe944445",
+        "der" : true,
+        "der_formato" : "anterior",
+        "der_igual" : true,
+        "equipo" : "ABCDE12345",
+        "identificador" : "com.ejemplo.rutas.ABCDE12345",
+        "local" : false,
+        "principal" : true,
+        "resumen" : "sha256",
+        "version" : 132096
+      },
+      "firmado" : true,
+      "identificador" : "com.ejemplo.rutas.ABCDE12345",
+      "paquete" : "",
+      "perfil" : {
+        "equipo" : "ABCDE12345",
+        "expira" : 1799213333,
+        "id_app" : "ABCDE12345.com.ejemplo.rutas.ABCDE12345",
+        "no_autoriza" : [
+
+        ],
+        "nombre" : "Prueba com.ejemplo.rutas.ABCDE12345",
+        "tipo" : "gratuito",
+        "trae_el_certificado" : true,
+        "vencido" : false
+      },
+      "permisos" : {
+        "application-identifier" : "ABCDE12345.com.ejemplo.rutas.ABCDE12345",
+        "com.apple.developer.healthkit" : true,
+        "com.apple.developer.team-identifier" : "ABCDE12345",
+        "com.apple.security.application-groups" : [
+          "group.com.ejemplo.rutas.ABCDE12345"
+        ],
+        "get-task-allow" : true
+      },
+      "recursos" : [
+
+      ],
+      "revisiones" : [
+        {
+          "bien" : true,
+          "detalle" : "",
+          "grave" : true,
+          "que" : "firma"
+        },
+        {
+          "bien" : true,
+          "detalle" : "",
+          "grave" : true,
+          "que" : "integridad"
+        },
+        {
+          "bien" : true,
+          "detalle" : "",
+          "grave" : true,
+          "que" : "mismo_firmante"
+        },
+        {
+          "bien" : true,
+          "detalle" : "",
+          "grave" : true,
+          "que" : "resumen"
+        },
+        {
+          "bien" : true,
+          "detalle" : "",
+          "grave" : true,
+          "que" : "perfil"
+        },
+        {
+          "bien" : true,
+          "detalle" : "",
+          "grave" : true,
+          "que" : "identidad"
+        },
+        {
+          "bien" : true,
+          "detalle" : "",
+          "grave" : true,
+          "que" : "autorizados"
+        },
+        {
+          "bien" : true,
+          "detalle" : "",
+          "grave" : true,
+          "que" : "permisos_en_der"
+        },
+        {
+          "bien" : true,
+          "detalle" : "",
+          "grave" : false,
+          "que" : "programa_principal"
+        }
+      ],
+      "ruta" : "App",
+      "tipo" : "app"
+    },
+    {
+      "arquitecturas" : [
+        "arm64"
+      ],
+      "certificado" : {
+        "equipo" : "ABCDE12345",
+        "nombre" : "Apple Development: Prueba (XXXXX)",
+        "vencido" : false
+      },
+      "contenido" : "535e3b31c528581f63665dfff41e2f547e1ba0b070f5d239f1acb734df2600ef",
+      "estado" : "bien",
+      "firma" : {
+        "casillas_rotas" : [
+
+        ],
+        "cdhash" : "2f714d0d081a4d5d190b248787791c5c716a157a",
+        "der" : true,
+        "der_formato" : "anterior",
+        "der_igual" : true,
+        "equipo" : "ABCDE12345",
+        "identificador" : "com.ejemplo.rutas.ABCDE12345.widget",
+        "local" : false,
+        "principal" : true,
+        "resumen" : "sha256",
+        "version" : 132096
+      },
+      "firmado" : true,
+      "identificador" : "com.ejemplo.rutas.ABCDE12345.widget",
+      "paquete" : "PlugIns/widget.appex",
+      "perfil" : {
+        "equipo" : "ABCDE12345",
+        "expira" : 1799213333,
+        "id_app" : "ABCDE12345.com.ejemplo.rutas.ABCDE12345.widget",
+        "no_autoriza" : [
+
+        ],
+        "nombre" : "Prueba com.ejemplo.rutas.ABCDE12345.widget",
+        "tipo" : "gratuito",
+        "trae_el_certificado" : true,
+        "vencido" : false
+      },
+      "permisos" : {
+        "application-identifier" : "ABCDE12345.com.ejemplo.rutas.ABCDE12345.widget",
+        "com.apple.developer.team-identifier" : "ABCDE12345",
+        "com.apple.security.application-groups" : [
+          "group.com.ejemplo.rutas.ABCDE12345"
+        ],
+        "get-task-allow" : true
+      },
+      "recursos" : [
+
+      ],
+      "revisiones" : [
+        {
+          "bien" : true,
+          "detalle" : "",
+          "grave" : true,
+          "que" : "firma"
+        },
+        {
+          "bien" : true,
+          "detalle" : "",
+          "grave" : true,
+          "que" : "integridad"
+        },
+        {
+          "bien" : true,
+          "detalle" : "",
+          "grave" : true,
+          "que" : "mismo_firmante"
+        },
+        {
+          "bien" : true,
+          "detalle" : "",
+          "grave" : true,
+          "que" : "resumen"
+        },
+        {
+          "bien" : true,
+          "detalle" : "",
+          "grave" : true,
+          "que" : "perfil"
+        },
+        {
+          "bien" : true,
+          "detalle" : "",
+          "grave" : true,
+          "que" : "identidad"
+        },
+        {
+          "bien" : true,
+          "detalle" : "",
+          "grave" : true,
+          "que" : "autorizados"
+        },
+        {
+          "bien" : true,
+          "detalle" : "",
+          "grave" : true,
+          "que" : "permisos_en_der"
+        },
+        {
+          "bien" : true,
+          "detalle" : "",
+          "grave" : false,
+          "que" : "programa_principal"
+        },
+        {
+          "bien" : true,
+          "detalle" : "",
+          "grave" : true,
+          "que" : "prefijo_de_la_app"
+        }
+      ],
+      "ruta" : "PlugIns/widget.appex/W",
+      "tipo" : "extension"
+    }
+  ],
+  "version" : ""
+}

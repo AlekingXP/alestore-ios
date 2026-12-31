@@ -742,6 +742,38 @@ private let salud = "com.apple.developer.healthkit", casa = "com.apple.developer
         }
     }
     
+    /// Guarda informes de cada clase, para mirar con ellos las pantallas (`laboratorio/pantallas`): ALESTORE_INFORMES=carpeta.
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["ALESTORE_INFORMES"] != nil)) func informesParaLasPantallas() async throws
+    {
+        let sitio = URL(fileURLWithPath: ProcessInfo.processInfo.environment["ALESTORE_INFORMES"]!)
+        try FileManager.default.createDirectory(at: sitio, withIntermediateDirectories: true)
+        func guarda(_ archivo: String, _ nombre: String, _ id: String) throws
+        {
+            var x = try #require(Firma.informes.uno(id))
+            x.app.nombre = nombre
+            // la fecha de siempre, para que volver a hacerlos no los cambie
+            x.cuando = Date(timeIntervalSince1970: 1_798_700_000)
+            try Firma.Informe.codificador.encode(x).write(to: sitio.appendingPathComponent(archivo + ".json"))
+        }
+        var m = try Mundo(Mundo.dePago)
+        try await m.hacer(.install(m.app("com.ejemplo.notas", ["get-task-allow": true])))
+        try guarda("1-bien", "Notas", m.instaladas[0].resignedBundleIdentifier)
+        m = try Mundo()
+        try await m.hacer(.install(conWidget(m, "com.ejemplo.contador", grupo: "group.com.ejemplo.contador")))
+        try guarda("2-grupo-con-otro-nombre", "Contador", m.instaladas[0].resignedBundleIdentifier)
+        m = try Mundo()
+        try await m.hacer(.install(m.appSinFirma()))
+        try guarda("3-sin-firma", "Recetario de la abuela", m.instaladas[0].resignedBundleIdentifier)
+        m = try Mundo()
+        m.portal.rechaza = ["homeKit"]
+        try await m.hacer(.install(conWidget(m, "com.ejemplo.rutas", grupo: "group.com.ejemplo.rutas", [salud: true, casa: true, "aps-environment": "production", "com.apple.developer.icloud-services": ["CloudKit"]])))
+        try guarda("4-lo-que-no-da-la-cuenta", "Rutas y caminos", m.instaladas[0].resignedBundleIdentifier)
+        m = try Mundo()
+        m.telefono.rechaza = "ApplicationVerificationFailed: 0xe8008012 (This provisioning profile cannot be installed on this device.)"
+        _ = await seDetiene(m, .install(try conWidget(m, "com.ejemplo.agenda", grupo: "group.com.ejemplo.agenda")))
+        try guarda("5-la-rechazo-el-iphone", "Agenda", "com.ejemplo.agenda.ABCDE12345")
+    }
+    
     /// La última: cada firma de las de antes la revisó también el motor de la tienda. Donde no dijeran lo mismo, esa prueba ya habría fallado.
     @Test func losDosMotoresDijeronLoMismo()
     {

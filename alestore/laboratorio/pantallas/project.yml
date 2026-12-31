@@ -1,0 +1,36 @@
+# Una app mínima que enseña las pantallas de «Firma de apps» con informes hechos por el motor. Sin la app entera y sin cuenta de Apple.
+name: Pantallas
+options:
+  deploymentTarget:
+    iOS: "15.0"
+packages:
+  # la misma revisión que alestore/motor/Package.swift
+  CodeSignKit:
+    url: https://github.com/mahee96/CodeSignKit
+    revision: d0c67710fda9a2646b9e829cb2cf443892728371
+targets:
+  Pantallas:
+    type: application
+    platform: iOS
+    sources:
+      - Pantallas.swift
+      - path: informes
+        type: folder
+        buildPhase: resources
+      # la traducción de la app, que correr.sh copia aquí
+      - generado
+      - ../../../SideStore/Core/Firma
+      - ../../../SideStore/Views/Firma
+      - ../../../SideStore/Views/Components/ActivityViewController.swift
+      - ../../../AltStore/Resources/Assets.xcassets
+    dependencies:
+      - package: CodeSignKit
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: net.ale-king-xp.alestore.pantallas
+        SWIFT_VERSION: "5.0"
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        ASSETCATALOG_COMPILER_APPICON_NAME: ""
+        ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS: YES
+        TARGETED_DEVICE_FAMILY: "1"

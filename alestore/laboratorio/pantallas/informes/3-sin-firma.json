@@ -1,0 +1,248 @@
+{
+  "app" : {
+    "firmada" : false,
+    "identificador" : "com.prueba.indicios",
+    "identificador_firmado" : "com.prueba.indicios.ABCDE12345",
+    "nombre" : "Recetario de la abuela",
+    "version" : "1.2"
+  },
+  "archivos" : {
+    "agregados_por_la_app" : [
+
+    ],
+    "antes" : 2,
+    "de_la_firma" : 2,
+    "despues" : 4,
+    "iguales" : 0,
+    "inesperados" : [
+
+    ],
+    "info_editado" : [
+      {
+        "claves" : [
+          "CFBundleIdentifier",
+          "CFBundleURLTypes",
+          "UTExportedTypeDeclarations"
+        ],
+        "ruta" : "Info.plist"
+      }
+    ],
+    "programas_firmados" : 1,
+    "quitados_con_su_extension" : 0
+  },
+  "bien" : true,
+  "capacidades" : [
+
+  ],
+  "comparacion" : {
+    "cuenta" : {
+      "agregadas" : 0,
+      "con_codigo_cambiado" : 0,
+      "firmadas" : 1,
+      "partes" : 1,
+      "permisos_agregados" : 3,
+      "permisos_cambiados" : 0,
+      "permisos_iguales" : 0,
+      "permisos_quitados" : 0,
+      "quitadas" : 0
+    },
+    "partes" : [
+      {
+        "antes" : {
+          "firmado" : false,
+          "identificador" : "com.prueba.indicios"
+        },
+        "clase" : "firmada",
+        "codigo_intacto" : true,
+        "despues" : {
+          "cdhash" : "fd044b60cd9d001f4c602602af361d5c23799414",
+          "certificado" : "Apple Development: Prueba (XXXXX)",
+          "equipo" : "ABCDE12345",
+          "firmado" : true,
+          "identificador" : "com.prueba.indicios.ABCDE12345",
+          "identificador_de_la_firma" : "com.prueba.indicios.ABCDE12345",
+          "local" : false,
+          "perfil" : "Prueba com.prueba.indicios.ABCDE12345"
+        },
+        "permisos" : [
+          {
+            "clase" : "agregada",
+            "clave" : "application-identifier",
+            "despues" : "ABCDE12345.com.prueba.indicios.ABCDE12345"
+          },
+          {
+            "clase" : "agregada",
+            "clave" : "com.apple.developer.team-identifier",
+            "despues" : "ABCDE12345"
+          },
+          {
+            "clase" : "agregada",
+            "clave" : "get-task-allow",
+            "despues" : true
+          }
+        ],
+        "ruta" : "App",
+        "tipo" : "app"
+      }
+    ]
+  },
+  "contrato" : 2,
+  "cuando" : "2026-12-31T06:53:20Z",
+  "cuenta" : "gratuita",
+  "equipo" : "ABCDE12345",
+  "firmo_con" : "alestore",
+  "grupos_escritos" : {
+    "" : [
+      "group.com.prueba.indicios"
+    ]
+  },
+  "hallazgos" : [
+    {
+      "clave" : "",
+      "codigo" : "ENT-001",
+      "componente" : "analizador",
+      "detalle" : "No trae entitlements.",
+      "gravedad" : "aviso",
+      "parte" : "",
+      "recomendacion" : "Subir el paquete ya firmado por quien lo compila, o una compilación con firma local, para que sus permisos vengan dentro.",
+      "tecnica" : "Llegó sin firma, o con una firma local que no trae entitlements, así que no declara qué pide. Una app firmada por Apple o por su autor siempre trae alguno. Solo se ven indicios en su código y en su Info.plist.",
+      "usuario" : "No se pudieron leer las capacidades que esta parte necesita."
+    },
+    {
+      "clave" : "",
+      "codigo" : "PROFILE-007",
+      "componente" : "perfil",
+      "detalle" : "",
+      "gravedad" : "info",
+      "parte" : "",
+      "recomendacion" : "Renovar la firma antes de que venza. Lo que dependa de una capacidad de pago no funciona con este perfil.",
+      "tecnica" : "Dura 7 días y solo sirve en los aparatos registrados. Los grupos que trae llevan el sufijo del equipo, y no trae las capacidades que Apple reserva a las cuentas de pago.",
+      "usuario" : "El perfil es de una cuenta gratuita de Apple."
+    },
+    {
+      "clave" : "com.apple.security.application-groups",
+      "codigo" : "GROUP-009",
+      "componente" : "app",
+      "detalle" : "group.com.prueba.indicios",
+      "gravedad" : "aviso",
+      "parte" : "",
+      "recomendacion" : "Si la app es tuya, o sabes que lo necesita: añade el grupo desde su informe y vuelve a firmarla. Si no, no hace falta nada.",
+      "tecnica" : "Llegó sin firma, o su firma no trae ese grupo. Que el nombre esté escrito en su código es un indicio, no una prueba de que lo use.",
+      "usuario" : "El código de la app nombra un grupo que la app no declara."
+    }
+  ],
+  "instalada" : true,
+  "motor" : "aparato",
+  "operacion" : "instalar",
+  "partes" : [
+    {
+      "arquitecturas" : [
+        "arm64"
+      ],
+      "certificado" : {
+        "equipo" : "ABCDE12345",
+        "nombre" : "Apple Development: Prueba (XXXXX)",
+        "vencido" : false
+      },
+      "contenido" : "535e3b31c528581f63665dfff41e2f547e1ba0b070f5d239f1acb734df2600ef",
+      "estado" : "bien",
+      "firma" : {
+        "casillas_rotas" : [
+
+        ],
+        "cdhash" : "fd044b60cd9d001f4c602602af361d5c23799414",
+        "der" : true,
+        "der_formato" : "anterior",
+        "der_igual" : true,
+        "equipo" : "ABCDE12345",
+        "identificador" : "com.prueba.indicios.ABCDE12345",
+        "local" : false,
+        "principal" : true,
+        "resumen" : "sha256",
+        "version" : 132096
+      },
+      "firmado" : true,
+      "identificador" : "com.prueba.indicios.ABCDE12345",
+      "paquete" : "",
+      "perfil" : {
+        "equipo" : "ABCDE12345",
+        "expira" : 1799213333,
+        "id_app" : "ABCDE12345.com.prueba.indicios.ABCDE12345",
+        "no_autoriza" : [
+
+        ],
+        "nombre" : "Prueba com.prueba.indicios.ABCDE12345",
+        "tipo" : "gratuito",
+        "trae_el_certificado" : true,
+        "vencido" : false
+      },
+      "permisos" : {
+        "application-identifier" : "ABCDE12345.com.prueba.indicios.ABCDE12345",
+        "com.apple.developer.team-identifier" : "ABCDE12345",
+        "get-task-allow" : true
+      },
+      "recursos" : [
+
+      ],
+      "revisiones" : [
+        {
+          "bien" : true,
+          "detalle" : "",
+          "grave" : true,
+          "que" : "firma"
+        },
+        {
+          "bien" : true,
+          "detalle" : "",
+          "grave" : true,
+          "que" : "integridad"
+        },
+        {
+          "bien" : true,
+          "detalle" : "",
+          "grave" : true,
+          "que" : "mismo_firmante"
+        },
+        {
+          "bien" : true,
+          "detalle" : "",
+          "grave" : true,
+          "que" : "resumen"
+        },
+        {
+          "bien" : true,
+          "detalle" : "",
+          "grave" : true,
+          "que" : "perfil"
+        },
+        {
+          "bien" : true,
+          "detalle" : "",
+          "grave" : true,
+          "que" : "identidad"
+        },
+        {
+          "bien" : true,
+          "detalle" : "",
+          "grave" : true,
+          "que" : "autorizados"
+        },
+        {
+          "bien" : true,
+          "detalle" : "",
+          "grave" : true,
+          "que" : "permisos_en_der"
+        },
+        {
+          "bien" : true,
+          "detalle" : "",
+          "grave" : false,
+          "que" : "programa_principal"
+        }
+      ],
+      "ruta" : "App",
+      "tipo" : "app"
+    }
+  ],
+  "version" : ""
+}
