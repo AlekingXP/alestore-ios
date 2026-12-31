@@ -373,3 +373,61 @@ private let privado = ["Ana Pérez", "Ana P", "Taller Ejemplo", "Perfil de", "AB
         #expect(a.pendientes().count == 1 && a.pendiente(de: hay.id) != nil)
     }
 }
+
+@Suite struct Avisar
+{
+    /// Lo que manda quien explica el error: la explicación, qué hacer y el código. No se repite nada y se dice de quién es.
+    @Test func unErrorExplicadoSoloSumaDeQuienEs()
+    {
+        let que = "Ese iPhone no está en el perfil. " + Firma.Contrato.errores["PROFILE-006"]!.recomendacion + " (PROFILE-006)"
+        let a = Firma.AvisoDeError(que)
+        #expect(a.que == que && a.queHacer.isEmpty && a.quien == "El certificado o el perfil")
+        #expect(a.texto == que + "\nDe quién es: El certificado o el perfil.")
+    }
+    
+    /// El motor lanza su frase y aparte lo que hay que hacer: el aviso enseña las dos.
+    @Test func loQueHayQueHacerSaleSiempre()
+    {
+        let x = Firma.NoSePudo(codigo: "PROFILE-003", detalle: "Es el que se eligió para esta app.")
+        let a = Firma.AvisoDeError(x.localizedDescription, sugerencia: x.recoverySuggestion)
+        #expect(a.que.hasPrefix("El perfil está vencido.") && a.queHacer == x.recoverySuggestion && a.quien == "El certificado o el perfil")
+        // aunque quien lo lance se olvide de la sugerencia
+        #expect(Firma.AvisoDeError(x.localizedDescription).queHacer == x.recoverySuggestion)
+    }
+    
+    /// Si el mensaje crudo del iPhone llega hasta aquí, se explica en vez de enseñarlo.
+    @Test func elTextoTecnicoNoSeEnsena()
+    {
+        for crudo in ["InstallApp: ApplicationVerificationFailed: 0xe8008015 (A valid provisioning profile for this executable was not found.)", "installd: DeviceOSVersionTooLow (needs 18.0)"]
+        {
+            let a = Firma.AvisoDeError(crudo)
+            #expect(!a.texto.contains("InstallApp") && !a.texto.contains("0xe") && !a.texto.contains("needs") && !a.queHacer.isEmpty && !a.quien.isEmpty, "\(a.texto)")
+        }
+        #expect(Firma.AvisoDeError("installd: DeviceOSVersionTooLow").quien == "iOS")
+        // cuando el iPhone no da la razón, no se culpa a nadie
+        #expect(Firma.AvisoDeError("no fue posible verificar su integridad").quien == "No se sabe: el iPhone no dice por qué")
+        #expect(Firma.AvisoDeError(Firma.NoSePudo(codigo: "VERIFY-001", detalle: "").localizedDescription).quien == "El motor de AleStore")
+    }
+    
+    /// Un error que no es de la firma se queda como está, con su sugerencia si la trae.
+    @Test func loQueNoEsDelContratoNoSeToca()
+    {
+        #expect(Firma.AvisoDeError("El correo no está bien escrito.").texto == "El correo no está bien escrito.")
+        #expect(Firma.AvisoDeError("No hay red.", sugerencia: "Conéctate.").texto == "No hay red.\nConéctate.")
+        #expect(Firma.AvisoDeError.codigo(en: "algo (OTRA-001) y (iPhone)") == nil && Firma.AvisoDeError.codigo(en: "(IPA-001) y luego (IPA-002)") == "IPA-002" && Firma.AvisoDeError.codigo(en: "sin cerrar (IPA-001") == nil)
+    }
+    
+    @Test func unCorteDeLaConexionNoEsUnaRespuestaDelIPhone()
+    {
+        for x in ["AfcError: Broken pipe (os error 32)", "early eof", "Connection reset by peer", "No route to host"] { #expect(Firma.esDeConexion(x), "\(x)") }
+        for x in ["ApplicationVerificationFailed: 0xe8008015", "no fue posible verificar su integridad", "DeviceOSVersionTooLow", ""] { #expect(!Firma.esDeConexion(x), "\(x)") }
+    }
+    
+    @Test func elErrorSabeQueInformeLoCuenta()
+    {
+        let x = Firma.con(informe: "com.x.ABCDE12345", Firma.NoSePudo(codigo: "GROUP-002", detalle: "Falta uno.")) as NSError
+        #expect(x.userInfo[Firma.claveDeInforme] as? String == "com.x.ABCDE12345")
+        #expect(x.localizedDescription.contains("GROUP-002") && x.localizedRecoverySuggestion == Firma.Contrato.errores["GROUP-002"]?.recomendacion)
+        #expect(Firma.con(informe: "x", CancellationError()) is CancellationError)
+    }
+}

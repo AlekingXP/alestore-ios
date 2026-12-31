@@ -1,0 +1,371 @@
+#!/usr/bin/env python3
+"""Saca los textos de las pantallas de la app y falla si a alguno le falta español.
+
+En esta app la clave de cada texto es la frase en inglés, y su español está en AltStore/Resources/es.lproj/Localizable.strings. Hay tres formas de que una
+frase salga en inglés sin que nadie se entere, y se buscan las tres:
+  - la frase no está en el archivo de español;
+  - va como String y no como clave (`errorMessage = "…"`, `Text(x ? "…" : nombre)`): no se traduce aunque esté;
+  - está, pero con otro hueco (`%@` donde el código pone un número): el iPhone no la encuentra.
+Además mira el archivo de español: claves repetidas, huecos que no cuadran con los de su frase y rayas largas.
+
+Uso: textos.py            las carpetas de LISTAS tienen que estar enteras
+     textos.py --todo     cuenta lo que falta en el resto de la app, sin fallar por ello
+     textos.py --sueltos  enseña también lo que se dejó pasar, con su razón
+"""
+import collections
+import os
+import re
+import sys
+
+RAIZ = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../.."))
+ESPANOL = "AltStore/Resources/es.lproj/Localizable.strings"
+
+# Lo que ya tiene que estar entero en español.
+LISTAS = [
+    "SideStore/Views/Settings/Advanced/DeveloperServices",
+    "SideStore/Views/Settings/Advanced/UserCustomizations",
+    "SideStore/Views/Settings/Advanced/Profiles",
+    "SideStore/Views/MyApps",
+    "SideStore/Views/Components/AppInfoView.swift",
+    "SideStore/Views/Components/BundleResourceBrowserView.swift",
+    "SideStore/Views/Components/CodeResourcesViewer.swift",
+    "SideStore/Views/Components/CustomAppIDAlertViewController.swift",
+    "SideStore/Views/Components/EntitlementsCustomizationCoreView.swift",
+    "SideStore/Views/Components/EntitlementsCustomizationSheetView.swift",
+    "SideStore/Views/Components/EntitlementsCustomizationView.swift",
+    "SideStore/Views/Components/EntitlementsCustomizationViewModel.swift",
+    "SideStore/Views/Components/InfoPlistContainerView.swift",
+    "SideStore/Views/Components/InfoPlistCustomizationCoreView.swift",
+    "SideStore/Views/Components/InfoPlistCustomizationSheetView.swift",
+    "SideStore/Views/Components/InfoPlistCustomizationView.swift",
+    "SideStore/Views/Components/MachOResourceViewer.swift",
+    "SideStore/Handlers/PipelineHandler.swift",
+    "SideStore/Utils/dignostics/errors/ErrorProcessing.swift",
+    "SideStore/Core/Operations/Errors/OperationError.swift",
+    "AltStore/Components/ToastView.swift",
+]
+# Solo en español: lo que cuentan sale del contrato de los dos motores, que no está en otro idioma.
+SOLO_ESPANOL = ["SideStore/Views/Firma"]
+
+# Con quién se llama, y qué argumento suyo es una clave que se traduce. "" es el primero, sin nombre.
+CLAVES = {
+    "Text": {""}, "Label": {""}, "Button": {""}, "Toggle": {""}, "TextField": {"", "prompt"}, "SecureField": {""}, "Picker": {""}, "Section": {""}, "NavigationLink": {""}, "Menu": {""},
+    "ProgressView": {""}, "Link": {""}, "ColorPicker": {""}, "DisclosureGroup": {""}, "Stepper": {""}, "DatePicker": {""}, "NSLocalizedString": {""}, "LocalizedStringKey": {""},
+    "navigationTitle": {""}, "navigationBarTitle": {""}, "alert": {""}, "confirmationDialog": {""}, "searchable": {"prompt"}, "accessibilityLabel": {""}, "accessibilityValue": {""}, "accessibilityHint": {""},
+}
+# Lo que nunca llega a una pantalla: registros, nombres de iconos y de archivos, claves de ajustes, comparaciones de texto.
+NO_SE_VEN = set("""debugLog verboseLog print NSLog log fatalError precondition preconditionFailure assert assertionFailure Name Selector NSPredicate NSSortDescriptor Image UIImage UTType UTTypeReference
+    appendingPathComponent appendingPathExtension hasPrefix hasSuffix contains range replacingOccurrences components split joined firstIndex index Regex NSRegularExpression string bool integer object data
+    set removeObject value setValue register dequeueReusableCell instantiateViewController performSegue URL Bundle Color UIColor removingPercentEncoding trimmingCharacters CharacterSet folding
+    addingTimeInterval Logger OSLog DispatchQueue signpost withIdentifier TemporaryFile invalidParameters""".split())
+NO_SE_VEN_ETIQUETAS = set("""systemName systemImage image icon named forKey identifier withIdentifier key domain separator with withReuseIdentifier keyPath ofType forResource withExtension comment category subsystem
+    of options label qos specifier table tableName rawValue extension fileExtension mimeType dateFormat id file function headerKey""".split())
+# Un identificador, una ruta, un dominio o una sola palabra en minúsculas: no es una frase para una persona.
+NO_ES_FRASE = re.compile(r"^(?:[a-z0-9_.\-/:%?&=+*#@\\]+|[A-Z0-9_\-.]+|[a-z]+(?:[A-Z][a-z0-9]*)+|[A-Z][a-z0-9]+(?:[A-Z][A-Za-z0-9]*)+|[A-Z]{2,}[a-z]\w*|\W+|https?://\S+|\S+\.(?:plist|p12|cer|mobileprovision|ipa|json|txt|zip|conf|appex|app|framework|dylib))$")
+HUECO = re.compile(r"%(?:\d+\$)?[-+ 0#]*\d*(?:\.\d+)?(?:ll|l|h|q|z)?[@dDuUxXoOfFeEgGcCsSpaA]")
+INGLES = re.compile(r"\b(?:the|and|with|your|you|this|that|from|not|for|are|was|were|will|can|cannot|failed|signing|signed|app's|apps? (?:is|was|are)|report|tap|install(?:ed)?|kept|group name|unknown|error)\b", re.I)
+
+# Lo que el guion no puede ver que está bien, con su porqué.
+PERDONADOS = {}
+
+Texto = collections.namedtuple("Texto", "archivo linea clave huecos clase donde")
+
+
+# --- Leer Swift: lo justo para saber qué frase va en qué argumento ---
+
+def cadena(s, i):
+    """La cadena que empieza en s[i]. Devuelve su valor (cada `\\(…)` es \\0), lo que hay en cada hueco y dónde acaba."""
+    aros = 0
+    while s[i] == "#":
+        aros, i = aros + 1, i + 1
+    cierra = ('"""' if s.startswith('"""', i) else '"')
+    i += len(cierra)
+    fin, escape = cierra + "#" * aros, "\\" + "#" * aros
+    sale, huecos = [], []
+    while i < len(s) and not s.startswith(fin, i):
+        if s.startswith(escape, i):
+            j = i + len(escape)
+            c = s[j]
+            if c == "(":
+                k = salta(s, j)
+                huecos.append(s[j + 1:k - 1].strip())
+                sale.append("\0")
+                i = k
+                continue
+            if c == "u":
+                k = s.index("}", j)
+                sale.append(chr(int(s[j + 2:k], 16)))
+                i = k + 1
+                continue
+            sale.append({"n": "\n", "t": "\t", "r": "\r", "0": "", '"': '"', "'": "'", "\\": "\\"}.get(c, c))
+            i = j + 1
+            continue
+        sale.append(s[i])
+        i += 1
+    return "".join(sale), huecos, i + len(fin)
+
+
+def salta(s, i):
+    """Desde un paréntesis que abre hasta después del que lo cierra, sin contar los que van dentro de cadenas o comentarios."""
+    hondo = 0
+    while i < len(s):
+        if s[i] == '"' or re.match(r'#+"', s[i:i + 8]):
+            i = cadena(s, i)[2]
+            continue
+        hondo += {"(": 1, "[": 1, "{": 1, ")": -1, "]": -1, "}": -1}.get(s[i], 0)
+        i += 1
+        if hondo == 0:
+            return i
+    return i
+
+
+Trozo = collections.namedtuple("Trozo", "tipo valor huecos linea")
+PIEZA = re.compile(r"[A-Za-z_À-ɏ$][\w$À-ɏ]*|\d[\w.]*|\?\?|==|!=|~=|->|\.\.<|\.\.\.|&&|\|\||[^\s\w]")
+
+
+def trozos(s):
+    i, linea, sale = 0, 1, []
+    while i < len(s):
+        c = s[i]
+        if c == "\n":
+            linea, i = linea + 1, i + 1
+        elif c.isspace():
+            i += 1
+        elif s.startswith("//", i):
+            j = s.find("\n", i)
+            i = len(s) if j < 0 else j
+        elif s.startswith("/*", i):
+            hondo, j = 1, i + 2
+            while j < len(s) and hondo:
+                if s.startswith("/*", j): hondo, j = hondo + 1, j + 2
+                elif s.startswith("*/", j): hondo, j = hondo - 1, j + 2
+                else: j += 1
+            linea, i = linea + s.count("\n", i, j), j
+        elif c == '"' or (c == "#" and re.match(r'#+"', s[i:i + 8])):
+            valor, huecos, j = cadena(s, i)
+            sale.append(Trozo("cadena", valor, huecos, linea))
+            linea, i = linea + s.count("\n", i, j), j
+        else:
+            m = PIEZA.match(s, i)
+            # el ? de `x?.y` y el de `a ? b : c` son cosas distintas
+            suelto = c == "?" and m.group() == "?" and s[i - 1].isspace()
+            sale.append(Trozo("cond" if suelto else "pieza", m.group(), [], linea))
+            i = m.end()
+    return sale
+
+
+def propias(fuentes):
+    """Las vistas y funciones de la app que reciben una clave: `let titulo: LocalizedStringKey` en una vista, o `_ titulo: LocalizedStringKey` en una función."""
+    salen = {}
+    for s in fuentes:
+        for m in re.finditer(r"\bstruct (\w+)[^{]*\{", s):
+            cuerpo = s[m.end():salta(s, m.end() - 1)]
+            for x in re.findall(r"(?m)^\s*(?:let|var) (\w+): LocalizedStringKey", cuerpo): salen.setdefault(m.group(1), set()).add(x)
+        for m in re.finditer(r"\bfunc (\w+)(?:<[^>]*>)?\(", s):
+            for fuera, _ in re.findall(r"(\w+)( \w+)?: LocalizedStringKey", s[m.end():salta(s, m.end() - 1)]): salen.setdefault(m.group(1), set()).add("" if fuera == "_" else fuera)
+    return salen
+
+
+def textos(archivo, s, claves):
+    """Cada cadena del archivo, con lo que es: `clave` (se traduce), `suelto` (es una frase y no se traduce) o `nada`."""
+    T = trozos(s)
+    pila, sale = [], []
+    for i, t in enumerate(T):
+        antes = T[i - 1] if i else None
+        if t.tipo == "pieza" and t.valor in "([{":
+            quien = ""
+            if t.valor == "(" and antes and antes.tipo == "pieza" and re.match(r"\w", antes.valor): quien = antes.valor
+            pila.append([t.valor, quien, "", 0, i + 1])
+        elif t.tipo == "pieza" and t.valor in ")]}" and pila:
+            pila.pop()
+        elif t.tipo == "pieza" and t.valor == "," and pila:
+            pila[-1][2:] = ["", pila[-1][3] + 1, i + 1]
+        elif t.tipo == "pieza" and t.valor == ":" and pila and pila[-1][0] == "(" and i - 1 == pila[-1][4] and antes.tipo == "pieza":
+            pila[-1][2] = antes.valor
+        if t.tipo != "cadena": continue
+        clase, donde = clasifica(T, i, pila, claves)
+        sale.append(Texto(archivo, t.linea, t.valor, t.huecos, clase, donde))
+    return sale
+
+
+def frase(x):
+    y = HUECO.sub(" ", x.replace("\0", " ")).strip()
+    return bool(re.search(r"[A-Za-zÀ-ɏ]{2}", y)) and not NO_ES_FRASE.match(y)
+
+
+def clasifica(T, i, pila, claves):
+    t, antes, despues = T[i], T[i - 1] if i else None, T[i + 1] if i + 1 < len(T) else None
+    v = lambda x: x.valor if x and x.tipo != "cadena" else ""
+    # una comparación, el valor de un caso, la clave de un diccionario
+    if v(antes) in ("==", "!=", "~=", "case", "#selector", "@available") or v(despues) in ("==", "!="): return "nada", "se compara"
+    if v(antes) == "=" and i > 2 and v(T[i - 3]) == "case": return "nada", "valor de un caso"
+    if pila and pila[-1][0] == "[" and v(despues) == ":": return "nada", "clave de un diccionario"
+    # el argumento donde está, aunque vaya dentro de una lista o de un paréntesis suelto
+    for abre, quien, etiqueta, cual, desde in reversed(pila):
+        if abre == "{": break
+        if abre == "[" or not quien: continue
+        nombre = etiqueta if etiqueta else ("" if cual == 0 else None)
+        if quien in claves and nombre in claves[quien]:
+            return ("clave", quien) if literal(T, desde, i) else ("suelto" if frase(t.valor) else "nada", f"{quien}: mezclada con un valor, deja de ser una clave")
+        if quien in NO_SE_VEN or etiqueta in NO_SE_VEN_ETIQUETAS: return "nada", quien
+        return ("suelto" if frase(t.valor) else "nada"), f"{quien}({etiqueta + ':' if etiqueta else ''}…)"
+    # `let titulo: LocalizedStringKey = …`, o lo que devuelve algo de ese tipo
+    if tipo_de(T, i) == "LocalizedStringKey": return "clave", "LocalizedStringKey"
+    return ("suelto" if frase(t.valor) else "nada"), "suelta"
+
+
+def literal(T, desde, i):
+    """¿El argumento es solo esta frase, o frases elegidas con `? :`? Con un valor en medio, Swift la trata como un String cualquiera."""
+    hondo, ramas, j = 0, [[]], desde
+    while j < len(T):
+        x = T[j]
+        if x.tipo == "pieza":
+            if x.valor in "([{": hondo += 1
+            elif x.valor in ")]}":
+                if hondo == 0: break
+                hondo -= 1
+            elif hondo == 0 and x.valor == ",": break
+        if hondo == 0 and x.tipo == "pieza" and x.valor in ("+", "??"): return False
+        if hondo == 0 and x.tipo == "cond": ramas = [r for r in ramas[:-1]] + [[]]  # lo de antes del ? es la condición
+        elif hondo == 0 and x.tipo == "pieza" and x.valor == ":" and len(ramas[-1]) > 0 and j - 1 != desde: ramas.append([])
+        else: ramas[-1].append(x)
+        j += 1
+    return all(len(r) == 1 and r[0].tipo == "cadena" for r in ramas if r and r is not None and not (len(ramas) == 1 and etiqueta_sola(r)))
+
+
+def etiqueta_sola(r):
+    # `prompt: "…"`: la etiqueta y los dos puntos van delante de la frase
+    return len(r) == 3 and r[1].valor == ":" and r[2].tipo == "cadena" or (len(r) == 1 and r[0].tipo == "cadena")
+
+
+def tipo_de(T, i):
+    """El tipo escrito de lo que se está asignando o devolviendo, si está cerca."""
+    hondo = 0
+    for j in range(i - 1, max(-1, i - 400), -1):
+        x = T[j]
+        if x.tipo != "pieza": continue
+        if x.valor in ")]}": hondo += 1
+        elif x.valor in "([":
+            hondo -= 1
+        elif x.valor == "{":
+            hondo -= 1
+            if hondo < 0:
+                # `var x: Tipo {` o `func x() -> Tipo {`
+                if T[j - 1].valor == "LocalizedStringKey" and T[j - 2].valor in (":", "->"): return "LocalizedStringKey"
+                if T[j - 1].valor not in ("else",) and any(T[k].valor in ("func", "var", "let") for k in range(max(0, j - 14), j)) and T[j - 2].valor in (":", "->"): return T[j - 1].valor
+                hondo = 0
+        elif hondo == 0 and x.valor == "=" and T[j - 2].valor == ":" and T[j - 1].tipo == "pieza": return T[j - 1].valor
+    return ""
+
+
+# --- El archivo de español ---
+
+def lee_espanol(ruta):
+    s = open(ruta, encoding="utf-8").read()
+    limpio = re.sub(r"/\*.*?\*/", lambda m: "\n" * m.group().count("\n"), s, flags=re.S)
+    pares, fallas, i = [], [], 0
+    linea = re.compile(r'\s*"((?:[^"\\]|\\.)*)"\s*=\s*"((?:[^"\\]|\\.)*)"\s*;')
+    while limpio[i:].strip():
+        m = linea.match(limpio, i)
+        n = limpio.count("\n", 0, i) + 1
+        if not m:
+            fallas.append(f"{ESPANOL}:{n}: no se entiende")
+            i = (limpio.find("\n", i + 1) + 1) or len(limpio)
+            continue
+        quita = lambda x: re.sub(r"\\(U[0-9a-fA-F]{4}|.)", lambda e: chr(int(e.group(1)[1:], 16)) if len(e.group(1)) == 5 else {"n": "\n", "t": "\t", "r": "\r"}.get(e.group(1), e.group(1)), x, flags=re.S)
+        pares.append((quita(m.group(1)), quita(m.group(2)), limpio.count("\n", 0, m.start(1)) + 1))
+        i = m.end()
+    return pares, fallas
+
+
+def huecos(x):
+    """Los huecos de una frase, en orden y sin su número: `%1$@` es el mismo hueco que `%@`."""
+    con = [(int(m.group(1) or 0), re.sub(r"\d+\$", "", m.group())) for m in re.finditer(r"%(?:(\d+)\$)?[-+ 0#]*\d*(?:\.\d+)?(?:ll|l|h|q|z)?[@dDuUxXoOfFeEgGcCsSpaA]", x.replace("%%", ""))]
+    return [y for _, y in sorted(con, key=lambda p: p[0])]
+
+
+def busca(t, porforma, claves_es):
+    """¿Tiene español esta clave? Con huecos, además, que el del archivo sea del tipo que pone el código."""
+    if not t.huecos: return t.clave in claves_es, ""
+    forma = t.clave
+    candidatas = porforma.get(HUECO.sub("\0", forma), [])
+    if not candidatas: return False, ""
+    esperan = [cuenta(h) for h in t.huecos]
+    for c in candidatas:
+        tiene = [("n" if h[-1] in "dDuUxX" else "f" if h[-1] in "fFeEgG" else "t") for h in re.findall(HUECO, c)]
+        if len(tiene) == len(esperan) and all(e is None or e == h for e, h in zip(esperan, tiene)): return True, ""
+    return False, f"está con otros huecos: {candidatas[0]!r}"
+
+
+def cuenta(h):
+    """Un número si lo que va en el hueco es una cuenta; texto si se ve que lo es; nada si no se sabe."""
+    if re.search(r"(?:\.count|Count)\)?$", h) or re.fullmatch(r"\d+", h): return "n"
+    if re.search(r'^String\(|^"|\.(?:name|description|localizedDescription|identifier|bundleIdentifier|title|displayName)$|joined\(|formatted\(', h): return "t"
+    return None
+
+
+# --- Lo que se corre ---
+
+def archivos(rutas):
+    for r in rutas:
+        r = os.path.join(RAIZ, r)
+        if os.path.isfile(r): yield r
+        for d, _, fs in sorted(os.walk(r)):
+            for f in sorted(fs):
+                if f.endswith(".swift"): yield os.path.join(d, f)
+
+
+def main():
+    todo, sueltos = "--todo" in sys.argv, "--sueltos" in sys.argv
+    leer = lambda p: open(p, encoding="utf-8").read()
+    de = lambda p: os.path.relpath(p, RAIZ)
+    pares, fallas = lee_espanol(os.path.join(RAIZ, ESPANOL))
+
+    vistos = {}
+    for clave, valor, n in pares:
+        if clave in vistos: fallas.append(f"{ESPANOL}:{n}: «{clave[:60]}» ya estaba en la línea {vistos[clave]}")
+        vistos[clave] = n
+        if sorted(huecos(clave)) != sorted(huecos(valor)): fallas.append(f"{ESPANOL}:{n}: los huecos no son los de su frase: {clave[:60]!r}")
+        elif huecos(clave) != huecos(valor) and "$" not in valor: fallas.append(f"{ESPANOL}:{n}: los huecos cambian de orden y no van numerados: {clave[:60]!r}")
+        if "—" in valor: fallas.append(f"{ESPANOL}:{n}: lleva una raya larga")
+        if not valor.strip() and clave.strip(): fallas.append(f"{ESPANOL}:{n}: está vacía")
+    porforma = collections.defaultdict(list)
+    for clave in vistos: porforma[HUECO.sub("\0", clave)].append(clave)
+
+    faltan = [r for r in LISTAS + SOLO_ESPANOL if not os.path.exists(os.path.join(RAIZ, r))]
+    fallas += [f"no está {r}: corrige la lista de textos.py" for r in faltan if r != "SideStore/Views/MyApps"]
+
+    toda = [p for p in archivos(["AltStore", "SideStore"]) if "/Tests/" not in p]
+    fuentes = {p: leer(p) for p in toda}
+    claves = {k: set(v) for k, v in CLAVES.items()}
+    for k, v in propias(fuentes.values()).items(): claves.setdefault(k, set()).update(v)
+
+    mias, solas = set(archivos(LISTAS)), set(archivos(SOLO_ESPANOL))
+    cuentas, dejados = collections.Counter(), []
+    for p in toda:
+        if p not in mias and p not in solas and not todo: continue
+        for t in textos(de(p), fuentes[p], claves):
+            sitio = f"{t.archivo}:{t.linea}"
+            if p in solas:
+                if t.clase != "nada" and frase(t.clave):
+                    cuentas["solo en español"] += 1
+                    if t.clave in vistos or INGLES.search(t.clave.replace("\0", " ")): fallas.append(f"{sitio}: esta pantalla va solo en español: {t.clave!r}")
+                continue
+            if t.clase == "nada" or not frase(t.clave): continue
+            if (os.path.basename(p), t.clave) in PERDONADOS:
+                dejados.append(f"{sitio}: {t.clave!r}: {PERDONADOS[(os.path.basename(p), t.clave)]}")
+                continue
+            esta, porque = busca(t, porforma, vistos) if t.clase == "clave" else (False, "")
+            de_quien = "mías" if p in mias else "del resto"
+            cuentas[f"{de_quien}, {'en español' if esta else 'sin español' if t.clase == 'clave' else 'que no se traducen'}"] += 1
+            if esta or p not in mias: continue
+            fallas.append(f"{sitio}: {'falta su español' if t.clase == 'clave' else 'no se traduce (' + t.donde + ')'}: {t.clave.replace(chr(0), '…')!r}" + (f" ({porque})" if porque else ""))
+
+    if sueltos: print("\n".join(dejados))
+    print("\n".join(fallas))
+    print(", ".join(f"{v} {k}" for k, v in sorted(cuentas.items())) or "ningún texto")
+    print(f"{len(fallas)} por arreglar" if fallas else "Todo en español")
+    return 1 if fallas else 0
+
+
+if __name__ == "__main__": sys.exit(main())
