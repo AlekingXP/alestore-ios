@@ -39,6 +39,15 @@ public extension FileManager {
         return temporaryDirectoryURL.appendingPathComponent(uniqueIdentifier)
     }
 
+    /// Quita las carpetas de `uniqueTemporaryURL` que quedaron de antes de esa fecha.
+    func removeStaleTemporaryDirectories(olderThan date: Date) {
+        let items = (try? self.contentsOfDirectory(at: self.temporaryDirectory, includingPropertiesForKeys: [.creationDateKey])) ?? []
+        for x in items where UUID(uuidString: String(x.lastPathComponent.prefix(36))) != nil {
+            guard let created = (try? x.resourceValues(forKeys: [.creationDateKey]))?.creationDate, created < date else { continue }
+            try? self.removeItem(at: x)
+        }
+    }
+
     func prepareTemporaryURL(_ fileHandlingBlock: (URL) -> Void) {
         let temporaryURL = self.uniqueTemporaryURL()
         fileHandlingBlock(temporaryURL)

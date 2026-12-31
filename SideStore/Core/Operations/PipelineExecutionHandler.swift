@@ -16,6 +16,19 @@ protocol PipelineExecutionHandler: AnyObject, Sendable {
     var unsupportedVersionHandler: UnsupportedVersionHandler { get }
     var installAppHandler: InstallAppHandler { get }
     var userCustomizationHandler: UserCustomizationHandler { get }
+    var signingHandler: SigningHandler { get }
+    var backupHandler: BackupHandler { get }
+}
+
+/// Lo que solo puede decidir la persona sobre una app ya firmada, antes de que llegue al teléfono.
+protocol SigningHandler: AnyObject, Sendable {
+    /// La app funcionaría sin algo de lo que pide. `losses`: qué es y por qué, una frase por cosa.
+    func acceptLosses(_ losses: [String], appName: String) async -> Bool
+}
+
+protocol BackupHandler: AnyObject, Sendable {
+    /// Al respaldo le faltan archivos que no se dejan leer, o a la restauración los que están dañados.
+    func continueWithoutFiles(_ files: String, appName: String, isRestoring: Bool) async -> Bool
 }
 
 

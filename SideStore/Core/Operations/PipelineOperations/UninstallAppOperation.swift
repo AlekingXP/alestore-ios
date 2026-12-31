@@ -36,6 +36,12 @@ final class UninstallAppOperation: BasePipelineOperation<InstallAppOperationCont
             throw OperationError.invalidParameters("UninstallAppOperation: installedApp.managedObjectContext is nil")
         }
         
+        // al desactivar, con la app se van sus datos: tiene que haber un respaldo de esta misma operación, comprobado
+        let isDeactivating = self.context.pipelineSteps.contains { $0.step == .backupAppData }
+        if isDeactivating, self.context.respaldoConfirmado == nil {
+            throw Firma.NoSePudo(codigo: "BACKUP-004", detalle: "La app no se ha quitado.")
+        }
+        
         // send uninstall payload to device
         do {
             await CellularRefreshManager.shared.turnOffDataIfNeeded()
@@ -43,8 +49,14 @@ final class UninstallAppOperation: BasePipelineOperation<InstallAppOperationCont
             await CellularRefreshManager.shared.turnOnDataIfNeeded()
         } catch {
             await CellularRefreshManager.shared.turnOnDataIfNeeded()
-            throw error
+            // la conexión puede cortarse con la app ya quitada: volver a ponerla la dejaría sin sus datos
+            let isStillThere = await installedApp.managedObjectContext?.perform { installedApp.isOnDevice } ?? true
+            guard !isStillThere else { throw error }
+            debugLog("[UninstallAppOperation] \(resignedBundleIdentifier) ya no está, aunque la conexión falló: \(error)")
         }
+        self.context.quitarAyudante(resignedBundleIdentifier)
+        // hasta que se restaure, lo único que queda de sus datos es ese respaldo
+        if isDeactivating, let backups = FileManager.default.appBackupsDirectory { try? Respaldo.marcarSinDevolver(backups, app: resignedBundleIdentifier) }
         
         self.setProgress(100)
         return installedApp

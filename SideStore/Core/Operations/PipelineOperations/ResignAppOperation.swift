@@ -37,12 +37,13 @@ final class ResignAppOperation: BasePipelineOperation<InstallAppOperationContext
         
         self.setProgress(5)
         
+        self.context.aprobada = nil
         let ids = Firma.identificadores(de: self.context.appOriginal ?? appBundle.fileURL)
         let appBundleURL = try await self.prepareAppBundle(for: appBundle, profiles: profiles, appexBundleIds: context.appexBundleIds ?? [:])
         
         self.setProgress(40)
         
-        let resignedAppURL = try await self.firmar(appBundleURL, ids: ids, team: team, certificate: certificate, profiles: Array(profiles.values))
+        let resignedAppURL = try await self.firmar(appBundleURL, ids: ids, team: team, certificate: certificate, profiles: Array(profiles.values), appName: appBundle.name)
         guard let resignedAppBundle = ALTApplication(fileURL: resignedAppURL) else {
             throw OperationError.invalidApp(reason: "Could not load resigned app bundle at '\(resignedAppURL.lastPathComponent)'")
         }
@@ -68,7 +69,8 @@ final class ResignAppOperation: BasePipelineOperation<InstallAppOperationContext
         let openURL = InstalledApp.openAppURL(targetBundleIdentifier: finalBundleIdentifier)
         let fileURL = targetAppBundle.fileURL
 
-        let appBundleURL = self.context.temporaryDirectory.appendingPathComponent("App.app")
+        // el ayudante se firma donde está: App.app es el sitio de la app, y las dos esperan firmadas a la vez
+        let appBundleURL = self.context.firmaElRespaldo ? fileURL : self.context.temporaryDirectory.appendingPathComponent("App.app")
         if fileURL.path != appBundleURL.path {
             if FileManager.default.fileExists(atPath: appBundleURL.path) {
                 try FileManager.default.removeItem(at: appBundleURL)
@@ -158,9 +160,10 @@ final class ResignAppOperation: BasePipelineOperation<InstallAppOperationContext
 
         if let appGroups = profile.entitlements[.appGroups] as? [String] {
             // To keep file providers working, remap the NSExtensionFileProviderDocumentGroup, if there is one.
+            // Con el mismo nombre que queda en la firma: uno que solo se parece es de otra app.
             if var extensionInfo = infoDictionary["NSExtension"] as? [String: Any],
                 let appGroup = extensionInfo["NSExtensionFileProviderDocumentGroup"] as? String,
-                let localAppGroup = appGroups.filter({ $0.contains(appGroup) }).min(by: { $0.count < $1.count }) {
+                let localAppGroup = self.context.nombreFinal(del: appGroup, autorizados: appGroups, equipo: profile.teamIdentifier) {
                 extensionInfo["NSExtensionFileProviderDocumentGroup"] = localAppGroup
                 infoDictionary["NSExtension"] = extensionInfo
             }
@@ -190,51 +193,56 @@ final class ResignAppOperation: BasePipelineOperation<InstallAppOperationContext
         }
     }
     
-    /// Firma con el motor de AleStore, o con el heredado si la persona lo eligió o si el propio no pudo terminar. Firme quien firme, después
-    /// se comprueba cada parte y queda un informe.
-    private func firmar(_ carpeta: URL, ids: [String: String], team: ALTTeam, certificate: ALTCertificate, profiles: [ALTProvisioningProfile]) async throws -> URL {
-        // el siguiente que se firme con este contexto (la app, después de su respaldo) empieza de cero
+    /// Firma con el motor de AleStore, o con el heredado si la persona lo eligió antes. Ninguno sustituye al otro cuando falla: un fallo se dice. Firme quien firme,
+    /// se revisa todo, y sin aprobarlo no sale de aquí.
+    private func firmar(_ carpeta: URL, ids: [String: String], team: ALTTeam, certificate: ALTCertificate, profiles: [ALTProvisioningProfile], appName: String) async throws -> URL {
+        // el siguiente que se firme con este contexto empieza de cero
         defer { self.context.registroDeFirma = Firma.Registro() }
-        if self.context.firmaElRespaldo { try self.context.comprobarAyudante(profiles) }
+        let esElAyudante = self.context.firmaElRespaldo
+        if esElAyudante { try await self.context.comprobarAyudante(profiles.flatMap { $0.entitlements[.appGroups] as? [String] ?? [] }) }
         
-        let encargo = Result { try Firma.encargo(carpeta, ids: ids, context: self.context, certificado: certificate, perfiles: profiles) }
-        var resultado: Firma.Resultado?
-        if !UserDefaults.standard.usaMotorAnterior {
-            do {
-                resultado = try Firma.firmar(encargo.get()) { self.setProgress(40 + Int64($0 * 55)) }
-            } catch let error as Firma.NoSePudo where error.esDefinitivo {
-                throw error
-            } catch {
-                self.debugLog("[ResignAppOperation] El motor de AleStore no terminó (\(error)). Firma el anterior.")
-                self.context.registroDeFirma.anotar(Firma.Hallazgo("VERIFY-007", detalle: "\(error)"))
+        let (encargo, resultado, conElPropio): (Firma.Encargo, Firma.Resultado, Bool)
+        do {
+            encargo = try Firma.encargo(carpeta, ids: ids, context: self.context, certificado: certificate, perfiles: profiles)
+            conElPropio = !UserDefaults.standard.usaMotorAnterior
+            if conElPropio {
+                resultado = try Firma.firmar(encargo) { self.setProgress(40 + Int64($0 * 55)) }
+            } else {
+                let plan = try Firma.planear(encargo)
+                try Firma.preparar(encargo, plan)
+                try await self.resignAppBundle(at: carpeta, team: team, certificate: certificate, profiles: profiles)
+                self.context.registroDeFirma.anotar(Firma.Hallazgo("VERIFY-007", detalle: "Está elegido en Ajustes."))
+                resultado = Firma.comprobar(encargo, plan: plan, exacto: false)
             }
-        }
-        let firmoElPropio = resultado != nil
-        if !firmoElPropio {
-            _ = try await self.resignAppBundle(at: carpeta, team: team, certificate: certificate, profiles: profiles)
-            resultado = (try? encargo.get()).map(Firma.comprobar)
+        } catch {
+            throw Firma.NoSePudo.alFirmar(error)
         }
         
-        var informe: Firma.Informe
-        if let e = try? encargo.get(), let r = resultado {
-            informe = Firma.informe(e, r, ids: ids, context: self.context, equipo: team)
-            informe.firmoCon = firmoElPropio ? "alestore" : "anterior"
-        } else {
-            informe = Firma.informeSinRevision(carpeta, ids: ids, context: self.context, equipo: team)
-        }
+        var informe = Firma.informe(encargo, resultado, ids: ids, context: self.context, equipo: team)
+        informe.firmoCon = conElPropio ? "alestore" : "anterior"
         self.debugLog("[ResignAppOperation] Firma revisada: \(informe.partes.count) partes, \(informe.resumen.rawValue). \(informe.hallazgos.map { "\($0.codigo) \($0.parte)" })")
-        if !self.context.firmaElRespaldo {
+        if esElAyudante {
+            // no es el informe de la app: se guarda aparte, y si algo falla no se confunde con él
+            try? Firma.informes.ayudantes.guardar(informe)
+        } else {
             self.context.informeDeFirma = informe
-            try? Firma.informes.guardar(informe)
         }
+        
+        let aprobada = try resultado.exigir(carpeta)
+        if esElAyudante {
+            try await self.context.comprobarAyudante(resultado.partes.first { $0.tipo == "app" }?.permisos?[Firma.grupos]?.textos ?? [])
+        } else {
+            let cambios = try await self.context.compararConLoInstalado(encargo, resultado.partes)
+            try await self.context.aceptarPerdidas(informe, cambios: cambios, appName: appName)
+        }
+        self.context.aprobada = aprobada
         return carpeta
     }
     
-    private func resignAppBundle(at fileURL: URL, team: ALTTeam, certificate: ALTCertificate, profiles: [ALTProvisioningProfile]) async throws -> URL {
+    private func resignAppBundle(at fileURL: URL, team: ALTTeam, certificate: ALTCertificate, profiles: [ALTProvisioningProfile]) async throws {
         if let x = Firma.danada(fileURL) { throw x }
         let signer = ALTSigner(team: team, certificate: certificate)
         try await signer.signApp(at: fileURL, provisioningProfiles: profiles, progress: nil)
-        return fileURL
     }
     
     private func removeMissingAppExtensionReferences(from appBundle: ALTApplication) throws {

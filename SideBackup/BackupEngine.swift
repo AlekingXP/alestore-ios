@@ -141,13 +141,28 @@ final class BackupEngine: NSObject, Sendable {
         return queue
     }()
     
-    private struct Lugares: Sendable {
-        let app: String
-        let respaldos: URL
-        let propias: [(ruta: String, carpeta: URL)]
-        let taller: URL
-        /// Los de la app. El de AleStore solo está para dejar aquí el respaldo.
-        let grupos: [String]
+    /// Lo que pide AleStore en su enlace.
+    struct Orden: Sendable, Equatable {
+        /// Guardar los datos, o devolverlos.
+        var guarda: Bool
+        /// El número con que AleStore reconoce la respuesta.
+        var pedido: String
+        /// La persona ya vio qué falta y dijo que siguiera sin ello.
+        var tolera = false
+        
+        init?(_ enlace: URLComponents) {
+            guard let que = enlace.host?.lowercased(), ["backup", "restore"].contains(que) else { return nil }
+            let dice = { (n: String) in enlace.queryItems?.first { $0.name == n }?.value }
+            (self.guarda, self.pedido, self.tolera) = (que == "backup", dice("pedido") ?? "", dice("tolera") == "1")
+        }
+    }
+    
+    /// Lo que se le cuenta a AleStore al terminar.
+    struct Hecho: Sendable {
+        var omitidos: [Respaldo.Omitido]
+        /// Al restaurar: si volvió todo, y las carpetas del respaldo que la app no tiene dónde recibir.
+        var entera: Bool?
+        var sinSitio: [String] = []
     }
     
     private override init() {
@@ -165,16 +180,18 @@ final class BackupEngine: NSObject, Sendable {
         return sharedDirectoryURL.appendingPathComponent("Backups")
     }
     
-    private func lugares(context: BackupError.Context) throws -> Lugares {
+    /// Los grupos de la app. El de AleStore solo está para dejar aquí el respaldo.
+    private var grupos: [String] { Bundle.main.appGroups.filter { $0 != Bundle.main.altstoreAppGroup } }
+    
+    /// Sin las carpetas de los grupos: cuál le toca a cada uno depende de si se guarda o se restaura.
+    private func encargo(_ orden: Orden, context: BackupError.Context) throws -> Respaldo.Encargo {
         guard let bundleIdentifier = Bundle.main.bundleIdentifier else {
             throw BackupError(.invalidBundleID, context: context)
         }
-        let respaldos = try Self.carpetaDeRespaldos(context: context)
         let documentsDirectory = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
         let libraryDirectory = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask)[0]
-        let propias = [documentsDirectory, libraryDirectory].map { (ruta: GruposDeRespaldo.deLaApp + "/" + $0.lastPathComponent, carpeta: $0) }
-        return Lugares(app: bundleIdentifier, respaldos: respaldos, propias: propias, taller: libraryDirectory.appendingPathComponent(Respaldo.carpetaDeTrabajo),
-                       grupos: Bundle.main.appGroups.filter { $0 != Bundle.main.altstoreAppGroup })
+        return Respaldo.Encargo(app: bundleIdentifier, raices: [documentsDirectory, libraryDirectory].map { (ruta: GruposDeRespaldo.deLaApp + "/" + $0.lastPathComponent, carpeta: $0) },
+                                respaldos: try Self.carpetaDeRespaldos(context: context), taller: libraryDirectory.appendingPathComponent(Respaldo.carpetaDeTrabajo), pedido: orden.pedido, tolera: orden.tolera)
     }
     
     private func carpeta(delGrupo grupo: String, context: BackupError.Context) throws -> URL {
@@ -184,37 +201,55 @@ final class BackupEngine: NSObject, Sendable {
         return carpeta
     }
     
-    /// Con `skipNonCopyable`, la persona acepta guardar uno al que le falte algo si no hay otro mejor. Consta en su manifiesto que no está entero.
+    /// Hace lo que pide AleStore y deja dicho cómo va y cómo terminó donde ella lo ve: el enlace con que se vuelve se puede perder, y en él no caben los
+    /// nombres de los archivos.
     @discardableResult
-    func performBackup(skipNonCopyable: Bool = false, progressHandler: Respaldo.Avance? = nil) async throws -> [Respaldo.Omitido] {
-        let logger = try ConsoleLog.getConsoleLog()
-        let x = try self.lugares(context: .createBackup)
-        let raices = try x.propias + x.grupos.map { (ruta: $0, carpeta: try self.carpeta(delGrupo: $0, context: .createGroupBackup)) }
-        
-        return try await self.coordinar(.writingIntent(with: Respaldo.lugar(x.respaldos, x.app), options: [.forReplacing])) {
-            // si una restauración se cortó, lo que hay ahora está a medias: primero vuelve a estar como antes de ella
-            Respaldo.deshacer(x.taller, Dictionary(raices.map { ($0.ruta, $0.carpeta) }) { a, _ in a })
-            let m = try Respaldo.respaldar(app: x.app, raices: raices, en: x.respaldos, tolera: skipNonCopyable, avance: progressHandler)
-            debugLog(logger, "[SideBackup] Respaldo hecho y comprobado: \(m.fichas.count) elementos, \(m.bytes) bytes, \(m.omitidos.count) omitidos.")
-            self.apuntar(m.omitidos, logger)
-            return m.omitidos
+    func atender(_ orden: Orden, avance: Respaldo.Avance? = nil) async throws -> Hecho {
+        guard let app = Bundle.main.bundleIdentifier else { throw BackupError(.invalidBundleID, context: .accessBackup) }
+        // sin el grupo de AleStore no hay dónde guardar ni dónde decirlo: solo queda el enlace
+        let latido = Respaldo.Latido(pedido: orden.pedido, try Self.carpetaDeRespaldos(), app: app)
+        do {
+            let suyo: Respaldo.Avance = { latido.avanza($0, $1); avance?($0, $1) }
+            let hecho = orden.guarda ? try await self.performBackup(orden, progressHandler: suyo) : try await self.restoreBackup(orden, progressHandler: suyo)
+            latido.termina(omitidos: hecho.omitidos, entera: hecho.entera, sinSitio: hecho.sinSitio)
+            return hecho
+        } catch {
+            let falla = error as? Respaldo.Falla
+            // que iOS no abra la carpeta de un grupo no es un fallo de la copia: es de la firma de este ayudante
+            var sinCarpeta = false
+            if case .appGroupNotFound? = (error as? BackupError)?.code { sinCarpeta = true }
+            latido.termina(codigo: falla?.codigo ?? (sinCarpeta ? "GROUP-017" : orden.guarda ? "BACKUP-004" : "BACKUP-005"), mensaje: falla?.explicacion ?? error.localizedDescription, omitidos: falla?.omitidos ?? [], conTolera: falla?.conTolera ?? false)
+            throw error
         }
     }
     
-    @discardableResult
-    func restoreBackup(skipNonCopyable: Bool = false, progressHandler: Respaldo.Avance? = nil) async throws -> [Respaldo.Omitido] {
+    private func performBackup(_ orden: Orden, progressHandler: Respaldo.Avance?) async throws -> Hecho {
         let logger = try ConsoleLog.getConsoleLog()
-        let x = try self.lugares(context: .accessBackup)
+        var x = try self.encargo(orden, context: .createBackup)
+        x.raices += try self.grupos.map { (ruta: $0, carpeta: try self.carpeta(delGrupo: $0, context: .createGroupBackup)) }
+        
+        return try await self.coordinar(.writingIntent(with: Respaldo.lugar(x.respaldos, x.app), options: [.forReplacing])) { [x] in
+            let m = try Respaldo.respaldar(x, avance: progressHandler)
+            debugLog(logger, "[SideBackup] Respaldo hecho y comprobado: \(m.fichas.count) elementos, \(m.bytes) bytes, \(m.omitidos.count) omitidos.")
+            self.apuntar(m.omitidos, logger)
+            return Hecho(omitidos: m.omitidos)
+        }
+    }
+    
+    private func restoreBackup(_ orden: Orden, progressHandler: Respaldo.Avance?) async throws -> Hecho {
+        let logger = try ConsoleLog.getConsoleLog()
+        let (x, grupos) = (try self.encargo(orden, context: .accessBackup), self.grupos)
         
         return try await self.coordinar(.readingIntent(with: Respaldo.lugar(x.respaldos, x.app), options: [])) {
+            var x = x
             Respaldo.recuperar(x.respaldos, app: x.app)
             // decir que se restauró sin haber encontrado nada hacía que AleStore borrara el respaldo
             guard let carpetas = try? FileManager.default.contentsOfDirectory(atPath: Respaldo.lugar(x.respaldos, x.app).path) else { throw Respaldo.Falla(motivo: .noHay) }
-            let grupos = try GruposDeRespaldo.reparto(x.grupos, carpetas).sorted { $0.key < $1.key }.map { (ruta: $0.value, carpeta: try self.carpeta(delGrupo: $0.key, context: .readGroupBackup)) }
-            let (m, omitidos) = try Respaldo.restaurar(app: x.app, de: x.respaldos, a: x.propias + grupos, taller: x.taller, tolera: skipNonCopyable, avance: progressHandler)
-            debugLog(logger, "[SideBackup] Restauración hecha y comprobada: \(m.fichas.count) elementos, \(m.bytes) bytes, \(omitidos.count) omitidos.")
-            self.apuntar(omitidos, logger)
-            return omitidos
+            x.raices += try GruposDeRespaldo.reparto(grupos, carpetas).sorted { $0.key < $1.key }.map { (ruta: $0.value, carpeta: try self.carpeta(delGrupo: $0.key, context: .readGroupBackup)) }
+            let v = try Respaldo.restaurar(x, avance: progressHandler)
+            debugLog(logger, "[SideBackup] Restauración hecha y comprobada: \(v.manifiesto.fichas.count) elementos, \(v.manifiesto.bytes) bytes, \(v.omitidos.count) omitidos, \(v.sinSitio.count) carpetas sin sitio.")
+            self.apuntar(v.omitidos, logger)
+            return Hecho(omitidos: v.omitidos, entera: v.entera, sinSitio: v.sinSitio)
         }
     }
     

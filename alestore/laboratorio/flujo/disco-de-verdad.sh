@@ -6,7 +6,7 @@ T="$(cd "$1" && pwd)"
 CORTE="$(ls "$T"/paquete/.build/debug/corte)"
 [ "$(id -u)" = 0 ] || { echo "hace falta ser root"; exit 2; }
 M="$(mktemp -d)"; B="$(mktemp -d)"
-trap 'umount "$M"; rmdir "$M"; rm "$B/corte"; rmdir "$B"' EXIT
+trap 'umount "$M"; rmdir "$M"; rm -r "$B"' EXIT
 mount -t tmpfs -o size=14m,mode=755 tmpfs "$M"
 APP=com.ejemplo.d
 falla() { echo "MAL: $1"; exit 1; }
@@ -42,4 +42,10 @@ echo "== y con todo en su sitio, sale"
 chmod 600 "$M/d/Documents/b.bin"; chown 65534:65534 "$M/d/Documents/b.bin"
 SIN_MIRAR_EL_SITIO=1 setpriv --reuid=65534 --regid=65534 --clear-groups "$B/corte" respaldar $APP "$M/d" "$M/r" 0 > /dev/null || falla "no salió"
 [ "$(huella)" != "$antes" ] || falla "no guardó lo nuevo"
-echo "BIEN: tres de tres"
+echo "== la operación entera, con un archivo cerrado dentro de la app"
+P="$(dirname "$(readlink -f "$CORTE")")"
+cp -r "$P"/Flujo-test-runner "$P"/Flujo.so "$P"/*.bundle "$B"/
+mkdir "$B/casa"; chown -R 65534:65534 "$B"
+sale="$(cd "$B" && HOME="$B/casa" TMPDIR="$B/casa" setpriv --reuid=65534 --regid=65534 --clear-groups ./Flujo-test-runner --testing-library swift-testing --no-parallel --filter unArchivoQueNoSeDejaLeer 2>&1)" || { tail -30 <<< "$sale"; falla "la operación entera"; }
+grep -q 'with 1 test' <<< "$sale" || falla "la prueba no corrió"
+echo "BIEN: cuatro de cuatro"

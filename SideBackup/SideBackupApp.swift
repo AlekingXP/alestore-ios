@@ -19,21 +19,15 @@ extension Bundle {
 }
 
 class AppDelegate: NSObject, UIApplicationDelegate {
-    fileprivate static let startBackupNotification = Notification.Name("io.sidestore.StartBackup")
-    fileprivate static let startRestoreNotification = Notification.Name("io.sidestore.StartRestore")
-    
+    fileprivate static let startNotification = Notification.Name("io.sidestore.StartBackup")
     fileprivate static let operationDidFinishNotification = Notification.Name("io.sidestore.BackupOperationFinished")
-    
+
+    fileprivate static let orderKey = "order"
     fileprivate static let operationResultKey = "result"
-    fileprivate static let skipNonCopyableKey = "skipNonCopyable"
-    
-    /// Lo que AleStore pidió y todavía no tiene respuesta.
-    private struct Pedido {
-        let orden: String
-        let vuelta: URL
-        let numero: String
-    }
-    private var pedido: Pedido?
+
+    /// Lo que AleStore pidió y todavía no tiene respuesta. Detrás, lo que pidió mientras tanto.
+    private var pedido: (orden: BackupEngine.Orden, vuelta: URL)?
+    private var siguiente: (orden: BackupEngine.Orden, vuelta: URL)?
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
         NotificationCenter.default.addObserver(self, selector: #selector(AppDelegate.operationDidFinish(_:)), name: AppDelegate.operationDidFinishNotification, object: nil)
@@ -45,60 +39,41 @@ class AppDelegate: NSObject, UIApplicationDelegate {
     }
     
     func open(_ url: URL) -> Bool {
-        guard let components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return false }
-        guard let command = components.host?.lowercased() else { return false }
-        
+        guard let components = URLComponents(url: url, resolvingAgainstBaseURL: false), let orden = BackupEngine.Orden(components) else { return false }
+
         if let verboseValue = components.queryItems?.first(where: { $0.name == "verbose" })?.value {
             let isVerbose = (verboseValue.lowercased() == "true" || verboseValue == "1")
             ConsoleLog.setVerbose(isVerbose)
         }
         
-        let skipNonCopyable: Bool = {
-            guard let value = components.queryItems?.first(where: { $0.name == "skipNonCopyable" })?.value else { return false }
-            return value.lowercased() == "true" || value == "1"
-        }()
-        let userInfo: [String: Any] = [AppDelegate.skipNonCopyableKey: skipNonCopyable]
-
-        guard ["backup", "restore"].contains(command) else { return false }
         guard let returnString = components.queryItems?.first(where: { $0.name == "returnURL" })?.value, let returnURL = URL(string: returnString) else { return false }
-        let nuevo = Pedido(orden: command, vuelta: returnURL, numero: components.queryItems?.first(where: { $0.name == "pedido" })?.value ?? "")
         if let ya = self.pedido {
-            // el mismo enlace puede llegar dos veces, o AleStore repetirlo porque tardaba: se le contesta al último, sin empezar de nuevo
-            guard ya.orden == command else { return false }
-            self.pedido = nuevo
+            // AleStore repite el enlace si cree que no llegó: con el mismo número no se empieza de nuevo. Otro número es otra operación, y espera su turno
+            if ya.orden != orden { self.siguiente = (orden, returnURL) }
             return true
         }
-        self.pedido = nuevo
-        NotificationCenter.default.post(name: command == "backup" ? AppDelegate.startBackupNotification : AppDelegate.startRestoreNotification, object: nil, userInfo: userInfo)
+        self.empezar(orden, returnURL)
         return true
     }
 
-    /// Lo deja escrito donde AleStore lo ve. El enlace de vuelta se pierde si la persona cambió de app mientras tanto.
-    private func apuntar(_ result: Result<[Respaldo.Omitido], Error>, de pedido: Pedido) {
-        guard let app = Bundle.main.bundleIdentifier, let respaldos = try? BackupEngine.carpetaDeRespaldos() else { return }
-        let resultado: Respaldo.Resultado
-        switch result {
-        case .success(let omitidos):
-            resultado = Respaldo.Resultado(pedido: pedido.numero, omitidos: omitidos)
-        case .failure(let error):
-            let falla = error as? Respaldo.Falla
-            resultado = Respaldo.Resultado(pedido: pedido.numero, codigo: falla?.codigo ?? "BACKUP-004", mensaje: error.localizedDescription, omitidos: falla?.omitidos ?? [])
-        }
-        Respaldo.dejar(resultado, respaldos, app: app)
+    private func empezar(_ orden: BackupEngine.Orden, _ vuelta: URL) {
+        self.pedido = (orden, vuelta)
+        NotificationCenter.default.post(name: AppDelegate.startNotification, object: nil, userInfo: [AppDelegate.orderKey: orden])
     }
 
     @objc func operationDidFinish(_ notification: Notification) {
-        defer {
-            self.pedido = nil
-        }
-
         guard
             let pedido = self.pedido,
-            let result = notification.userInfo?[AppDelegate.operationResultKey] as? Result<[Respaldo.Omitido], Error>
+            let result = notification.userInfo?[AppDelegate.operationResultKey] as? Result<BackupEngine.Hecho, Error>
         else {
             return
         }
-        self.apuntar(result, de: pedido)
+        self.pedido = nil
+        if let otro = self.siguiente {
+            self.siguiente = nil
+            self.empezar(otro.orden, otro.vuelta)
+            return
+        }
 
         guard var components = URLComponents(url: pedido.vuelta, resolvingAgainstBaseURL: false) else {
             return      // This is ASSERTION Failure, ie RETURN URL needs to be valid. So ignoring (eating up) response is not the solution
@@ -110,9 +85,10 @@ class AppDelegate: NSObject, UIApplicationDelegate {
             
         case .failure(let error as NSError):
             components.path = "/failure"
-            components.queryItems = ["errorDomain": error.domain,
-                                     "errorCode": String(error.code),
-                                     "errorDescription": error.localizedDescription].map { URLQueryItem(name: $0, value: $1) }
+            // sin quitar lo que ya trae el enlace: ahí va a qué AleStore hay que volver
+            components.queryItems = (components.queryItems ?? []) + ["errorDomain": error.domain,
+                                                                     "errorCode": String(error.code),
+                                                                     "errorDescription": error.localizedDescription].map { URLQueryItem(name: $0, value: $1) }
         }
         
         guard let responseURL = components.url else { return }
@@ -199,24 +175,12 @@ class AppState: ObservableObject {
             NSLog("[SideBackup] Boot Check ERROR: %@", error.localizedDescription)
             self.failure = error
         }
-        NotificationCenter.default.publisher(for: AppDelegate.startBackupNotification)
+        NotificationCenter.default.publisher(for: AppDelegate.startNotification)
             .receive(on: DispatchQueue.main)
             .sink { [weak self] notification in
-                guard let self = self else { return }
-                let skipNonCopyable = notification.userInfo?[AppDelegate.skipNonCopyableKey] as? Bool ?? false
+                guard let self = self, let orden = notification.userInfo?[AppDelegate.orderKey] as? BackupEngine.Orden else { return }
                 Task {
-                    await self.work(.backup, skipNonCopyable: skipNonCopyable)
-                }
-            }
-            .store(in: &cancellables)
-
-        NotificationCenter.default.publisher(for: AppDelegate.startRestoreNotification)
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] notification in
-                guard let self = self else { return }
-                let skipNonCopyable = notification.userInfo?[AppDelegate.skipNonCopyableKey] as? Bool ?? false
-                Task {
-                    await self.work(.restore, skipNonCopyable: skipNonCopyable)
+                    await self.work(orden)
                 }
             }
             .store(in: &cancellables)
@@ -235,13 +199,13 @@ class AppState: ObservableObject {
         }
     }
 
-    private func work(_ operation: BackupOperation, skipNonCopyable: Bool) async {
+    private func work(_ orden: BackupEngine.Orden) async {
         if let error = ConsoleLog.bootCheckError {
             self.process(.failure(error))
             return
         }
         self.failure = nil
-        self.currentOperation = operation
+        self.currentOperation = orden.guarda ? .backup : .restore
         self.progressFraction = 0.0
         self.progressText = NSLocalizedString("Calculating size…", comment: "")
 
@@ -259,16 +223,13 @@ class AppState: ObservableObject {
             }
         }
         do {
-            switch operation {
-            case .backup: self.process(.success(try await BackupEngine.shared.performBackup(skipNonCopyable: skipNonCopyable, progressHandler: avance)))
-            case .restore: self.process(.success(try await BackupEngine.shared.restoreBackup(skipNonCopyable: skipNonCopyable, progressHandler: avance)))
-            }
+            self.process(.success(try await BackupEngine.shared.atender(orden, avance: avance)))
         } catch {
             self.process(.failure(error))
         }
     }
 
-    private func process(_ result: Result<[Respaldo.Omitido], Error>) {
+    private func process(_ result: Result<BackupEngine.Hecho, Error>) {
         self.currentOperation = nil
         if case .failure(let error) = result {
             self.failure = error

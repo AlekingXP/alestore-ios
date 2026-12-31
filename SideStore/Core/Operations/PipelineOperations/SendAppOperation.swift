@@ -23,9 +23,7 @@ final class SendAppOperation: BasePipelineOperation<InstallAppOperationContext, 
         try await super.executePreconditionCheck(parentProgress: parentProgress)
         self.setProgress(10)
 
-        guard let resignedAppBundle = self.context.resignedAppBundle else {
-            throw OperationError.invalidParameters("SendAppOperation.main: self.resignedAppBundle is nil")
-        }
+        let resignedAppBundle = try self.context.exigirAprobada()
 
         let bundleIdentifier = self.context.targetBundleIdentifier
         let appURL = resignedAppBundle.fileURL

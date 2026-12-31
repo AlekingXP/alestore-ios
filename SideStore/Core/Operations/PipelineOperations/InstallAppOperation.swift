@@ -35,13 +35,13 @@ final class InstallAppOperation: BasePipelineOperation<InstallAppOperationContex
             self.removeRefreshedIPA()
         }
         
+        let resignedAppBundle = try self.context.exigirAprobada()
         guard
             let certificate = context.targetSigningCertificate,
-            let resignedAppBundle = context.resignedAppBundle,
             let provisioningProfiles = context.provisioningProfiles
         else {
             throw OperationError.invalidParameters(
-                "InstallAppOperation.execute: self.context.targetSigningCertificate or self.context.resignedAppBundle or self.context.provisioningProfiles is nil"
+                "InstallAppOperation.execute: self.context.targetSigningCertificate or self.context.provisioningProfiles is nil"
             )
         }
 
@@ -68,13 +68,12 @@ final class InstallAppOperation: BasePipelineOperation<InstallAppOperationContex
                 authTeam: authTeam
             )
             self.context.installedApp = installedApp
-            self.context.cerrarInforme(error: nil)
+            self.context.cerrarInforme()
             await CellularRefreshManager.shared.turnOnDataIfNeeded()
             return installedApp
         } catch {
-            self.context.cerrarInforme(error: error)
             await CellularRefreshManager.shared.turnOnDataIfNeeded()
-            throw Firma.explicar(error)
+            throw error
         }
     }
     
@@ -183,8 +182,11 @@ final class InstallAppOperation: BasePipelineOperation<InstallAppOperationContex
         
         // Self-reinstall background suspension
         if isSelfReinstall {
+            // AleStore se cierra antes de saber cómo acabó: su informe se cierra al volver a abrirse
+            if let informe = self.context.informeDeFirma { try? Firma.informes.intentos.guardar(informe) }
             self.handleSelfReinstallation(for: installedApp)
         }
+        if isSideBackup { self.context.ponerAyudante(resignedAppBundle.bundleIdentifier) }
         
         // Phase 2: App installation
         if UserDefaults.standard.preferResignedIPA {
@@ -193,6 +195,7 @@ final class InstallAppOperation: BasePipelineOperation<InstallAppOperationContex
             try await installAppBundle(bundleID, appName: resignedAppBundle.fileURL.lastPathComponent)
         }
         
+        if !isSideBackup { self.context.quitarAyudante(resignedAppBundle.bundleIdentifier) }
         self.setProgress(90)
         
         // Phase 3: Post-install CoreData write — update refreshedDate

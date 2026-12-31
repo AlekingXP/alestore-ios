@@ -38,6 +38,8 @@ final class StageBackupAppOperation: BasePipelineOperation<InstallAppOperationCo
             debugLog("[StageBackupAppOperation] Error: ALTApplication invalid/not found at \(targetApp.fileURL.path)")
             throw OperationError.missingAppBundle(reason: "Could not find application bundle for '\(targetApp.name)' at '\(targetApp.fileURL.lastPathComponent)'")
         }
+        try self.checkBackups(of: targetApp)
+        self.context.estabaPuesta = targetApp.isActive || targetApp.isOnDevice
 
         self.setProgress(20)
         let temporaryDirectoryURL = context.temporaryDirectory.appendingPathComponent("SideBackup-" + UUID().uuidString)
@@ -54,6 +56,12 @@ final class StageBackupAppOperation: BasePipelineOperation<InstallAppOperationCo
         debugLog("[StageBackupAppOperation] Unzipping SideBackup.ipa...")
         let unzippedAppBundleURL = try FileManager.default.unzipAppBundle(at: sidebackupFileURL, toDirectory: temporaryDirectoryURL)
         debugLog("[StageBackupAppOperation] Unzipped SideBackup app bundle to \(unzippedAppBundleURL.path)")
+        
+        // como sale de AleStore, para comparar lo firmado con ella
+        let untouchedURL = temporaryDirectoryURL.appendingPathComponent("original").appendingPathComponent(unzippedAppBundleURL.lastPathComponent)
+        try FileManager.default.createDirectory(at: untouchedURL.deletingLastPathComponent(), withIntermediateDirectories: true, attributes: nil)
+        try FileManager.default.copyItem(at: unzippedAppBundleURL, to: untouchedURL)
+        context.originalDelAyudante = untouchedURL
         
         guard let sideBackupBundle = ALTApplication(fileURL: unzippedAppBundleURL) else {
             debugLog("[StageBackupAppOperation] Error: Failed to instantiate ALTApplication at \(unzippedAppBundleURL.path)")
@@ -72,11 +80,13 @@ final class StageBackupAppOperation: BasePipelineOperation<InstallAppOperationCo
         let instalados = context.gruposInstalados(app: targetApp.resignedBundleIdentifier)
         let targetAppBundle = ALTApplication(fileURL: targetApp.fileURL)
         var targetAppGroups = instalados.isEmpty ? (targetAppBundle?.entitlements[.appGroups] as? [String]) ?? [] : instalados
-        if !targetAppGroups.contains(Bundle.baseAltStoreAppGroupID) {
-            targetAppGroups.append(Bundle.baseAltStoreAppGroupID)
-        }
+        // y el de AleStore, tal como se llama en la que está corriendo: es donde se deja el respaldo
+        let backupsGroup = Bundle.main.altstoreAppGroup ?? Bundle.baseAltStoreAppGroupID
+        targetAppGroups.removeAll { Firma.esDeAleStore($0) || Firma.marcador($0, grupo: true) }
+        targetAppGroups.append(backupsGroup)
 
         // replace sidebackup app's entitlements with target app's entilements (for appgroup!)
+        context.permisosDeAntes = context.additionalEntitlements
         context.additionalEntitlements[.appGroups] = targetAppGroups
 
         let installedAppUTI: [String: any Sendable] = [
@@ -112,5 +122,22 @@ final class StageBackupAppOperation: BasePipelineOperation<InstallAppOperationCo
         debugLog("[StageBackupAppOperation] Successfully set context.appBundle to staged SideBackup app ('\(updatedBundle.bundleIdentifier)')")
         self.setProgress(100)
         return targetApp
+    }
+    
+    /// Lo que ya se sabe que no puede salir bien se dice antes de empezar.
+    private func checkBackups(of targetApp: InstalledApp) throws {
+        guard let backups = FileManager.default.appBackupsDirectory else {
+            throw Firma.NoSePudo(codigo: "GROUP-017", detalle: Bundle.main.altstoreAppGroup ?? Bundle.baseAltStoreAppGroupID)
+        }
+        let app = targetApp.resignedBundleIdentifier
+        switch self.context.operacion {
+        case .restore?:
+            if !Respaldo.enMarcha(backups, app: app) { Respaldo.recuperar(backups, app: app) }
+            if !Respaldo.hay(backups, app: app) { throw Firma.NoSePudo(codigo: "BACKUP-006", detalle: targetApp.name) }
+        case .backup?, .deactivate?:
+            // guardar ahora sería guardar la app vacía encima de lo único que queda de sus datos
+            if Respaldo.sinDevolver(backups, app: app) { throw Firma.NoSePudo(codigo: "BACKUP-007", detalle: "Restaura primero el respaldo de \(targetApp.name), o bórralo si ya no lo quieres.") }
+        default: break
+        }
     }
 }

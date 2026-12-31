@@ -26,9 +26,7 @@ final class ExportResignedIpaOperation: BasePipelineOperation<InstallAppOperatio
             return context.ipaURL
         }
 
-        guard let resignedAppBundle = self.context.resignedAppBundle else {
-            throw OperationError.invalidParameters("ExportResignedIpaOperation: context.resignedAppBundle is nil")
-        }
+        let resignedAppBundle = try self.context.exigirAprobada()
 
         guard let sourceURL = self.context.ipaURL else {
             debugLog("[ExportResignedIpaOperation] context.ipaURL is nil, skipping export")

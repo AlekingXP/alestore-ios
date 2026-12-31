@@ -42,6 +42,10 @@ enum PipelineStep: OperationStep {
     case cacheResignedMetadata
     case patchInfoPlist
     case createIPA
+    case setAsideSignedApp
+    case useBackupApp
+    case useSignedApp
+    case markAppActive
 
     fileprivate static let stepMap: [ObjectIdentifier: PipelineStep] = [
         ObjectIdentifier(PerformBackupRestoreOperation.self):             .backupAppData,
@@ -83,6 +87,16 @@ enum PipelineStep: OperationStep {
     static func step(for operation: Any) -> PipelineStep? {
         if let backupOp = operation as? PerformBackupRestoreOperation {
             return backupOp.action == .backup ? .backupAppData : .restoreAppData
+        }
+        if let swapOp = operation as? SwapSignedAppOperation {
+            switch swapOp.action {
+            case .setAside: return .setAsideSignedApp
+            case .use(.backupApp): return .useBackupApp
+            case .use(.app): return .useSignedApp
+            }
+        }
+        if let markOp = operation as? MarkAppInactiveOperation {
+            return markOp.active ? .markAppActive : .markAppInactive
         }
         return step(for: type(of: operation))
     }

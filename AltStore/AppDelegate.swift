@@ -126,6 +126,12 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         
         // Register default settings before doing anything else.
         UserDefaults.registerDefaults()
+        let launchDate = Date()
+        Task.detached(priority: .utility) {
+            // al arrancar no hay ninguna operación en marcha: lo que haya es de una que se cortó, con la app que estaba firmando dentro
+            FileManager.default.removeStaleTemporaryDirectories(olderThan: launchDate)
+            Firma.juntarInformes()
+        }
         BackgroundServiceManager.ensureBackgroundServicesStarted()
         syncMinimuxerBackendFromUserDefaults()
 
@@ -681,6 +687,7 @@ private extension AppDelegate {
         let currBundlePath = Bundle.main.bundlePath
         debugLog("[AppDelegate] reconcileSelfReinstallation: Current BundlePath: '\(currBundlePath)', Last BundlePath: '\(lastBundlePath ?? "nil")'")
         
+        Firma.cerrarElSuyo(instalada: lastBundlePath != nil && currBundlePath != lastBundlePath)
         if let lastBundlePath, currBundlePath != lastBundlePath {
             debugLog("[AppDelegate] reconcileSelfReinstallation: App reinstallation confirmed (BundlePath changed)! Applying staged updates to SideStore app in database.")
             let context = DatabaseManager.shared.persistentContainer.newBackgroundContext()

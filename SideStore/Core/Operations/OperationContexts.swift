@@ -216,9 +216,12 @@ class PipelineOperationContext: OperationContext
 
 struct PendingProfileBatch {
     let bundleID: String
-    let profiles: [Data]
+    let targetBundleID: String
+    let profiles: [String: ALTProvisioningProfile]
     let app: InstalledApp?
     let certStatus: CertificateStatus?
+    /// Lo que hay que dejar dicho en su informe cuando los perfiles ya estén puestos.
+    var onRenewed: @Sendable (_ app: String, _ profiles: [Data]) async -> Void = { Firma.renovado(app: $0, perfiles: $1) }
 }
 
 final class SharedPipelineContext: @unchecked Sendable
@@ -312,10 +315,26 @@ class InstallAppOperationContext: PipelineOperationContext
     var releaseTrack: ReleaseTrack?
     var additionalEntitlements: [ALTEntitlement: any Sendable] = [:]
 
-    // Firma de AleStore: lo que se averigua por el camino, lo que la persona decidió y el informe del final.
+    // Firma de AleStore: lo que se averigua por el camino, lo que la persona decidió, el informe del final y lo que la revisión aprobó.
+    var operacion: AppOperation?
     var registroDeFirma = Firma.Registro()
     var decisiones: Firma.Decisiones?
     var informeDeFirma: Firma.Informe?
+    var aprobada: Firma.Aprobada?
+    
+    // El ayudante de respaldos entra un momento en el lugar de la app. Los dos esperan firmados desde antes de que empiece.
+    var apartadas: [SignedApp.Role: SignedApp] = [:]
+    var originalDelAyudante: URL?
+    /// Los permisos que se pedían antes de preparar al ayudante, para que la app no salga con los suyos.
+    var permisosDeAntes: [ALTEntitlement: any Sendable]?
+    var ayudantePuesto = false
+    /// La app estaba en el teléfono antes de empezar. Una marcada como inactiva también puede estarlo, con sus datos.
+    var estabaPuesta = true
+    /// El ayudante dejó de contestar mientras devolvía los datos. Solo él puede dejarlos enteros, así que no se quita.
+    var restauracionAMedias = false
+    /// El respaldo que hizo esta operación, comprobado por AleStore archivo por archivo. Sin él no se quita la app.
+    var respaldoConfirmado: Respaldo.Manifiesto?
+    var vuelta: Respaldo.Resultado?
     
     var beginInstallationHandler: ((InstalledApp) -> Void)?
 

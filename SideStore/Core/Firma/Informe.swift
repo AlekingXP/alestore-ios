@@ -49,7 +49,7 @@ extension Firma
         var firmoCon = "alestore"
         var version: String
         var cuando: Date
-        /// `instalar`, `firmar` o `renovar`.
+        /// Qué se estaba haciendo: `instalar`, `firmar`, `renovar`, `respaldar`, `restaurar`, `activar` o `desactivar`.
         var operacion: String
         /// `gratuita`, `de_pago` o vacío si no se sabe.
         var cuenta: String
@@ -80,24 +80,30 @@ extension Firma
         
         var id: String { self.app.identificadorFirmado }
         
+        /// ¿La rechazó el iPhone? Una conexión que se corta o una cancelación no dicen nada de la firma.
+        var laRechazoElIPhone: Bool { self.rechazo.map { ($0.quien ?? "iphone") == "iphone" } ?? false }
+        
         /// El estado de la firma, con la misma regla que la tienda. No dice nada de si la app se instaló, abre o funciona.
-        var resumen: Resumen { Firma.resumen(bien: self.bien, rechazada: self.rechazo != nil, codigos: self.hallazgos.map(\.codigo)) }
+        var resumen: Resumen { Firma.resumen(bien: self.bien, rechazada: self.laRechazoElIPhone, codigos: self.hallazgos.map(\.codigo)) }
         
         /// Las etapas del contrato, cada una por su cuenta. Nada: nadie lo ha comprobado todavía.
         var etapas: [(id: String, si: Bool?)]
         {
             // si la rechazó el iPhone, el código que se anota es suyo: la firma sigue valiendo lo que dijo la revisión
-            let firmada = self.rechazo == nil && self.hallazgos.contains { Firma.bloquea($0.codigo) } ? false : self.bien
+            let firmada = !self.laRechazoElIPhone && self.hallazgos.contains { Firma.bloquea($0.codigo) } ? false : self.bien
             return [("recibida", true), ("analizada", true), ("firmada", firmada), ("instalada", self.instalada), ("abre", nil), ("funciona", nil)]
         }
         
-        mutating func anotar(rechazo mensaje: String)
+        /// Lo que pasó al mandarla o instalarla. Solo lo que contesta el iPhone cuenta como un rechazo: lo demás deja la instalación sin comprobar.
+        mutating func anotar(rechazo mensaje: String, quien: String = "iphone")
         {
-            let x = Contrato.deMensaje(mensaje)
-            self.instalada = false
-            self.rechazo = Rechazo(mensaje: String(mensaje.prefix(600)), codigo: x?.codigo, significa: x?.significa)
-            if let x { self.hallazgos.append(Hallazgo(x.codigo, detalle: x.significa)) }
+            let x = quien == "iphone" ? Contrato.deMensaje(mensaje) : nil
+            if quien == "iphone" { self.instalada = false }
+            self.rechazo = Rechazo(mensaje: String(mensaje.prefix(600)), codigo: x?.codigo, significa: x?.significa, quien: quien)
+            if let x { self.anotar(Hallazgo(x.codigo, detalle: x.significa)) }
         }
+        
+        mutating func anotar(_ x: Hallazgo) { if !self.hallazgos.contains(x) { self.hallazgos.append(x) } }
         
         static let codificador: JSONEncoder = {
             let x = JSONEncoder()
@@ -127,6 +133,16 @@ extension Firma
             for t in equipos where t.count > 5 { texto = texto.replacingOccurrences(of: t, with: "<equipo>") }
             return Data(texto.utf8)
         }
+    }
+    
+    /// De quién es un fallo al mandar o instalar una app. La conexión mete en el mismo error lo que contesta el iPhone y un corte: solo el texto los distingue.
+    static func quienLoDijo(_ error: Error) -> String
+    {
+        if error is CancellationError { return "cancelada" }
+        let texto = "\(error) \(error.localizedDescription)".lowercased()
+        if Contrato.deMensaje("\(error)") != nil || texto.contains("0xe80") { return "iphone" }
+        let deConexion = ["vpn", "reachable", "nodevice", "no device", "connection", "broken pipe", "timed out", "timeout", "pairing", "socket", "network", "nsurlerror"]
+        return deConexion.contains(where: texto.contains) ? "conexion" : "sin_saber"
     }
     
     /// Donde se guardan los informes: uno por app, por su identificador firmado.
@@ -162,6 +178,8 @@ extension Firma
         
         /// El último intento de cada app que no llegó a instalarse. Aparte: el informe de una app tiene que ser el de la que está en el teléfono.
         var intentos: Archivador { Archivador(carpeta: self.carpeta.appendingPathComponent("intentos", isDirectory: true)) }
+        /// La última firma del ayudante de respaldos que ocupó el lugar de cada app.
+        var ayudantes: Archivador { Archivador(carpeta: self.carpeta.appendingPathComponent("ayudantes", isDirectory: true)) }
     }
     
     /// Lo que se va sabiendo mientras se prepara una app. Sus extensiones se preparan a la vez, por eso el candado.
@@ -172,8 +190,22 @@ extension Firma
         private var porque: [String: Falta] = [:]
         private var fuera: [String] = []
         private var conQueNombre: [String: String] = [:]
+        private var enCuenta: Set<String>?
+        private var unidos: [String: [String]] = [:]
+        private var deQuien = ""
         
         init() {}
+        
+        /// El equipo de quien firmó la app que llegó. Vacío si no se sabe.
+        var origen: String
+        {
+            get { self.candado.withLock { self.deQuien } }
+            set { self.candado.withLock { self.deQuien = newValue } }
+        }
+        /// Los grupos que hay en la cuenta, y los que se le unieron a cada identificador. Nada: no se le preguntó a Apple.
+        var cuenta: Set<String>? { self.candado.withLock { self.enCuenta } }
+        func asignados(_ id: String) -> [String]? { self.candado.withLock { self.unidos[id] } }
+        func asignar(_ grupos: [String], a id: String, cuenta: [String]) { self.candado.withLock { (self.unidos[id], self.enCuenta) = (grupos, (self.enCuenta ?? []).union(cuenta)) } }
         
         var hallazgos: [Hallazgo] { self.candado.withLock { self.suyos } }
         var faltas: [String: Falta] { self.candado.withLock { self.porque } }

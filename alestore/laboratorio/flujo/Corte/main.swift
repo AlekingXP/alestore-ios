@@ -19,12 +19,14 @@ if ProcessInfo.processInfo.environment["SIN_MIRAR_EL_SITIO"] != nil { disco.libr
 // se apaga antes y después de cada movimiento: son estados distintos
 disco.copiar = { paso(); try FileManager.default.copyItem(at: $0, to: $1); paso() }
 disco.mover = { paso(); try FileManager.default.moveItem(at: $0, to: $1); paso() }
+disco.borrar = { paso(); try FileManager.default.removeItem(at: $0); paso() }
+disco.escribir = { paso(); try $0.write(to: $1, options: .atomic); paso() }
 
 let raices = [("App/Documents", datos.appendingPathComponent("Documents")), ("App/Library", datos.appendingPathComponent("Library"))].map { (ruta: $0.0, carpeta: $0.1) }
 do
 {
-    if que == "respaldar" { _ = try Respaldo.respaldar(app: app, raices: raices, en: respaldos, disco: disco) }
-    else { _ = try Respaldo.restaurar(app: app, de: respaldos, a: raices, taller: datos.appendingPathComponent("Library/\(Respaldo.carpetaDeTrabajo)"), disco: disco) }
+    let e = Respaldo.Encargo(app: app, raices: raices, respaldos: respaldos, taller: datos.appendingPathComponent("Library/\(Respaldo.carpetaDeTrabajo)"), disco: disco)
+    if que == "respaldar" { _ = try Respaldo.respaldar(e) } else { _ = try Respaldo.restaurar(e) }
     print(van)
 }
 catch

@@ -3,6 +3,7 @@
 # un iPhone de mentira (Relleno/). Ve lo que las pruebas del motor no ven: qué se le pide a Apple, qué se guarda y qué se conserva de una firma a otra.
 # Baja SideSign y CodeSignKit en los commits que usa la app. Hacen falta Swift 6, openssl y git.
 # Uso: ./correr.sh [carpeta de trabajo] [más argumentos para swift test]
+#      SOLO_COMPILAR=1 ./correr.sh <carpeta de trabajo>   deja las pruebas compiladas y no las corre
 set -euo pipefail
 AQUI="$(cd "$(dirname "$0")" && pwd)"
 APP="$(cd "$AQUI/../../.." && pwd)"
@@ -42,10 +43,11 @@ sed 's/Bundle\.main\.bundleIdentifier/Optional(Ayudante.abierta.id)/; s/FileMana
 # El código de la app, tal cual. Solo se le quitan los import de lo que en Linux no existe y una consulta a la base de datos.
 O=SideStore/Core/Operations
 for x in "$APP"/SideStore/Core/Firma/*.swift \
-         "$APP"/$O/{FirmaDeApps,OperationContexts,OperationStepDefinition,OperationStep,AsyncOperation,AppOperation,PipelineExecutionHandler,Errors/OperationError}.swift \
+         "$APP"/$O/{FirmaDeApps,Recorrido,AleStoreDeVerdad,OperationContexts,OperationStepDefinition,OperationStep,AsyncOperation,AppOperation,PipelineExecutionHandler,Errors/OperationError}.swift \
          "$APP"/$O/PipelineOperations/{CacheApp,CacheResignedMetadata,FetchProvisioningProfiles,PatchInfoPlist,PerformBackupRestore,PrepareAppExtensionBundleIDs,RefreshApp}Operation.swift \
          "$APP"/$O/PipelineOperations/{RemoveAppExtensions,RemoveBackupData,ResignApp,StageApp,StageBackupApp,UpdateAppCertificate}Operation.swift \
-         "$APP"/$O/StandaloneOperations/ClearAppCacheOperation.swift "$APP"/Shared/Errors/{ALTLocalizedError,UserInfoValue}.swift \
+         "$APP"/$O/PipelineOperations/{CacheSigningCert,CreateIpa,ExportResignedIpa,MarkAppInactive,SendApp,SwapSignedApp,UninstallApp}Operation.swift \
+         "$APP"/$O/StandaloneOperations/{ClearAppCache,InjectBatchProfiles}Operation.swift "$APP"/Shared/Errors/{ALTLocalizedError,UserInfoValue}.swift \
          "$APP"/Shared/Extensions/{FileManager+SharedDirectories,GruposDeRespaldo}.swift "$APP"/Shared/Respaldo/Respaldo.swift "$APP"/AltStore/Core/Extensions/FileManager+Backups.swift \
          "$APP"/SideStore/Core/Logging/{OperationLogging,SideStoreLogging}.swift \
          "$APP"/SideStore/Utils/{iostreams/AbstractClassError,concurrency/TaskChainCoalescer,common/AppBundleFingerprint}.swift \
@@ -91,4 +93,6 @@ FINSWIFT
 # Las cuentas, las llaves y los iPhone inventados se quedan en la carpeta de trabajo
 export TMPDIR="$T/inventado"
 rm -rf "$TMPDIR"; mkdir -p "$TMPDIR"
-swift test --package-path paquete "$@"
+if [ -n "${SOLO_COMPILAR:-}" ]; then swift build --package-path paquete --build-tests; exit; fi
+# hay un solo iPhone de mentira: las pruebas van de una en una
+swift test --no-parallel --package-path paquete "$@"

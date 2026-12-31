@@ -135,73 +135,34 @@ class ImportExport {
         }
     }
     
-    public static func getPreviousBackupURL(_ backupURL: URL) -> URL {
-        let backupParentDirectory = backupURL.deletingLastPathComponent()
-        let backupName = backupURL.lastPathComponent
-        let backupBakURL = backupParentDirectory.appendingPathComponent("\(backupName).bak")
-        return backupBakURL
-    }
-    
-    /// Renames the existing backup contents at `backupURL` to `<foldername>.bak`.
-    private static func renameBackupContents(at backupURL: URL) throws {
-        
-        // rename backup to backup.bak dir only if backup dir exists
-        guard FileManager.default.fileExists(atPath: backupURL.path) else { return }
-        
-        let backupBakURL = getPreviousBackupURL(backupURL)
-        
+    /// Trae un respaldo de fuera, en una carpeta o en un ZIP. Lo prepara y lo comprueba aparte: si no sirve, el que había sigue en su sitio. Devuelve si se pudo
+    /// comprobar entero; uno de antes de la 0.1.8 no trae la lista de lo que guardó.
+    private static func importBackupContents(from documentPickerURL: URL, for app: String, in backups: URL) throws -> Bool {
         let fileManager = FileManager.default
-        if fileManager.fileExists(atPath: backupBakURL.path) {
-            try fileManager.removeItem(at: backupBakURL) // Remove any existing .bak directory
-        }
-        
-        try fileManager.moveItem(at: backupURL, to: backupBakURL)
-    }
-    
-    /// Handles importing new backup data into the designated backup directory.
-    private static func importBackupContents(from documentPickerURL: URL, to backupURL: URL) throws {
-        let fileManager = FileManager.default
-        
-        // Ensure the backup directory exists.
-        if !fileManager.fileExists(atPath: backupURL.path) {
-            try fileManager.createDirectory(at: backupURL, withIntermediateDirectories: true, attributes: nil)
-        }
-        
-        debugLog("Backup URL: \(backupURL)")
-        debugLog("Document Picker URL: \(documentPickerURL)")
-        
         let isDirectory = (try? documentPickerURL.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory ?? false
         if isDirectory {
-            // Enumerate the contents of the selected directory and copy them to the backup directory.
-            let selectedContents = try fileManager.contentsOfDirectory(
-                at: documentPickerURL,
-                includingPropertiesForKeys: nil,
-                options: .skipsHiddenFiles
-            )
-            for itemURL in selectedContents {
-                let destinationURL = backupURL.appendingPathComponent(itemURL.lastPathComponent)
-                
-                // Remove the existing file if it exists at the destination.
-                if fileManager.fileExists(atPath: destinationURL.path) {
-                    try fileManager.removeItem(at: destinationURL)
-                }
-                
-                // Copy the item.
-                try fileManager.copyItem(at: itemURL, to: destinationURL)
-            }
-        } else if documentPickerURL.pathExtension.lowercased() == "zip" {
-            try fileManager.unzipArchive(at: documentPickerURL, to: backupURL)
-        } else {
+            return try Respaldo.importar(documentPickerURL, app: app, en: backups)
+        }
+        guard documentPickerURL.pathExtension.lowercased() == "zip" else {
             throw OperationError.invalidParameters("Unsupported backup format: \(documentPickerURL.lastPathComponent)")
         }
+        let unzipped = fileManager.uniqueTemporaryURL()
+        defer { try? fileManager.removeItem(at: unzipped) }
+        try fileManager.createDirectory(at: unzipped, withIntermediateDirectories: true, attributes: nil)
+        try fileManager.unzipArchive(at: documentPickerURL, to: unzipped)
+        return try Respaldo.importar(unzipped, app: app, en: backups)
     }
     
     public static func importBackup(presentingViewController: UIViewController,
                                     for installedApp: InstalledApp,
                                     isZip: Bool = false,
-                                    completionHandler: @escaping (Result<Void, Error>) -> Void){
-        guard let backupURL = FileManager.default.backupDirectoryURL(for: installedApp) else {
-            return completionHandler(.failure(OperationError.invalidParameters("Error: Backup directory URL not found.")))
+                                    completionHandler: @escaping (Result<Bool, Error>) -> Void){
+        guard let backups = FileManager.default.appBackupsDirectory else {
+            return completionHandler(.failure(OperationError.missingAppGroup(name: Bundle.baseAltStoreAppGroupID)))
+        }
+        let app = installedApp.resignedBundleIdentifier
+        guard !Respaldo.enMarcha(backups, app: app) else {
+            return completionHandler(.failure(Firma.NoSePudo(codigo: "BACKUP-004", detalle: NSLocalizedString("The backup helper is using it right now.", comment: ""))))
         }
         
         let handleSelectedURL: (URL?) -> Void = { selectedURL in
@@ -219,18 +180,16 @@ class ImportExport {
                 )
             }
             
-            do {
-                // Rename existing backup contents to `<foldername>.bak`.
-                try Self.renameBackupContents(at: backupURL)
-                
-                // Import the contents of the selected folder into the backup directory.
-                try Self.importBackupContents(from: selectedURL, to: backupURL)
-                
-                debugLog("Backup imported successfully to: \(backupURL.path)")
-                return completionHandler(.success(()))
-            } catch {
-                debugLog("Backup Error: \(error)")
-                return completionHandler(.failure( OperationError.invalidParameters(error.localizedDescription)))
+            // copiar y comprobar un respaldo grande tarda: fuera del hilo de la pantalla
+            Task.detached(priority: .userInitiated) {
+                do {
+                    let isVerified = try Self.importBackupContents(from: selectedURL, for: app, in: backups)
+                    debugLog("Backup of \(app) imported. Verified: \(isVerified)")
+                    completionHandler(.success(isVerified))
+                } catch {
+                    debugLog("Backup Error: \(error)")
+                    completionHandler(.failure(error))
+                }
             }
         }
 

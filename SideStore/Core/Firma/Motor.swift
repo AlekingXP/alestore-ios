@@ -4,6 +4,11 @@
 //
 
 import CodeSignKit
+#if canImport(CryptoKit)
+import CryptoKit
+#else
+import Crypto
+#endif
 import Foundation
 
 extension Firma
@@ -16,8 +21,20 @@ extension Firma
         var errorDescription: String? { [Contrato.errores[self.codigo]?.usuario, self.detalle].compactMap { $0 }.joined(separator: " ") + " (\(self.codigo))" }
         var recoverySuggestion: String? { Contrato.errores[self.codigo]?.recomendacion }
         
-        /// El motor anterior la firmaría igual, pero para nada: el iPhone la rechaza, la app no vuelve a abrir, o su firmador se cae con ella.
-        var esDefinitivo: Bool { self.codigo.hasPrefix("PROFILE") || ["GROUP-002", "GROUP-010", "ACCOUNT-003", "IPA-006"].contains(self.codigo) }
+        /// Un fallo que no trae código propio: la firma no terminó, y se dice si fue por falta de sitio.
+        static func alFirmar(_ error: Error) -> NoSePudo
+        {
+            if let x = error as? NoSePudo { return x }
+            return NoSePudo(codigo: Self.sinSitio(error) ? "SIGN-002" : "SIGN-001", detalle: error.localizedDescription)
+        }
+        
+        static func sinSitio(_ error: Error) -> Bool
+        {
+            let e = error as NSError
+            if e.domain == NSCocoaErrorDomain, e.code == CocoaError.fileWriteOutOfSpace.rawValue { return true }
+            if e.domain == NSPOSIXErrorDomain, [Int(ENOSPC), Int(EDQUOT)].contains(e.code) { return true }
+            return (e.userInfo[NSUnderlyingErrorKey] as? Error).map(Self.sinSitio) ?? false
+        }
     }
     
     /// Una app lista para firmar: sus Info.plist ya tienen los identificadores nuevos.
@@ -40,6 +57,8 @@ extension Firma
         /// Cómo se llama, sin el sufijo de la cuenta, un grupo sin el que la app no abre. Es el caso de la propia AleStore, que busca el suyo por ese
         /// comienzo. Si su perfil no trae ninguno así, no se firma: instalarla sería dejar a la persona sin ella.
         var imprescindible: String?
+        /// Los grupos y llaveros que son de otra app. No pueden acabar en esta firma, los ponga quien los ponga.
+        var ajeno: @Sendable (String) -> Bool = { _ in false }
         var conPerfilDeLaApp = false
         var quitadas: [String] = []
         /// Claves de Info.plist que la persona cambió, y archivos que AleStore añade a propósito.
@@ -55,10 +74,85 @@ extension Firma
         var comparacion: Comparacion?
         var archivos: Archivos?
         var bien: Bool
+        
+        /// Lo firmado, si la revisión no encontró nada que impida instalarlo. Con un solo fallo confirmado no hay app que mandar, la haya firmado quien la haya
+        /// firmado.
+        func exigir(_ carpeta: URL) throws -> Aprobada
+        {
+            let graves = self.hallazgos.filter { Firma.bloquea($0.codigo) }
+            if let x = graves.first
+            {
+                let donde = x.parte.isEmpty ? "" : "\(x.parte): "
+                throw NoSePudo(codigo: x.codigo, detalle: donde + x.detalle + (graves.count > 1 ? " Y \(graves.count - 1) más, en el informe." : ""))
+            }
+            guard self.bien, let suyo = self.partes.first(where: { $0.tipo == "app" })?.firma?.cdhash, !suyo.isEmpty else { throw NoSePudo(codigo: "VERIFY-001", detalle: "") }
+            return Aprobada(carpeta: carpeta, cdhash: suyo, rastro: Aprobada.rastro(de: carpeta))
+        }
     }
     
-    /// Compone los permisos de cada parte, firma de adentro hacia afuera y comprueba lo que quedó.
-    static func firmar(_ e: Encargo, avance: (Double) -> Void = { _ in }) throws -> Resultado
+    /// Una app firmada y revisada entera, sin nada que impida instalarla. Solo sale de `Resultado.exigir`. Sin ella no se empaqueta, no se exporta, no se
+    /// manda y no se instala nada.
+    struct Aprobada: Sendable
+    {
+        let carpeta: URL
+        /// El resumen de la firma de la app. Cubre su programa, su Info.plist y la lista de todo lo demás.
+        let cdhash: String
+        /// Qué archivos había, cuánto medían y cuándo se escribió cada uno. Leerlos enteros otra vez tarda lo que tardó revisarlos; esto delata igual a un paso que
+        /// toque la app después.
+        private let rastro: String
+        
+        fileprivate init(carpeta: URL, cdhash: String, rastro: String) { (self.carpeta, self.cdhash, self.rastro) = (carpeta, cdhash, rastro) }
+        
+        /// Lo que se va a mandar tiene que ser lo que se revisó: ni otra carpeta, ni la misma vuelta a firmar, ni con un archivo tocado.
+        func comprobar(_ otra: URL) throws
+        {
+            let suya = { (x: URL) in x.resolvingSymlinksInPath().standardizedFileURL.path }
+            guard suya(otra) == suya(self.carpeta), Firma.programa(de: otra)?.cdhash == self.cdhash, Self.rastro(de: otra) == self.rastro else { throw NoSePudo(codigo: "VERIFY-003", detalle: otra.lastPathComponent) }
+        }
+        
+        fileprivate static func rastro(de carpeta: URL) -> String
+        {
+            var h = SHA256()
+            for ruta in Firma.archivos(de: carpeta)
+            {
+                var s = stat()
+                guard lstat(carpeta.appendingPathComponent(ruta).path, &s) == 0 else { continue }
+                #if canImport(Darwin)
+                let cuando = s.st_mtimespec
+                #else
+                let cuando = s.st_mtim
+                #endif
+                h.update(data: Data("\(ruta)\0\(s.st_size)\0\(cuando.tv_sec).\(cuando.tv_nsec)\n".utf8))
+            }
+            return h.finalize().hex
+        }
+    }
+    
+    /// El programa principal de un paquete, con lo que dice su firma.
+    static func programa(de carpeta: URL) -> Programa?
+    {
+        guard let nombre = Self.leer(carpeta, "Info.plist").flatMap(Valor.diccionario(plist:))?["CFBundleExecutable"]?.comoTexto, !nombre.contains("/") else { return nil }
+        return Self.leer(carpeta, nombre).flatMap { Programa($0, comprobar: false) }
+    }
+    
+    /// El equipo de quien firmó una app, tal como llegó. Vacío si no se sabe.
+    static func equipo(de carpeta: URL) -> String
+    {
+        guard let p = Self.programa(de: carpeta) else { return "" }
+        return p.permisos?["com.apple.developer.team-identifier"]?.comoTexto ?? p.equipo ?? ""
+    }
+    
+    /// Lo que quedaría en la firma de cada parte.
+    struct Plan: Sendable
+    {
+        var filas: [Fila] = []
+        var hallazgos: [Hallazgo] = []
+        var permisos: [String: [String: Valor]] = [:]
+        fileprivate var infos: [String: Data] = [:]
+    }
+    
+    /// Compone los permisos de cada parte sin tocar nada: qué se quedaría y qué se perdería, y por qué.
+    static func planear(_ e: Encargo) throws -> Plan
     {
         var (filas, hallazgos, permisos): ([Fila], [Hallazgo], [String: [String: Valor]]) = ([], [], [:])
         var infos: [String: Data] = [:]
@@ -86,39 +180,48 @@ extension Firma
         {
             throw NoSePudo(codigo: "GROUP-002", detalle: "Sin «\(g)» en su firma, la app no abriría.")
         }
-        
-        // hasta aquí no se ha tocado nada: si algo no cuadraba, la app queda como llegó
+        return Plan(filas: filas, hallazgos: hallazgos, permisos: permisos, infos: infos)
+    }
+    
+    /// Deja en cada parte su perfil y, en su Info.plist, el nombre de sus grupos. Es lo que va antes de firmar, firme quien firme.
+    static func preparar(_ e: Encargo, _ plan: Plan) throws
+    {
         for (ruta, perfil) in e.perfiles
         {
             let suya = ruta.isEmpty ? e.carpeta : e.carpeta.appendingPathComponent(ruta)
-            try Self.anotarGrupos(permisos[ruta]?[Self.grupos]?.textos ?? [], en: suya.appendingPathComponent("Info.plist"), infos[ruta] ?? Data())
+            try Self.anotarGrupos(plan.permisos[ruta]?[Self.grupos]?.textos ?? [], en: suya.appendingPathComponent("Info.plist"), plan.infos[ruta] ?? Data())
             try perfil.bytes.write(to: suya.appendingPathComponent("embedded.mobileprovision"), options: .atomic)
         }
+    }
+    
+    /// Planea, firma de adentro hacia afuera y comprueba lo que quedó. Lo que encuentra va en el resultado; quien lo use tiene que pasar por `exigir`.
+    static func firmar(_ e: Encargo, avance: (Double) -> Void = { _ in }) throws -> Resultado
+    {
+        // si algo no cuadra se sabe aquí, y la app queda como llegó
+        let plan = try Self.planear(e)
+        try Self.preparar(e, plan)
         avance(0.1)
         
-        try Self.sellar(e.carpeta, p12: e.p12, permisos: permisos) { avance(0.1 + $0 * 0.6) }
-        
-        var r = Self.comprobar(e)
-        // lo que se lee de la firma tiene que ser lo que se quiso poner
-        for (ruta, previstos) in permisos.sorted(by: { $0.key < $1.key })
-        {
-            guard let p = r.partes.first(where: { $0.paquete == ruta && ["app", "extension"].contains($0.tipo) }), p.permisos != previstos else { continue }
-            r.bien = false
-            r.hallazgos.append(Hallazgo("ENT-003", parte: ruta, detalle: "Los permisos leídos de la firma no son los que se compusieron."))
-        }
-        r.filas = filas
-        r.hallazgos = hallazgos + r.hallazgos
+        try Self.sellar(e.carpeta, p12: e.p12, permisos: plan.permisos) { avance(0.1 + $0 * 0.6) }
+        let r = Self.comprobar(e, plan: plan)
         avance(1)
         return r
     }
     
-    /// Mira una app ya firmada, la haya firmado quien la haya firmado: cada parte por separado y, si está la original, qué cambió.
-    /// No detiene la instalación: lo que encuentra va en el informe, y quien decide es el iPhone.
-    static func comprobar(_ e: Encargo) -> Resultado
+    /// Mira una app ya firmada, la haya firmado quien la haya firmado: cada parte por separado, si quedó lo que se había planeado y, si está la original, qué
+    /// cambió. `exacto`: firmó este motor, que no añade nada por su cuenta. El anterior copia de más del perfil.
+    static func comprobar(_ e: Encargo, plan: Plan? = nil, exacto: Bool = true) -> Resultado
     {
         let revision = Self.revisar(Self.fichas(de: e.carpeta, comprobar: true), conPerfilDeLaApp: e.conPerfilDeLaApp)
         var bien = revision.bien
-        var hallazgos = revision.hallazgos
+        var hallazgos = (plan?.hallazgos ?? []) + revision.hallazgos + Self.gruposMalAnotados(e, revision.partes) + Self.ajenos(e, revision.partes)
+        var filas = plan?.filas ?? []
+        if let plan
+        {
+            hallazgos += Self.diferencias(plan.permisos, revision.partes, exacto: exacto)
+            // en el informe va lo que de verdad lleva la firma
+            for i in filas.indices { filas[i].queda = revision.partes.first { $0.paquete == filas[i].parte && ["app", "extension"].contains($0.tipo) }?.permisos?[filas[i].clave] }
+        }
         
         var (comparacion, archivos): (Comparacion?, Archivos?) = (nil, nil)
         if let original = e.original
@@ -133,7 +236,55 @@ extension Firma
             }
             (comparacion, archivos) = (c, a)
         }
-        return Resultado(filas: [], hallazgos: hallazgos, partes: revision.partes, comparacion: comparacion, archivos: archivos, bien: bien)
+        return Resultado(filas: filas, hallazgos: hallazgos, partes: revision.partes, comparacion: comparacion, archivos: archivos, bien: bien && !hallazgos.contains { Self.bloquea($0.codigo) })
+    }
+    
+    /// En qué se distingue la firma de lo que se quiso poner, con el nombre de cada cosa.
+    static func diferencias(_ previstos: [String: [String: Valor]], _ partes: [Parte], exacto: Bool) -> [Hallazgo]
+    {
+        let nombres = { (claves: [String]) in claves.sorted().map { Contrato.capacidad(de: $0)?.nombre ?? $0 }.joined(separator: ", ") }
+        return previstos.sorted { $0.key < $1.key }.flatMap { ruta, quiso -> [Hallazgo] in
+            guard let hay = partes.first(where: { $0.paquete == ruta && ["app", "extension"].contains($0.tipo) })?.permisos else
+            {
+                return quiso.isEmpty ? [] : [Hallazgo("VERIFY-004", parte: ruta, detalle: "No se encontró su programa, o quedó sin permisos en la firma.")]
+            }
+            var sale: [Hallazgo] = []
+            let perdidos = (quiso[Self.grupos]?.textos ?? []).filter { !(hay[Self.grupos]?.textos ?? []).contains($0) }
+            if !perdidos.isEmpty { sale.append(Hallazgo("GROUP-014", parte: ruta, clave: Self.grupos, detalle: "Falta \(perdidos.joined(separator: ", ")).")) }
+            
+            /// ¿Está en `a` todo lo que dice `b`?
+            func cabe(_ b: Valor, en a: Valor?) -> Bool
+            {
+                if case .lista = b, let xs = b.textos, let ys = a?.textos { return xs.allSatisfy(ys.contains) }
+                return a == b
+            }
+            let faltan = quiso.keys.filter { $0 != Self.grupos && !cabe(quiso[$0]!, en: hay[$0]) }
+            if !faltan.isEmpty { sale.append(Hallazgo("ENT-003", parte: ruta, clave: faltan.count == 1 ? faltan[0] : "", detalle: "No quedó como se había previsto: \(nombres(faltan)).")) }
+            let sobran = hay.keys.filter { !faltan.contains($0) && !cabe(hay[$0]!, en: quiso[$0]) }
+            if !sobran.isEmpty { sale.append(Hallazgo(exacto ? "ENT-003" : "VERIFY-007", parte: ruta, clave: sobran.count == 1 ? sobran[0] : "", detalle: "Lleva algo que nadie pidió: \(nombres(sobran)).")) }
+            return sale
+        }
+    }
+    
+    private static func ajenos(_ e: Encargo, _ partes: [Parte]) -> [Hallazgo]
+    {
+        return partes.flatMap { p in
+            [Self.grupos, Self.llavero].compactMap { clave in
+                let mal = (p.permisos?[clave]?.textos ?? []).filter(e.ajeno)
+                return mal.isEmpty ? nil : Hallazgo("ENT-003", parte: p.paquete, clave: clave, detalle: "Entraría en los datos de otra app: \(mal.joined(separator: ", ")).")
+            }
+        }
+    }
+    
+    /// El Info.plist le dice a la app con qué nombre quedó su grupo. Si nombra uno que la firma no lleva, la app lo pide y el iPhone no se lo da.
+    private static func gruposMalAnotados(_ e: Encargo, _ partes: [Parte]) -> [Hallazgo]
+    {
+        return e.perfiles.keys.sorted().compactMap { ruta in
+            let anotados = Self.leer(e.carpeta, (ruta.isEmpty ? "" : ruta + "/") + "Info.plist").flatMap(Valor.diccionario(plist:))?[Self.claveDeGrupos]?.textos ?? []
+            let lleva = partes.first { $0.paquete == ruta && ["app", "extension"].contains($0.tipo) }?.permisos?[Self.grupos]?.textos ?? []
+            let mal = anotados.filter { !lleva.contains($0) }
+            return mal.isEmpty ? nil : Hallazgo("GROUP-014", parte: ruta, clave: Self.grupos, detalle: "Su Info.plist nombra \(mal.joined(separator: ", ")), y su firma no lo lleva.")
+        }
     }
     
     /// Escribe en el Info.plist con qué nombre quedó el grupo, que es donde la app puede leerlo sin abrir su propia firma.
@@ -158,8 +309,14 @@ extension Firma
         }
         let pide = { (ruta: String) in Set(filas.first { $0.parte == ruta && $0.clave == Self.grupos }?.pedido?.textos ?? []) }
         return permisos.keys.filter { !$0.isEmpty }.sorted().compactMap { ruta in
-            let rotos = pide("").intersection(pide(ruta)).filter { quedo($0, en: "") != quedo($0, en: ruta) }.sorted()
-            return rotos.isEmpty ? nil : Hallazgo("GROUP-003", parte: ruta, clave: Self.grupos, detalle: rotos.joined(separator: ", "))
+            let (deLaApp, suyos) = (pide(""), pide(ruta))
+            let rotos = deLaApp.intersection(suyos).filter { quedo($0, en: "") != quedo($0, en: ruta) }.sorted()
+            if !rotos.isEmpty { return Hallazgo("GROUP-003", parte: ruta, clave: Self.grupos, detalle: rotos.joined(separator: ", ")) }
+            // ya venían así: ningún nombre se cambia, pero quien la use tiene que saber que esa parte no verá lo de la app
+            guard !suyos.isEmpty, !deLaApp.isEmpty, deLaApp.isDisjoint(with: suyos) else { return nil }
+            let lista = { (x: Set<String>) in x.sorted().joined(separator: ", ") }
+            let mayusculas = Set(deLaApp.map { $0.lowercased() }).isDisjoint(with: Set(suyos.map { $0.lowercased() })) ? "" : " Solo se distinguen en las mayúsculas, y para el iPhone son otros."
+            return Hallazgo("GROUP-016", parte: ruta, clave: Self.grupos, detalle: "La app pide \(lista(deLaApp)) y esta parte, \(lista(suyos)).\(mayusculas)")
         }
     }
 }

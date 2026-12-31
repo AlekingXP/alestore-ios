@@ -34,9 +34,11 @@ final class RefreshAppOperation: BasePipelineOperation<InstallAppOperationContex
             debugLog("[RefreshAppOperation] Queueing \(self.context.bundleIdentifier) into batch profile injection (isCellularRefreshGroup = true)")
             self.context.sharedContext.addPendingProfileBatch(PendingProfileBatch(
                 bundleID: self.context.bundleIdentifier,
-                profiles: profiles.values.map { $0.data },
+                targetBundleID: self.context.targetBundleIdentifier,
+                profiles: profiles,
                 app: self.context.installedApp,
-                certStatus: self.context.targetCertStatus
+                certStatus: self.context.targetCertStatus,
+                onRenewed: { [context = self.context!] in await context.anotarRenovacion(app: $0, perfiles: $1) }
             ))
             self.setProgress(85)
             guard let app = self.context.installedApp else {
@@ -59,9 +61,11 @@ final class RefreshAppOperation: BasePipelineOperation<InstallAppOperationContex
         self.setProgress(80)
         let dbContext = self.context.dbBackgroundContext
         
-        let installedApp = try await dbContext.perform {
-            try self.updateInstalledApp(for: appBundle, profiles: profiles, in: dbContext)
+        let (installedApp, app) = try await dbContext.perform {
+            let installedApp = try self.updateInstalledApp(for: appBundle, profiles: profiles, in: dbContext)
+            return (installedApp, installedApp.resignedBundleIdentifier)
         }
+        await self.context.anotarRenovacion(app: app, perfiles: profiles.values.map(\.data))
         
         self.setProgress(100)
         return installedApp
@@ -74,17 +78,19 @@ final class RefreshAppOperation: BasePipelineOperation<InstallAppOperationContex
               let installedApp = dbContext.object(with: mainApp.objectID) as? InstalledApp else {
             throw OperationError.invalidParameters("Could not find installed database record for '\(appBundle.name)'")
         }
-        // el de la app, no el de una de sus extensiones
-        installedApp.update(provisioningProfile: profiles[self.context.targetBundleIdentifier] ?? profiles.values.first!)
-        
-        if let certStatus = self.context.targetCertStatus {
-            installedApp.certificateStatus = certStatus
-        }
+        installedApp.renew(with: profiles, targetBundleID: self.context.targetBundleIdentifier, certStatus: self.context.targetCertStatus)
+        return installedApp
+    }
+}
 
-        for installedExtension in installedApp.appExtensions {
+extension InstalledApp {
+    /// La fecha de la app es la de su perfil, no la del de una de sus extensiones. También cuando varias se renuevan juntas con datos móviles.
+    func renew(with profiles: [String: ALTProvisioningProfile], targetBundleID: String, certStatus: CertificateStatus?) {
+        if let suyo = profiles[targetBundleID] ?? profiles.values.first { self.update(provisioningProfile: suyo) }
+        if let certStatus { self.certificateStatus = certStatus }
+        for installedExtension in self.appExtensions {
             guard let provisioningProfile = profiles[installedExtension.bundleIdentifier] else { continue }
             installedExtension.update(provisioningProfile: provisioningProfile)
         }
-        return installedApp
     }
 }

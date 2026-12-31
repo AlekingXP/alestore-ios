@@ -8,7 +8,20 @@ extension FileManager
     var applicationSupportDirectory: URL { Mundo.raiz.appendingPathComponent("AleStore") }
     /// La carpeta de un grupo, para AleStore: solo la del suyo.
     func containerURL(forSecurityApplicationGroupIdentifier g: String) -> URL? { g == Mundo.actual.grupoDeAleStore ? Mundo.actual.telefono.carpeta(delGrupo: g) : nil }
+    var documentsDirectory: URL { Mundo.raiz.appendingPathComponent("Documentos") }
     func uniqueTemporaryURL() -> URL { Mundo.raiz.appendingPathComponent("tmp").appendingPathComponent(UUID().uuidString) }
+    
+    /// Un IPA de verdad, con el zip del sistema.
+    enum Compresion { case none }
+    func zipAppBundle(at app: URL, compressionLevel: Compresion) throws -> URL
+    {
+        let carga = app.deletingLastPathComponent().appendingPathComponent("ipa-\(UUID().uuidString)/Payload")
+        try self.createDirectory(at: carga, withIntermediateDirectories: true)
+        try self.copyItem(at: app, to: carga.appendingPathComponent(app.lastPathComponent))
+        let ipa = carga.deletingLastPathComponent().appendingPathComponent("App.ipa")
+        _ = try Taller.corre(["sh", "-c", "cd \"$1\" && zip -qry \"$2\" Payload", "sh", carga.deletingLastPathComponent().path, ipa.path])
+        return ipa
+    }
     
     func copyItem(at a: URL, to b: URL, shouldReplace: Bool) throws
     {
@@ -57,7 +70,8 @@ extension UserDefaults
     var autoFixAppGroupIDs: Bool { true }
     var isClearCustomizationsOnUninstallEnabled: Bool { true }
     var isLegacyDeactivationSupported: Bool { false }
-    var skipNonCopyableBackupFiles: Bool { false }
+    var preferResignedIPA: Bool { Mundo.actual.mandaIPA }
+    var isExportResignedAppEnabled: Bool { Mundo.actual.exporta }
     var customizeAppExtensions: AppExtensionCustomization { .promptUser }
 }
 
@@ -126,12 +140,16 @@ final class UIApplication: @unchecked Sendable
     
     func open(_ url: URL, options: [String: Any], completionHandler seAbrio: @escaping (Bool) -> Void)
     {
-        guard let id = Mundo.actual.telefono.quienAbre(url) else { return seAbrio(false) }
+        let telefono = Mundo.actual.telefono
+        guard let id = telefono.quienAbre(url) else { return seAbrio(false) }
         seAbrio(true)
         Task {
+            guard telefono.contesta(url, en: id) else { return }
             let result: Result<Void, Error>
             // el ayudante contesta con un enlace: del error solo llegan su dominio, su número y su texto
-            do { result = .success(try await Mundo.actual.telefono.atender(url, en: id)) } catch { result = .failure(NSError(domain: "com.sidestore.BackupError", code: 1, userInfo: [NSLocalizedDescriptionKey: "\(error)"])) }
+            do { result = .success(try await telefono.atender(url, en: id)) }
+            catch { result = .failure(NSError(domain: (error as NSError).domain, code: (error as NSError).code, userInfo: [NSLocalizedDescriptionKey: error.localizedDescription])) }
+            if telefono.ayudante == .pierdeElEnlace { return }
             NotificationCenter.default.post(name: AppDelegate.appBackupDidFinish, object: nil, userInfo: [AppDelegate.appBackupResultKey: result])
         }
     }
@@ -147,12 +165,16 @@ final class CellularRefreshManager: @unchecked Sendable
 }
 
 func installProvisioningProfiles(_ datos: Data) async throws { try Mundo.actual.telefono.instalarPerfil(ALTProvisioningProfile(data: datos)) }
+func removeApp(_ id: String) async throws { try Mundo.actual.telefono.quitar(id) }
+func sendAppBundleAfc(_ id: String, at carpeta: URL) async throws { try Mundo.actual.telefono.recibir(carpeta, de: id) }
+func sendIpaAfc(_ id: String, _ ipa: Data) async throws { try Mundo.actual.telefono.recibir(ipa: ipa, de: id) }
 
 // MARK: - Lo que la app guarda de cada app instalada
 
 public class ReleaseTrack: NSManagedObject {}
 public class AppVersion: NSManagedObject { public var app: StoreApp?; public var (appBundleID, version, downloadURL) = ("", "", URL(fileURLWithPath: "/")) }
 public class StoreApp: NSManagedObject { public var (name, bundleIdentifier) = ("", ""); public var latestAvailableVersion: AppVersion? }
+enum AppsApuntadas { static func estaPuesta(_ id: String) async -> Bool { Mundo.actual.instaladas.contains { $0.resignedBundleIdentifier == id && ($0.isActive || $0.isOnDevice) } } }
 public class LoggedError: NSManagedObject { public enum Operation: String { case install, update, refresh, activate, deactivate, backup, restore, sideload, signIn, resign, remove, unknown } }
 
 public protocol OptionalProtocol { associatedtype Wrapped; static var none: Self { get } }
@@ -173,6 +195,7 @@ extension InstalledAppProtocol
         let x = self.directoryURL.appendingPathComponent(carpeta).appendingPathComponent("\(self.resignedBundleIdentifier).plist")
         return FileManager.default.fileExists(atPath: x.path) ? x : nil
     }
+    public var signingCertificateURL: URL { self.directoryURL.appendingPathComponent("Certificates/certificate.der") }
     var customInfoPlistURL: URL? { self.guardado("Info.plist") }
     var customEntitlements: [String: any Sendable]? { self.guardado("Entitlements").flatMap { try? InfoPlistParser(plistURL: $0) }?.rawDictionary }
 }
@@ -198,6 +221,7 @@ public class InstalledApp: NSManagedObject, InstalledAppProtocol
     public var fileURL: URL { Self.payloadURL(forSignature: self.appBundleFingerprint ?? "") }
     public var alternateIconURL: URL { self.directoryURL.appendingPathComponent("icono.png") }
     public var installedBackupAppUTI: String { "io.altstore.InstalledBackup." + self.resignedBundleIdentifier }
+    var isOnDevice: Bool { Mundo.actual.telefono.apps[self.resignedBundleIdentifier] != nil }
     public var openAppURL: URL { Self.openAppURL(targetBundleIdentifier: self.resignedBundleIdentifier) }
     class func all(in: NSManagedObjectContext) -> [InstalledApp] { Mundo.actual.instaladas }
     func update(provisioningProfile x: ALTProvisioningProfile) { self.expirationDate = x.expirationDate }
@@ -210,19 +234,13 @@ public class InstalledApp: NSManagedObject, InstalledAppProtocol
 
 // MARK: - Los pasos que no firman: aquí solo están sus nombres
 
-final class CacheSigningCertOperation {}
 final class CleanStagedAppOperation {}
 final class DeactivateAppOperation {}
 final class DownloadAppOperation {}
-final class ExportResignedIpaOperation {}
 final class InstallAppOperation {}
-final class MarkAppInactiveOperation {}
 final class ChangeAppIconOperation {}
 final class PreflightChecksOperation {}
 final class RemoveAppOperation {}
-final class CreateIpaOperation {}
-final class SendAppOperation {}
-final class UninstallAppOperation {}
 final class UserCustomizationOperation {}
 final class VerifyAppOperation {}
 final class VerifyCertificateOperation {}
@@ -233,4 +251,3 @@ final class EnableJITOperation {}
 final class SyncAppIDsOperation {}
 final class FetchSourceOperation {}
 final class ScheduleExpirationWarningNotificationOperation {}
-final class InjectBatchProfilesOperation {}
