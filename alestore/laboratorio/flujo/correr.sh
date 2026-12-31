@@ -94,4 +94,5 @@ FINSWIFT
 export TMPDIR="$T/inventado"
 rm -rf "$TMPDIR"; mkdir -p "$TMPDIR"
 if [ -n "${SOLO_COMPILAR:-}" ]; then swift build --package-path paquete --build-tests; exit; fi
-swift test --package-path paquete "$@"
+# hay un solo iPhone de mentira: las pruebas van de una en una
+swift test --no-parallel --package-path paquete "$@"

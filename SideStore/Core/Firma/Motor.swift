@@ -4,6 +4,11 @@
 //
 
 import CodeSignKit
+#if canImport(CryptoKit)
+import CryptoKit
+#else
+import Crypto
+#endif
 import Foundation
 
 extension Firma
@@ -81,7 +86,7 @@ extension Firma
                 throw NoSePudo(codigo: x.codigo, detalle: donde + x.detalle + (graves.count > 1 ? " Y \(graves.count - 1) más, en el informe." : ""))
             }
             guard self.bien, let suyo = self.partes.first(where: { $0.tipo == "app" })?.firma?.cdhash, !suyo.isEmpty else { throw NoSePudo(codigo: "VERIFY-001", detalle: "") }
-            return Aprobada(carpeta: carpeta, cdhash: suyo)
+            return Aprobada(carpeta: carpeta, cdhash: suyo, rastro: Aprobada.rastro(de: carpeta))
         }
     }
     
@@ -90,16 +95,36 @@ extension Firma
     struct Aprobada: Sendable
     {
         let carpeta: URL
-        /// El resumen de la firma de la app. Cubre su programa, su Info.plist y la lista de todo lo demás: si algo cambia después, deja de valer.
+        /// El resumen de la firma de la app. Cubre su programa, su Info.plist y la lista de todo lo demás.
         let cdhash: String
+        /// Qué archivos había, cuánto medían y cuándo se escribió cada uno. Leerlos enteros otra vez tarda lo que tardó revisarlos; esto delata igual a un paso que
+        /// toque la app después.
+        private let rastro: String
         
-        fileprivate init(carpeta: URL, cdhash: String) { (self.carpeta, self.cdhash) = (carpeta, cdhash) }
+        fileprivate init(carpeta: URL, cdhash: String, rastro: String) { (self.carpeta, self.cdhash, self.rastro) = (carpeta, cdhash, rastro) }
         
-        /// Lo que se va a mandar tiene que ser lo que se revisó: ni otra carpeta, ni la misma vuelta a firmar.
+        /// Lo que se va a mandar tiene que ser lo que se revisó: ni otra carpeta, ni la misma vuelta a firmar, ni con un archivo tocado.
         func comprobar(_ otra: URL) throws
         {
             let suya = { (x: URL) in x.resolvingSymlinksInPath().standardizedFileURL.path }
-            guard suya(otra) == suya(self.carpeta), Firma.programa(de: otra)?.cdhash == self.cdhash else { throw NoSePudo(codigo: "VERIFY-003", detalle: otra.lastPathComponent) }
+            guard suya(otra) == suya(self.carpeta), Firma.programa(de: otra)?.cdhash == self.cdhash, Self.rastro(de: otra) == self.rastro else { throw NoSePudo(codigo: "VERIFY-003", detalle: otra.lastPathComponent) }
+        }
+        
+        fileprivate static func rastro(de carpeta: URL) -> String
+        {
+            var h = SHA256()
+            for ruta in Firma.archivos(de: carpeta)
+            {
+                var s = stat()
+                guard lstat(carpeta.appendingPathComponent(ruta).path, &s) == 0 else { continue }
+                #if canImport(Darwin)
+                let cuando = s.st_mtimespec
+                #else
+                let cuando = s.st_mtim
+                #endif
+                h.update(data: Data("\(ruta)\0\(s.st_size)\0\(cuando.tv_sec).\(cuando.tv_nsec)\n".utf8))
+            }
+            return h.finalize().hex
         }
     }
     

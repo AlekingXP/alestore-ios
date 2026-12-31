@@ -195,6 +195,32 @@ import Testing
         #expect(m.telefono.todo(self.id) == datos && !m.telefono.esElAyudante(self.id) && UserDefaults.standard.ayudantesPuestos.isEmpty)
     }
     
+    /// Después de un respaldo la app vuelve igual: con las extensiones que tenía y con los mismos perfiles, sin preguntar otra vez.
+    @Test func laAppVuelveConSusExtensionesYNadaMas() async throws
+    {
+        for unSoloPerfil in [false, true]
+        {
+            let m = try Mundo()
+            let grupo = [Firma.grupos: ["group.com.ejemplo.d"]]
+            m.unSoloPerfil = unSoloPerfil
+            m.quita = { !unSoloPerfil && $0.bundleIdentifier.hasSuffix(".aviso") }
+            try await m.hacer(.install(m.app("com.ejemplo.d", grupo, [".widget": grupo, ".aviso": [:]])))
+            let (app, partes) = (m.instaladas[0], m.telefono.apps[self.id]!.map(\.id).sorted())
+            #expect(partes.count == (unSoloPerfil ? 3 : 2))
+            // en los ajustes de ahora se quitarían todas
+            m.quita = { _ in true }
+            let antes = m.preguntas.count
+            for op in [AppOperation.backup(app), .restore(app), .deactivate(app), .activate(app)]
+            {
+                try await m.hacer(op)
+                if m.telefono.apps[self.id] != nil { #expect(m.telefono.apps[self.id]!.map(\.id).sorted() == partes, "\(op), un solo perfil: \(unSoloPerfil)") }
+            }
+            #expect(!m.preguntas[antes...].contains("extensiones") && !m.portal.pedidos().contains { $0.hasSuffix(".aviso") })
+            #expect(m.portal.ids(m.cuenta.equipo).count == (unSoloPerfil ? 1 : 2))
+            #expect(unSoloPerfil || Firma.informes.uno(self.id)?.hallazgos.contains { $0.codigo == "IPA-004" && $0.detalle.contains("tampoco") } == true)
+        }
+    }
+    
     // MARK: Quitar la app
     
     /// La conexión falla al quitarla: si el iPhone no hizo caso, sigue ahí con lo suyo. Si sí, está desactivada con su respaldo, y no se pone otra vez vacía.

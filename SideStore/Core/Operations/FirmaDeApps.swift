@@ -164,12 +164,21 @@ extension InstallAppOperationContext
         }
     }
     
-    /// Al renovar, cómo terminan los identificadores de las extensiones que siguen instaladas. La copia guardada de la app es la de antes de quitarle
-    /// extensiones, y pedir un identificador para una que ya no está gasta uno de los diez de una cuenta gratuita.
+    /// Al renovar y al hacer un respaldo, cómo terminan los identificadores de las extensiones que siguen instaladas. La copia guardada de la app es la de
+    /// antes de quitarle extensiones, y pedir un identificador para una que ya no está gasta uno de los diez de una cuenta gratuita.
     func extensionesInstaladas() async -> Set<String>?
     {
-        guard self.soloRenueva, let partes = await self.instalada()?.partes else { return nil }
+        guard self.soloRenueva || self.llevaAyudante, let partes = await self.instalada()?.partes else { return nil }
         return Set(partes.dropFirst().map { $0.dropFirst(partes[0].count).lowercased() })
+    }
+    
+    /// Las extensiones que sobran en la copia guardada de una app a la que se le está haciendo un respaldo: después vuelve con las que tenía, sin preguntar otra
+    /// vez y sin contar lo que haya cambiado en los ajustes. Nada, si alguna de las instaladas no se reconoce por su nombre.
+    func extensionesDeMas(en app: ALTApplication) async -> Set<ALTApplication>?
+    {
+        guard self.llevaAyudante, let puestas = await self.extensionesInstaladas() else { return nil }
+        let sobran = app.appExtensions.filter { !puestas.contains($0.bundleIdentifier.dropFirst(app.bundleIdentifier.count).lowercased()) }
+        return app.appExtensions.count - sobran.count == puestas.count ? sobran : nil
     }
     
     /// El equipo de la firma de la app instalada, si se sabe. Con un certificado puesto a mano no es el de la cuenta con que se instaló.
@@ -592,6 +601,11 @@ extension Firma
             // el exacto antes que un comodín. Nunca el de otra parte, salvo que la persona haya elegido uno solo para todo
             let perfil = leidos.filter { Self.cubre($0.idApp, id) }.min { !$0.idApp.hasSuffix("*") && $1.idApp.hasSuffix("*") } ?? (unoParaTodo ? leidos.first { !$0.idApp.hasSuffix("*") } : nil)
             guard let perfil else { throw NoSePudo(codigo: "PROFILE-001", detalle: "Ningún perfil sirve para \(id).") }
+            guard !perfil.vencido() else { throw NoSePudo(codigo: "PROFILE-003", detalle: "Es «\(perfil.nombre)».") }
+            if let suyo = certificado.data.flatMap(Certificado.init(der:))?.der, !perfil.certificados.contains(suyo)
+            {
+                throw NoSePudo(codigo: "PROFILE-002", detalle: "Es «\(perfil.nombre)», y se iba a firmar con «\(certificado.name)».")
+            }
             e.perfiles[ruta] = perfil
             let declara = Valor.diccionario(nueva.entitlements)
             if declara.isEmpty { e.sinDeclarar.insert(ruta) }

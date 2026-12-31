@@ -81,7 +81,9 @@ final class Telefono: @unchecked Sendable
         {
             guard p.id == partes[0].id || p.id.hasPrefix(partes[0].id + ".") else { throw Rechazo("AppexBundleIDNotPrefixed: \(p.id)") }
             guard p.perfil.expirationDate > Date() else { throw Rechazo("0xe8008011 \(p.id)") }
-            guard p.permisos["application-identifier"] as? String == "\(p.perfil.teamIdentifier).\(p.id)" else { throw Rechazo("0xe8008015 \(p.id): \(p.permisos["application-identifier"] ?? "sin identificador")") }
+            // con un solo perfil para todo, la extensión lleva el identificador de la app. Que un iPhone la acepte está sin comprobar: aquí se supone que sí
+            let suyos = [p.id] + (Mundo.actual.unSoloPerfil ? [partes[0].id] : [])
+            guard suyos.contains(where: { p.permisos["application-identifier"] as? String == "\(p.perfil.teamIdentifier).\($0)" }) else { throw Rechazo("0xe8008015 \(p.id): \(p.permisos["application-identifier"] ?? "sin identificador")") }
             guard p.certificado.map({ c in p.perfil.certificates.contains { $0.data == c } }) == true else { throw Rechazo("0xe8008018 \(p.id): su perfil no trae el certificado") }
             try Self.autoriza(p, p.perfil)
         }
@@ -121,7 +123,7 @@ final class Telefono: @unchecked Sendable
         guard let partes = self.apps[id] else { throw Rechazo("\(id) no está instalada") }
         for p in partes
         {
-            guard let perfil = self.perfiles[p.id], perfil.expirationDate > Date() else { throw Rechazo("\(p.id) no tiene perfil vigente") }
+            guard let perfil = self.perfiles[p.id] ?? (Mundo.actual.unSoloPerfil ? self.perfiles[id] : nil), perfil.expirationDate > Date() else { throw Rechazo("\(p.id) no tiene perfil vigente") }
             guard p.certificado.map({ c in perfil.certificates.contains { $0.data == c } }) == true else { throw Rechazo("\(p.id): su perfil no trae el certificado con que está firmada") }
             try Self.autoriza(p, perfil)
         }

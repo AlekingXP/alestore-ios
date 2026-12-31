@@ -75,6 +75,13 @@ final class RemoveAppExtensionsOperation: BasePipelineOperation<InstallAppOperat
         }
         
         self.setProgress(30)
+        if let sobran = await self.context.extensionesDeMas(en: targetAppBundle) {
+            self.anotar(sobran, de: targetAppBundle, quien: "La app instalada tampoco la tiene.")
+            try self.removeExtensions(from: sobran, endPercent: 100)
+            self.setProgress(100)
+            return targetAppBundle
+        }
+        
         let excessExtensions = processExtensionsInfo(from: targetAppBundle, localAppExtensions: localAppExtensions)
         
         let handler = self.context.handler.extensionRemovalHandler
@@ -114,11 +121,11 @@ final class RemoveAppExtensionsOperation: BasePipelineOperation<InstallAppOperat
     }
     
     /// Lo que se quita queda en el informe de la firma, con quién lo decidió.
-    private func anotar(_ extensions: Set<ALTApplication>, de app: ALTApplication) {
+    private func anotar(_ extensions: Set<ALTApplication>, de app: ALTApplication, quien: String? = nil) {
         let porAjuste = UserDefaults.standard.customizeAppExtensions == .removeAll
         for x in extensions {
             let ruta = x.fileURL.resolvingSymlinksInPath().path.replacingOccurrences(of: app.fileURL.resolvingSymlinksInPath().path + "/", with: "")
-            let quien = porAjuste ? "Lo pide tu ajuste «Customize Extensions»." : "Se decidió al instalar."
+            let quien = quien ?? (porAjuste ? "Lo pide tu ajuste «Customize Extensions»." : "Se decidió al instalar.")
             self.context.registroDeFirma.quitada(ruta, Firma.Hallazgo("IPA-004", parte: ruta, detalle: "\(x.name) (\(x.bundleIdentifier)). \(quien)"))
         }
     }

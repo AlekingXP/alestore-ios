@@ -28,6 +28,11 @@ private let grupo = "group.com.prueba.app", conSufijo = grupo + ".ABCDE12345", w
         let otra = t.sitio.appendingPathComponent("otra.app")
         try FileManager.default.copyItem(at: e.carpeta, to: otra)
         #expect(codigo { try aprobada.comprobar(otra) } == "VERIFY-003")
+        // ni con un recurso tocado, que en el programa no se nota
+        let recurso = e.carpeta.appendingPathComponent(widget + "/Info.plist"), suyo = try Data(contentsOf: recurso)
+        try (suyo + Data(" ".utf8)).write(to: recurso)
+        #expect(codigo { try aprobada.comprobar(e.carpeta) } == "VERIFY-003")
+        try suyo.write(to: recurso)
         // ni la misma vuelta a firmar, con otro permiso o con otra cuenta
         var dos = e
         (dos.original, dos.pedidos[""]) = (nil, [:])

@@ -43,6 +43,8 @@ final class Mundo: @unchecked Sendable
     private(set) var ayudante: URL!
     /// Las extensiones que la persona quita al instalar.
     var quita: (ALTApplication) -> Bool = { _ in false }
+    /// Y si las firma todas con el perfil de la app, para gastar un solo identificador.
+    var unSoloPerfil = false
     /// Lo que se le pregunta por el camino y lo que contesta: si acepta perder algo de lo que la app pide, y si sigue sin los archivos que no se dejan copiar.
     var (acepta, sigueSinArchivos) = (true, false)
     private(set) var preguntas: [String] = []
@@ -251,6 +253,7 @@ final class Mundo: @unchecked Sendable
     private func segundaOpinion(_ c: InstallAppOperationContext) throws
     {
         guard let nucleo = ProcessInfo.processInfo.environment["ALESTORE_NUCLEO"], let informe = c.informeDeFirma, informe.firmoCon == "alestore", !c.firmaElRespaldo else { return }
+        if c.useMainProfile { return } // la tienda nunca firma una extensión con el perfil de la app
         let t = try Taller()
         defer { t.limpiar() }
         for (nombre, x) in [("firmada", c.resignedAppBundle!.fileURL), ("original", c.appOriginal!)]
@@ -364,7 +367,7 @@ final class Manejador: PipelineExecutionHandler, PreflightChecksHandler, Entitle
     {
         Mundo.actual.pregunta("extensiones")
         let fuera = appBundle.appExtensions.filter(Mundo.actual.quita)
-        return fuera.isEmpty ? .keepAll(useMainProfile: false) : .removeSelected(fuera)
+        return fuera.isEmpty ? .keepAll(useMainProfile: Mundo.actual.unSoloPerfil) : .removeSelected(fuera)
     }
     
     var isResignActive: Bool { true }
