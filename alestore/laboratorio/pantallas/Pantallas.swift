@@ -32,20 +32,9 @@ extension Firma
     var body: some Scene
     {
         WindowGroup {
-            if let queda { Self.una(queda) }
+            if let queda { Una(cual: queda).ignoresSafeArea() }
             else { Color.black.task { await Fotos.hacer(); exit(0) } }
         }
-    }
-    
-    static func una(_ cual: String) -> some View
-    {
-        Firma.vacio = cual == "vacia"
-        let informe = Firma.informes.todos().first { Self.archivo($0) == cual }
-        return NavigationView {
-            if let informe { InformeDeFirmaView(informe: informe, alCerrar: {}, alFirmarOtraVez: { _ in }) } else { MotorDeFirmaView() }
-        }
-        .navigationViewStyle(.stack)
-        .tint(.white)
     }
     
     static var archivos: [String]
@@ -53,14 +42,29 @@ extension Firma
         ((try? FileManager.default.contentsOfDirectory(atPath: Bundle.main.resourceURL!.appendingPathComponent("informes").path)) ?? []).filter { $0.hasSuffix(".json") }.map { String($0.dropLast(5)) }.sorted()
     }
     
-    /// Los informes no dicen de qué archivo salieron: se reconocen por su app.
-    private static func archivo(_ x: Firma.Informe) -> String?
+    /// Un informe se abre como lo abre la app. La lista vive dentro de los ajustes: aquí va en una barra con los colores de la suya (Settings.storyboard).
+    static func pantalla(_ cual: String) -> UIViewController
     {
-        Self.archivos.first { a in
-            let datos = try? Data(contentsOf: Bundle.main.resourceURL!.appendingPathComponent("informes/\(a).json"))
-            return datos.flatMap { try? Firma.Informe.lector.decode(Firma.Informe.self, from: $0) }?.id == x.id
-        }
+        let datos = try? Data(contentsOf: Bundle.main.resourceURL!.appendingPathComponent("informes/\(cual).json"))
+        if let informe = datos.flatMap({ try? Firma.Informe.lector.decode(Firma.Informe.self, from: $0) }) { return InformeDeFirmaView.pantalla(informe) { _ in } }
+        Firma.vacio = cual == "vacia"
+        let ajustes = UINavigationController(rootViewController: UIHostingController(rootView: MotorDeFirmaView()))
+        ajustes.navigationBar.prefersLargeTitles = true
+        ajustes.navigationBar.barStyle = .black
+        ajustes.navigationBar.tintColor = .white
+        let colores = UINavigationBarAppearance()
+        colores.titleTextAttributes = [.foregroundColor: UIColor.white]
+        colores.largeTitleTextAttributes = [.foregroundColor: UIColor.white]
+        (ajustes.navigationBar.standardAppearance, ajustes.navigationBar.scrollEdgeAppearance) = (colores, colores)
+        return ajustes
     }
+}
+
+private struct Una: UIViewControllerRepresentable
+{
+    let cual: String
+    func makeUIViewController(context: Context) -> UIViewController { Pantallas.pantalla(self.cual) }
+    func updateUIViewController(_ x: UIViewController, context: Context) {}
 }
 
 @MainActor enum Fotos
@@ -76,7 +80,7 @@ extension Firma
             {
                 let ventana = UIWindow(windowScene: escena)
                 ventana.overrideUserInterfaceStyle = estilo
-                ventana.rootViewController = UIHostingController(rootView: Pantallas.una(cual))
+                ventana.rootViewController = Pantallas.pantalla(cual)
                 ventana.frame = CGRect(x: 0, y: 0, width: ancho, height: 800)
                 ventana.isHidden = false
                 await Self.espera(0.6)

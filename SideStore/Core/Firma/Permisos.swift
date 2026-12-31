@@ -206,7 +206,7 @@ extension Firma
                 r.valor = .textos(van)
                 r.perdidos.removeAll { x in renombres.contains { $0.pedido == x } }
                 r.juicio = r.perdidos.isEmpty ? .ajustada : .parcial
-                r.nota = "La firma lleva el grupo con el nombre que le dio la cuenta: \(renombres.map { "«\($0.pedido)» → «\($0.autorizado)»" }.joined(separator: "; "))."
+                r.nota = "En la cuenta, \(renombres.map { "«\($0.pedido)» se llama «\($0.autorizado)»" }.joined(separator: "; "))."
                 if !r.perdidos.isEmpty { r.nota += " El perfil no autoriza: \(r.perdidos.joined(separator: ", "))." }
                 sale.renombres += renombres
             }

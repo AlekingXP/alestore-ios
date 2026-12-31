@@ -29,8 +29,10 @@ struct InformeDeFirmaView: View
         {
             vista.alFirmarOtraVez = { originales in suya?.dismiss(animated: true) { alFirmarOtraVez(originales) } }
         }
-        let lista = vista
-        let pantalla = UIHostingController(rootView: NavigationView { lista }.navigationViewStyle(.stack).tint(.white))
+        let pantalla = UINavigationController(rootViewController: UIHostingController(rootView: vista))
+        // el fondo es oscuro también en modo claro: sin esto, el título salía negro y «Listo», blanco sobre blanco
+        pantalla.navigationBar.overrideUserInterfaceStyle = .dark
+        pantalla.navigationBar.tintColor = .white
         suya = pantalla
         return pantalla
     }
@@ -188,25 +190,43 @@ struct InformeDeFirmaView: View
     private struct Aviso: Identifiable
     {
         let hallazgo: Firma.Hallazgo
-        var detalles: [String]
+        /// Cada detalle una vez, con las partes a las que les pasa.
+        var detalles: [(que: String, partes: [String])] = []
         var id: String { hallazgo.codigo }
     }
-    
-    /// Un aviso por código, con lo que dice cada parte. Primero lo grave.
+
+    /// Un aviso por código. Primero lo grave.
     private var avisos: [Aviso]
     {
         var salen: [Aviso] = []
         for h in informe.hallazgos
         {
-            let detalle = [(h.parte as NSString).lastPathComponent, h.detalle].filter { !$0.isEmpty }.joined(separator: ": ")
-            if let i = salen.firstIndex(where: { $0.id == h.codigo })
+            let i = salen.firstIndex { $0.id == h.codigo } ?? salen.endIndex
+            if i == salen.endIndex { salen.append(Aviso(hallazgo: h)) }
+
+            // sin su nombre, «Apple no dejó activarla» no dice cuál
+            var que = h.detalle
+            if h.codigo.hasPrefix("ENT"), let nombre = Firma.Contrato.capacidad(de: h.clave)?.nombre, !que.contains(nombre) { que = que.isEmpty ? nombre : "\(nombre): \(que)" }
+            // lo que ya dice el título, o la respuesta del iPhone de más arriba, no se repite
+            if que == h.usuario || que == informe.rechazo?.significa { que = "" }
+            if que.isEmpty, h.parte.isEmpty { continue }
+
+            if let j = salen[i].detalles.firstIndex(where: { $0.que == que })
             {
-                if !detalle.isEmpty, !salen[i].detalles.contains(detalle) { salen[i].detalles.append(detalle) }
+                if !salen[i].detalles[j].partes.contains(h.parte) { salen[i].detalles[j].partes.append(h.parte) }
             }
-            else { salen.append(Aviso(hallazgo: h, detalles: detalle.isEmpty ? [] : [detalle])) }
+            else { salen[i].detalles.append((que, [h.parte])) }
         }
         let orden = ["grave": 0, "aviso": 1]
         return salen.enumerated().sorted { (orden[$0.element.hallazgo.gravedad] ?? 2, $0.offset) < (orden[$1.element.hallazgo.gravedad] ?? 2, $1.offset) }.map(\.element)
+    }
+
+    /// Lo que le pasa solo a la app va sin decirlo. Si no, se nombra cada parte.
+    private func escrito(_ detalle: (que: String, partes: [String])) -> String
+    {
+        if detalle.partes == [""] { return detalle.que }
+        let nombres = detalle.partes.map { $0.isEmpty ? informe.app.nombre : ($0 as NSString).lastPathComponent }.joined(separator: ", ")
+        return detalle.que.isEmpty ? nombres : "\(nombres): \(detalle.que)"
     }
     
     private var loQueHayQueSaber: some View
@@ -226,12 +246,13 @@ struct InformeDeFirmaView: View
         return HStack(alignment: .top, spacing: 12) {
             Image(systemName: icono)
                 .foregroundColor(color)
+                .frame(width: 24)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 6) {
                 Text(h.usuario)
                     .font(.system(size: 17, weight: .semibold))
                     .foregroundColor(.white)
-                ForEach(aviso.detalles, id: \.self) { detalle in
+                ForEach(aviso.detalles.map(escrito), id: \.self) { detalle in
                     Text(detalle)
                         .font(.system(size: 15))
                         .foregroundColor(Color.white.opacity(0.85))
@@ -325,6 +346,7 @@ struct InformeDeFirmaView: View
             HStack(alignment: .firstTextBaseline, spacing: 12) {
                 Image(systemName: bien ? "checkmark.circle.fill" : "xmark.octagon.fill")
                     .foregroundColor(EstadoDeFirma.color(bien ? .bien : .falla))
+                    .frame(width: 24)
                     .accessibilityLabel(Text(bien ? "Fine" : "Fails"))
                 Text((p.ruta as NSString).lastPathComponent)
                     .font(.system(size: 17, weight: .semibold))
@@ -348,7 +370,7 @@ struct InformeDeFirmaView: View
     {
         SeccionDeFirma(titulo: "WHAT SIGNING CHANGED", nota: "Compared with the app as it was downloaded.") {
             VStack(alignment: .leading, spacing: 6) {
-                Text("\(a.iguales) files the same, \(a.programasFirmados) signed programs")
+                Text("Files left the same: \(a.iguales). Programs signed: \(a.programasFirmados).")
                     .font(.system(size: 17))
                     .foregroundColor(.white)
                 if informe.comparacion?.cuenta["con_codigo_cambiado"] == 0

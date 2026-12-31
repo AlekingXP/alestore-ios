@@ -75,7 +75,7 @@ extension Firma
             let c = Self.componer(ruta: ruta, id: id, pide: e.pedidos[ruta] ?? [:], perfil: perfil, faltas: e.faltas, nombres: nombres)
             infos[ruta] = Data(bytes)
             permisos[ruta] = c.permisos
-            if e.sinDeclarar.contains(ruta) { hallazgos.append(Hallazgo("ENT-001", parte: ruta, detalle: "No trae entitlements.")) }
+            if e.sinDeclarar.contains(ruta) { hallazgos.append(Hallazgo("ENT-001", parte: ruta, detalle: "Llegó sin permisos en su firma.")) }
             filas += c.filas
             hallazgos += c.hallazgos
         }

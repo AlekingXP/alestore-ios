@@ -101,7 +101,7 @@
       "codigo" : "GROUP-006",
       "id" : "grupos",
       "nombre" : "App Groups",
-      "nota" : "La firma lleva el grupo con el nombre que le dio la cuenta: «group.com.ejemplo.rutas» → «group.com.ejemplo.rutas.ABCDE12345».",
+      "nota" : "En la cuenta, «group.com.ejemplo.rutas» se llama «group.com.ejemplo.rutas.ABCDE12345».",
       "parte" : "",
       "pedido" : [
         "group.com.ejemplo.rutas"
@@ -127,7 +127,7 @@
       "codigo" : "GROUP-006",
       "id" : "grupos",
       "nombre" : "App Groups",
-      "nota" : "La firma lleva el grupo con el nombre que le dio la cuenta: «group.com.ejemplo.rutas» → «group.com.ejemplo.rutas.ABCDE12345».",
+      "nota" : "En la cuenta, «group.com.ejemplo.rutas» se llama «group.com.ejemplo.rutas.ABCDE12345».",
       "parte" : "PlugIns/widget.appex",
       "pedido" : [
         "group.com.ejemplo.rutas"
@@ -160,7 +160,7 @@
     "partes" : [
       {
         "antes" : {
-          "cdhash" : "1b4fa161eafffb596992f98814f3187ffe6f9452",
+          "cdhash" : "93f7591f21e439ff6b648c2608c1670b6e8ac902",
           "certificado" : "Apple Development: Prueba (XXXXX)",
           "equipo" : "ZZZZZ99999",
           "firmado" : true,
@@ -171,7 +171,7 @@
         "clase" : "firmada",
         "codigo_intacto" : true,
         "despues" : {
-          "cdhash" : "1fd421827b8a59ad9aa900e7bcd90941fe944445",
+          "cdhash" : "e6019249d3b97a83dc9c2d838da270bad52d9523",
           "certificado" : "Apple Development: Prueba (XXXXX)",
           "equipo" : "ABCDE12345",
           "firmado" : true,
@@ -238,7 +238,7 @@
       },
       {
         "antes" : {
-          "cdhash" : "2454d01b6acec56dcc0f8297e100df2ee9781f83",
+          "cdhash" : "72131c155e207ab1f86090eabeb0258fbde5ff10",
           "certificado" : "Apple Development: Prueba (XXXXX)",
           "equipo" : "ZZZZZ99999",
           "firmado" : true,
@@ -249,7 +249,7 @@
         "clase" : "firmada",
         "codigo_intacto" : true,
         "despues" : {
-          "cdhash" : "2f714d0d081a4d5d190b248787791c5c716a157a",
+          "cdhash" : "69b706de70df286e6f8136c236d56d8c90a12aa6",
           "certificado" : "Apple Development: Prueba (XXXXX)",
           "equipo" : "ABCDE12345",
           "firmado" : true,
@@ -339,10 +339,10 @@
       "clave" : "com.apple.security.application-groups",
       "codigo" : "GROUP-006",
       "componente" : "firma",
-      "detalle" : "La firma lleva el grupo con el nombre que le dio la cuenta: «group.com.ejemplo.rutas» → «group.com.ejemplo.rutas.ABCDE12345».",
+      "detalle" : "En la cuenta, «group.com.ejemplo.rutas» se llama «group.com.ejemplo.rutas.ABCDE12345».",
       "gravedad" : "aviso",
       "parte" : "",
-      "recomendacion" : "Probar en el iPhone lo que la app comparte con su widget o sus extensiones. Si el código es tuyo, haz que lea el grupo desde sus permisos.",
+      "recomendacion" : "Si la app no encuentra lo que comparte con su widget, es por esto. Si la hiciste tú, haz que lea el nombre del grupo desde su firma.",
       "tecnica" : "El perfil autoriza el grupo con el sufijo del equipo y la firma lleva ese. Para iOS es otro grupo: la app lo encuentra si lee su grupo desde sus permisos, y no si lo busca por el nombre fijo.",
       "usuario" : "La firma lleva el grupo con el nombre que le dio la cuenta, no con el que la app pide."
     },
@@ -350,10 +350,10 @@
       "clave" : "com.apple.security.application-groups",
       "codigo" : "GROUP-006",
       "componente" : "firma",
-      "detalle" : "La firma lleva el grupo con el nombre que le dio la cuenta: «group.com.ejemplo.rutas» → «group.com.ejemplo.rutas.ABCDE12345».",
+      "detalle" : "En la cuenta, «group.com.ejemplo.rutas» se llama «group.com.ejemplo.rutas.ABCDE12345».",
       "gravedad" : "aviso",
       "parte" : "PlugIns/widget.appex",
-      "recomendacion" : "Probar en el iPhone lo que la app comparte con su widget o sus extensiones. Si el código es tuyo, haz que lea el grupo desde sus permisos.",
+      "recomendacion" : "Si la app no encuentra lo que comparte con su widget, es por esto. Si la hiciste tú, haz que lea el nombre del grupo desde su firma.",
       "tecnica" : "El perfil autoriza el grupo con el sufijo del equipo y la firma lleva ese. Para iOS es otro grupo: la app lo encuentra si lee su grupo desde sus permisos, y no si lo busca por el nombre fijo.",
       "usuario" : "La firma lleva el grupo con el nombre que le dio la cuenta, no con el que la app pide."
     },
@@ -364,7 +364,7 @@
       "detalle" : "",
       "gravedad" : "info",
       "parte" : "",
-      "recomendacion" : "Renovar la firma antes de que venza. Lo que dependa de una capacidad de pago no funciona con este perfil.",
+      "recomendacion" : "Hay que renovarla cada siete días. Lo que dependa de una capacidad de pago no funciona con esta cuenta.",
       "tecnica" : "Dura 7 días y solo sirve en los aparatos registrados. Los grupos que trae llevan el sufijo del equipo, y no trae las capacidades que Apple reserva a las cuentas de pago.",
       "usuario" : "El perfil es de una cuenta gratuita de Apple."
     }
@@ -388,7 +388,7 @@
         "casillas_rotas" : [
 
         ],
-        "cdhash" : "1fd421827b8a59ad9aa900e7bcd90941fe944445",
+        "cdhash" : "e6019249d3b97a83dc9c2d838da270bad52d9523",
         "der" : true,
         "der_formato" : "anterior",
         "der_igual" : true,
@@ -404,7 +404,7 @@
       "paquete" : "",
       "perfil" : {
         "equipo" : "ABCDE12345",
-        "expira" : 1799213333,
+        "expira" : 1799214808,
         "id_app" : "ABCDE12345.com.ejemplo.rutas.ABCDE12345",
         "no_autoriza" : [
 
@@ -500,7 +500,7 @@
         "casillas_rotas" : [
 
         ],
-        "cdhash" : "2f714d0d081a4d5d190b248787791c5c716a157a",
+        "cdhash" : "69b706de70df286e6f8136c236d56d8c90a12aa6",
         "der" : true,
         "der_formato" : "anterior",
         "der_igual" : true,
@@ -516,7 +516,7 @@
       "paquete" : "PlugIns/widget.appex",
       "perfil" : {
         "equipo" : "ABCDE12345",
-        "expira" : 1799213333,
+        "expira" : 1799214808,
         "id_app" : "ABCDE12345.com.ejemplo.rutas.ABCDE12345.widget",
         "no_autoriza" : [
 

@@ -50,7 +50,7 @@
       "codigo" : "GROUP-006",
       "id" : "grupos",
       "nombre" : "App Groups",
-      "nota" : "La firma lleva el grupo con el nombre que le dio la cuenta: «group.com.ejemplo.contador» → «group.com.ejemplo.contador.ABCDE12345».",
+      "nota" : "En la cuenta, «group.com.ejemplo.contador» se llama «group.com.ejemplo.contador.ABCDE12345».",
       "parte" : "",
       "pedido" : [
         "group.com.ejemplo.contador"
@@ -76,7 +76,7 @@
       "codigo" : "GROUP-006",
       "id" : "grupos",
       "nombre" : "App Groups",
-      "nota" : "La firma lleva el grupo con el nombre que le dio la cuenta: «group.com.ejemplo.contador» → «group.com.ejemplo.contador.ABCDE12345».",
+      "nota" : "En la cuenta, «group.com.ejemplo.contador» se llama «group.com.ejemplo.contador.ABCDE12345».",
       "parte" : "PlugIns/widget.appex",
       "pedido" : [
         "group.com.ejemplo.contador"
@@ -109,7 +109,7 @@
     "partes" : [
       {
         "antes" : {
-          "cdhash" : "3abccee5608969c1c3a2a56aac383e336c4d80cc",
+          "cdhash" : "02f7df3179e4cdfec5e5a2ae17a7a96508f213ad",
           "certificado" : "Apple Development: Prueba (XXXXX)",
           "equipo" : "ZZZZZ99999",
           "firmado" : true,
@@ -120,7 +120,7 @@
         "clase" : "firmada",
         "codigo_intacto" : true,
         "despues" : {
-          "cdhash" : "167d0f14c13db1e140cd81354fb4726e7216f145",
+          "cdhash" : "526edfc726414558a5cf02e81f393d93012cbce8",
           "certificado" : "Apple Development: Prueba (XXXXX)",
           "equipo" : "ABCDE12345",
           "firmado" : true,
@@ -164,7 +164,7 @@
       },
       {
         "antes" : {
-          "cdhash" : "4c04e579ccff30ea0bbbc55ce85c4bde0759cef2",
+          "cdhash" : "1e10666c6d85284e052520d721a99aa286ae586e",
           "certificado" : "Apple Development: Prueba (XXXXX)",
           "equipo" : "ZZZZZ99999",
           "firmado" : true,
@@ -175,7 +175,7 @@
         "clase" : "firmada",
         "codigo_intacto" : true,
         "despues" : {
-          "cdhash" : "5f729dfc8b6c9255238c15dbd4389abcf7605047",
+          "cdhash" : "918ee9127803fa93409917bae25bde84f37c353b",
           "certificado" : "Apple Development: Prueba (XXXXX)",
           "equipo" : "ABCDE12345",
           "firmado" : true,
@@ -232,10 +232,10 @@
       "clave" : "com.apple.security.application-groups",
       "codigo" : "GROUP-006",
       "componente" : "firma",
-      "detalle" : "La firma lleva el grupo con el nombre que le dio la cuenta: «group.com.ejemplo.contador» → «group.com.ejemplo.contador.ABCDE12345».",
+      "detalle" : "En la cuenta, «group.com.ejemplo.contador» se llama «group.com.ejemplo.contador.ABCDE12345».",
       "gravedad" : "aviso",
       "parte" : "",
-      "recomendacion" : "Probar en el iPhone lo que la app comparte con su widget o sus extensiones. Si el código es tuyo, haz que lea el grupo desde sus permisos.",
+      "recomendacion" : "Si la app no encuentra lo que comparte con su widget, es por esto. Si la hiciste tú, haz que lea el nombre del grupo desde su firma.",
       "tecnica" : "El perfil autoriza el grupo con el sufijo del equipo y la firma lleva ese. Para iOS es otro grupo: la app lo encuentra si lee su grupo desde sus permisos, y no si lo busca por el nombre fijo.",
       "usuario" : "La firma lleva el grupo con el nombre que le dio la cuenta, no con el que la app pide."
     },
@@ -243,10 +243,10 @@
       "clave" : "com.apple.security.application-groups",
       "codigo" : "GROUP-006",
       "componente" : "firma",
-      "detalle" : "La firma lleva el grupo con el nombre que le dio la cuenta: «group.com.ejemplo.contador» → «group.com.ejemplo.contador.ABCDE12345».",
+      "detalle" : "En la cuenta, «group.com.ejemplo.contador» se llama «group.com.ejemplo.contador.ABCDE12345».",
       "gravedad" : "aviso",
       "parte" : "PlugIns/widget.appex",
-      "recomendacion" : "Probar en el iPhone lo que la app comparte con su widget o sus extensiones. Si el código es tuyo, haz que lea el grupo desde sus permisos.",
+      "recomendacion" : "Si la app no encuentra lo que comparte con su widget, es por esto. Si la hiciste tú, haz que lea el nombre del grupo desde su firma.",
       "tecnica" : "El perfil autoriza el grupo con el sufijo del equipo y la firma lleva ese. Para iOS es otro grupo: la app lo encuentra si lee su grupo desde sus permisos, y no si lo busca por el nombre fijo.",
       "usuario" : "La firma lleva el grupo con el nombre que le dio la cuenta, no con el que la app pide."
     },
@@ -257,7 +257,7 @@
       "detalle" : "",
       "gravedad" : "info",
       "parte" : "",
-      "recomendacion" : "Renovar la firma antes de que venza. Lo que dependa de una capacidad de pago no funciona con este perfil.",
+      "recomendacion" : "Hay que renovarla cada siete días. Lo que dependa de una capacidad de pago no funciona con esta cuenta.",
       "tecnica" : "Dura 7 días y solo sirve en los aparatos registrados. Los grupos que trae llevan el sufijo del equipo, y no trae las capacidades que Apple reserva a las cuentas de pago.",
       "usuario" : "El perfil es de una cuenta gratuita de Apple."
     }
@@ -281,7 +281,7 @@
         "casillas_rotas" : [
 
         ],
-        "cdhash" : "167d0f14c13db1e140cd81354fb4726e7216f145",
+        "cdhash" : "526edfc726414558a5cf02e81f393d93012cbce8",
         "der" : true,
         "der_formato" : "anterior",
         "der_igual" : true,
@@ -297,7 +297,7 @@
       "paquete" : "",
       "perfil" : {
         "equipo" : "ABCDE12345",
-        "expira" : 1799213333,
+        "expira" : 1799214808,
         "id_app" : "ABCDE12345.com.ejemplo.contador.ABCDE12345",
         "no_autoriza" : [
 
@@ -392,7 +392,7 @@
         "casillas_rotas" : [
 
         ],
-        "cdhash" : "5f729dfc8b6c9255238c15dbd4389abcf7605047",
+        "cdhash" : "918ee9127803fa93409917bae25bde84f37c353b",
         "der" : true,
         "der_formato" : "anterior",
         "der_igual" : true,
@@ -408,7 +408,7 @@
       "paquete" : "PlugIns/widget.appex",
       "perfil" : {
         "equipo" : "ABCDE12345",
-        "expira" : 1799213333,
+        "expira" : 1799214808,
         "id_app" : "ABCDE12345.com.ejemplo.contador.ABCDE12345.widget",
         "no_autoriza" : [
 

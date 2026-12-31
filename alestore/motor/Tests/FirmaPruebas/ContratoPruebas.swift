@@ -32,6 +32,23 @@ private func cada(_ que: String, en raiz: [String: Firma.Valor] = casos) -> [Fir
     #expect(casos["contrato"] == .entero(Int64(Firma.Contrato.version)))
 }
 
+/// Un código que la app usa y la tabla no le da sale en pantalla con las palabras del panel de la tienda, o sin ninguna.
+@Test func losCodigosQueUsaLaAppSonSuyos() throws
+{
+    let raiz = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../../SideStore").standardizedFileURL
+    var usa = Set<String>()
+    for carpeta in ["Core/Firma", "Core/Operations", "Core/Storage", "Handlers", "Views/Firma"]
+    {
+        for archivo in try FileManager.default.subpathsOfDirectory(atPath: raiz.appendingPathComponent(carpeta).path) where archivo.hasSuffix(".swift") && archivo != "Contrato.swift"
+        {
+            let texto = try String(contentsOf: raiz.appendingPathComponent(carpeta).appendingPathComponent(archivo), encoding: .utf8)
+            usa.formUnion(texto.matches(of: #/"((?:ENT|GROUP|PROFILE|ACCOUNT|CERT|IPA|DEVICE|VERIFY)-[0-9]{3})"/#).map { String($0.1) })
+        }
+    }
+    #expect(usa.count > 20)
+    for codigo in usa.sorted() { #expect(["aparato", "ambos"].contains(Firma.Contrato.errores[codigo]?.motor ?? "no está"), "\(codigo)") }
+}
+
 @Test func queQuedaDeCadaPermiso()
 {
     for c in cada("resolver")

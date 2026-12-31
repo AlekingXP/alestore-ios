@@ -545,6 +545,7 @@
   {
    "codigo": "ENT-001",
    "componente": "analizador",
+   "en_la_app": "Es lo normal en una app que llega sin firma. Si algo no le funciona, como los avisos o su widget, busca una copia que conserve la firma de quien la hizo.",
    "gravedad": "aviso",
    "motor": "ambos",
    "origen": "paquete",
@@ -555,6 +556,7 @@
   {
    "codigo": "ENT-002",
    "componente": "perfil",
+   "en_la_app": "Lo que dependa de ellas no funciona. Si el perfil lo pusiste tú, usa uno que las traiga.",
    "gravedad": "grave",
    "motor": "ambos",
    "origen": "apple",
@@ -565,6 +567,7 @@
   {
    "codigo": "ENT-003",
    "componente": "verificación",
+   "en_la_app": "Vuelve a firmarla. Si se repite, es un error del motor: comparte su informe de firma.",
    "gravedad": "grave",
    "motor": "ambos",
    "origen": "alestore",
@@ -585,6 +588,7 @@
   {
    "codigo": "ENT-005",
    "componente": "firma",
+   "en_la_app": "Comprueba en la app lo que dependa de ese valor.",
    "gravedad": "aviso",
    "motor": "ambos",
    "origen": "apple",
@@ -665,6 +669,7 @@
   {
    "codigo": "GROUP-002",
    "componente": "perfil",
+   "en_la_app": "Lo que la app comparte con su widget no funciona. Vuelve a firmarla; si se repite, Apple no da ese grupo a tu cuenta.",
    "gravedad": "grave",
    "motor": "ambos",
    "origen": "apple",
@@ -675,6 +680,7 @@
   {
    "codigo": "GROUP-003",
    "componente": "extensión",
+   "en_la_app": "Lo que comparten no funciona. Vuelve a firmar la app con todas sus extensiones.",
    "gravedad": "grave",
    "motor": "ambos",
    "origen": "apple",
@@ -705,6 +711,7 @@
   {
    "codigo": "GROUP-006",
    "componente": "firma",
+   "en_la_app": "Si la app no encuentra lo que comparte con su widget, es por esto. Si la hiciste tú, haz que lea el nombre del grupo desde su firma.",
    "gravedad": "aviso",
    "motor": "ambos",
    "origen": "sidestore",
@@ -755,6 +762,7 @@
   {
    "codigo": "PROFILE-001",
    "componente": "perfil",
+   "en_la_app": "Vuelve a firmarla. Si el perfil lo pusiste tú, usa uno que cubra la app y cada una de sus extensiones.",
    "gravedad": "grave",
    "motor": "ambos",
    "origen": "apple",
@@ -765,6 +773,7 @@
   {
    "codigo": "PROFILE-002",
    "componente": "certificado",
+   "en_la_app": "Vuelve a firmarla. Si el certificado o el perfil los pusiste tú, usa los que se generaron juntos.",
    "gravedad": "grave",
    "motor": "ambos",
    "origen": "apple",
@@ -775,6 +784,7 @@
   {
    "codigo": "PROFILE-003",
    "componente": "perfil",
+   "en_la_app": "Renuévala desde «Mis apps». Si el perfil lo pusiste tú, hace falta uno nuevo.",
    "gravedad": "grave",
    "motor": "ambos",
    "origen": "apple",
@@ -786,7 +796,7 @@
    "codigo": "PROFILE-004",
    "componente": "perfil",
    "gravedad": "grave",
-   "motor": "servidor",
+   "motor": "ambos",
    "origen": "alestore",
    "recomendacion": "Usar un perfil de desarrollo o Ad Hoc.",
    "tecnica": "Es de empresa (ProvisionsAllDevices): solo sirve dentro de esa empresa.",
@@ -795,6 +805,7 @@
   {
    "codigo": "PROFILE-005",
    "componente": "perfil",
+   "en_la_app": "Vuelve a firmarla. Si el perfil lo pusiste tú, descárgalo otra vez de la cuenta de Apple Developer.",
    "gravedad": "grave",
    "motor": "ambos",
    "origen": "paquete",
@@ -805,6 +816,7 @@
   {
    "codigo": "PROFILE-006",
    "componente": "perfil",
+   "en_la_app": "Sal de tu cuenta de Apple en Ajustes y vuelve a entrar: al entrar, AleStore registra este iPhone. Después firma la app otra vez.",
    "gravedad": "grave",
    "motor": "ambos",
    "origen": "apple",
@@ -815,6 +827,7 @@
   {
    "codigo": "PROFILE-007",
    "componente": "perfil",
+   "en_la_app": "Hay que renovarla cada siete días. Lo que dependa de una capacidad de pago no funciona con esta cuenta.",
    "gravedad": "info",
    "motor": "ambos",
    "origen": "apple",
@@ -865,6 +878,7 @@
   {
    "codigo": "CERT-001",
    "componente": "certificado",
+   "en_la_app": "Sal de tu cuenta de Apple en Ajustes y vuelve a entrar para conseguir otro certificado. Después firma la app otra vez.",
    "gravedad": "grave",
    "motor": "ambos",
    "origen": "apple",
@@ -875,8 +889,9 @@
   {
    "codigo": "CERT-002",
    "componente": "certificado",
+   "en_la_app": "Sal de tu cuenta de Apple en Ajustes y vuelve a entrar para conseguir otro certificado. Después firma la app otra vez.",
    "gravedad": "grave",
-   "motor": "servidor",
+   "motor": "ambos",
    "origen": "paquete",
    "recomendacion": "Subirlo otra vez en Certificados, con la clave que vino con él.",
    "tecnica": "El .p12 no abre con la clave guardada, o está incompleto.",
@@ -885,6 +900,7 @@
   {
    "codigo": "IPA-001",
    "componente": "paquete",
+   "en_la_app": "Consigue otra vez el archivo: este está dañado o no es de una app para tu iPhone.",
    "gravedad": "grave",
    "motor": "ambos",
    "origen": "paquete",
@@ -895,6 +911,7 @@
   {
    "codigo": "IPA-002",
    "componente": "paquete",
+   "en_la_app": "Instálala otra vez y quita esa extensión cuando AleStore pregunte por ellas. Si la app es tuya, corrige su identificador.",
    "gravedad": "grave",
    "motor": "ambos",
    "origen": "apple",
@@ -945,6 +962,7 @@
   {
    "codigo": "CERT-003",
    "componente": "certificado",
+   "en_la_app": "Sal de tu cuenta de Apple en Ajustes y vuelve a entrar para conseguir otro certificado. Después firma la app otra vez.",
    "gravedad": "grave",
    "motor": "ambos",
    "origen": "apple",
@@ -975,6 +993,7 @@
   {
    "codigo": "VERIFY-001",
    "componente": "verificación",
+   "en_la_app": "Vuelve a firmarla. Si se repite, comparte su informe de firma.",
    "gravedad": "grave",
    "motor": "ambos",
    "origen": "alestore",
@@ -995,6 +1014,7 @@
   {
    "codigo": "VERIFY-004",
    "componente": "verificación",
+   "en_la_app": "Vuelve a firmarla. Si se repite, comparte su informe de firma.",
    "gravedad": "grave",
    "motor": "ambos",
    "origen": "apple",
@@ -1005,6 +1025,7 @@
   {
    "codigo": "VERIFY-005",
    "componente": "verificación",
+   "en_la_app": "Vuelve a firmarla. Si el perfil lo pusiste tú, revisa que cubra todas sus partes.",
    "gravedad": "grave",
    "motor": "ambos",
    "origen": "apple",
@@ -1015,6 +1036,7 @@
   {
    "codigo": "VERIFY-006",
    "componente": "verificación",
+   "en_la_app": "Vuelve a firmarla. Si se repite, es un error del motor: comparte su informe de firma.",
    "gravedad": "grave",
    "motor": "ambos",
    "origen": "alestore",
@@ -1025,6 +1047,7 @@
   {
    "codigo": "VERIFY-007",
    "componente": "firma",
+   "en_la_app": "Si la app funciona, no hace falta nada. Compartir su informe de firma ayuda a corregirlo.",
    "gravedad": "aviso",
    "motor": "aparato",
    "origen": "alestore",
@@ -1035,6 +1058,7 @@
   {
    "codigo": "VERIFY-002",
    "componente": "verificación",
+   "en_la_app": "Ábrela y prueba lo que use cada capacidad de la lista.",
    "gravedad": "info",
    "motor": "ambos",
    "origen": "apple",

@@ -676,7 +676,7 @@
 "Fails" = "Falla";
 "WHAT SIGNING CHANGED" = "LO QUE CAMBIÓ LA FIRMA";
 "Compared with the app as it was downloaded." = "Comparada con la app tal como se descargó.";
-"%lld files the same, %lld signed programs" = "%1$lld archivos iguales, %2$lld programas firmados";
+"Files left the same: %lld. Programs signed: %lld." = "Archivos que quedaron iguales: %1$lld. Programas firmados: %2$lld.";
 "The code of its programs is the same as before." = "El código de sus programas es el mismo que antes.";
 "%@ was signed, with something to know" = "%@ quedó firmada, con algo que saber";
 "Tap to see its report." = "Toca para ver su informe.";

@@ -49,7 +49,7 @@
     "partes" : [
       {
         "antes" : {
-          "cdhash" : "fcfa366e06fc356841b4dc0b811eef62efff926b",
+          "cdhash" : "8514c5a7f95fa6020d1a499085941f82c13f486a",
           "certificado" : "Apple Development: Prueba (XXXXX)",
           "equipo" : "ZZZZZ99999",
           "firmado" : true,
@@ -60,7 +60,7 @@
         "clase" : "firmada",
         "codigo_intacto" : true,
         "despues" : {
-          "cdhash" : "8057f719faf7bbd0fcb197f6e0ad36612297c8fb",
+          "cdhash" : "2071eb468baf5e22dd980cbd0f56a92c996639c9",
           "certificado" : "Apple Development: Prueba (XXXXX)",
           "equipo" : "PPPPP55555",
           "firmado" : true,
@@ -124,7 +124,7 @@
         "casillas_rotas" : [
 
         ],
-        "cdhash" : "8057f719faf7bbd0fcb197f6e0ad36612297c8fb",
+        "cdhash" : "2071eb468baf5e22dd980cbd0f56a92c996639c9",
         "der" : true,
         "der_formato" : "anterior",
         "der_igual" : true,
@@ -140,7 +140,7 @@
       "paquete" : "",
       "perfil" : {
         "equipo" : "PPPPP55555",
-        "expira" : 1799213333,
+        "expira" : 1799214807,
         "id_app" : "PPPPP55555.com.ejemplo.notas.PPPPP55555",
         "no_autoriza" : [
 

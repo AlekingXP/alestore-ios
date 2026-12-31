@@ -55,7 +55,7 @@
         "clase" : "firmada",
         "codigo_intacto" : true,
         "despues" : {
-          "cdhash" : "fd044b60cd9d001f4c602602af361d5c23799414",
+          "cdhash" : "c00826f7ce626ceeb883c6a10529932e3dd19342",
           "certificado" : "Apple Development: Prueba (XXXXX)",
           "equipo" : "ABCDE12345",
           "firmado" : true,
@@ -101,10 +101,10 @@
       "clave" : "",
       "codigo" : "ENT-001",
       "componente" : "analizador",
-      "detalle" : "No trae entitlements.",
+      "detalle" : "Llegó sin permisos en su firma.",
       "gravedad" : "aviso",
       "parte" : "",
-      "recomendacion" : "Subir el paquete ya firmado por quien lo compila, o una compilación con firma local, para que sus permisos vengan dentro.",
+      "recomendacion" : "Es lo normal en una app que llega sin firma. Si algo no le funciona, como los avisos o su widget, busca una copia que conserve la firma de quien la hizo.",
       "tecnica" : "Llegó sin firma, o con una firma local que no trae entitlements, así que no declara qué pide. Una app firmada por Apple o por su autor siempre trae alguno. Solo se ven indicios en su código y en su Info.plist.",
       "usuario" : "No se pudieron leer las capacidades que esta parte necesita."
     },
@@ -115,7 +115,7 @@
       "detalle" : "",
       "gravedad" : "info",
       "parte" : "",
-      "recomendacion" : "Renovar la firma antes de que venza. Lo que dependa de una capacidad de pago no funciona con este perfil.",
+      "recomendacion" : "Hay que renovarla cada siete días. Lo que dependa de una capacidad de pago no funciona con esta cuenta.",
       "tecnica" : "Dura 7 días y solo sirve en los aparatos registrados. Los grupos que trae llevan el sufijo del equipo, y no trae las capacidades que Apple reserva a las cuentas de pago.",
       "usuario" : "El perfil es de una cuenta gratuita de Apple."
     },
@@ -150,7 +150,7 @@
         "casillas_rotas" : [
 
         ],
-        "cdhash" : "fd044b60cd9d001f4c602602af361d5c23799414",
+        "cdhash" : "c00826f7ce626ceeb883c6a10529932e3dd19342",
         "der" : true,
         "der_formato" : "anterior",
         "der_igual" : true,
@@ -166,7 +166,7 @@
       "paquete" : "",
       "perfil" : {
         "equipo" : "ABCDE12345",
-        "expira" : 1799213333,
+        "expira" : 1799214808,
         "id_app" : "ABCDE12345.com.prueba.indicios.ABCDE12345",
         "no_autoriza" : [
 

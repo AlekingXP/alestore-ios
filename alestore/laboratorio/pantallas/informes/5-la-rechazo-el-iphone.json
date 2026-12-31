@@ -50,7 +50,7 @@
       "codigo" : "GROUP-006",
       "id" : "grupos",
       "nombre" : "App Groups",
-      "nota" : "La firma lleva el grupo con el nombre que le dio la cuenta: «group.com.ejemplo.agenda» → «group.com.ejemplo.agenda.ABCDE12345».",
+      "nota" : "En la cuenta, «group.com.ejemplo.agenda» se llama «group.com.ejemplo.agenda.ABCDE12345».",
       "parte" : "",
       "pedido" : [
         "group.com.ejemplo.agenda"
@@ -76,7 +76,7 @@
       "codigo" : "GROUP-006",
       "id" : "grupos",
       "nombre" : "App Groups",
-      "nota" : "La firma lleva el grupo con el nombre que le dio la cuenta: «group.com.ejemplo.agenda» → «group.com.ejemplo.agenda.ABCDE12345».",
+      "nota" : "En la cuenta, «group.com.ejemplo.agenda» se llama «group.com.ejemplo.agenda.ABCDE12345».",
       "parte" : "PlugIns/widget.appex",
       "pedido" : [
         "group.com.ejemplo.agenda"
@@ -109,7 +109,7 @@
     "partes" : [
       {
         "antes" : {
-          "cdhash" : "27e67ff0b242b349ec3c07558ac31a481bddeff4",
+          "cdhash" : "2adac6b53dda61ee57c1b01dc9f4b63bcda1ca97",
           "certificado" : "Apple Development: Prueba (XXXXX)",
           "equipo" : "ZZZZZ99999",
           "firmado" : true,
@@ -120,7 +120,7 @@
         "clase" : "firmada",
         "codigo_intacto" : true,
         "despues" : {
-          "cdhash" : "06474ae6c3dece4a02f2d8af4ee60dc7079ddea2",
+          "cdhash" : "c61ba71a4a306074c8220e360d1e1313a5499f4b",
           "certificado" : "Apple Development: Prueba (XXXXX)",
           "equipo" : "ABCDE12345",
           "firmado" : true,
@@ -164,7 +164,7 @@
       },
       {
         "antes" : {
-          "cdhash" : "086cba5fa5aef75106e061189639cb4d3f899d13",
+          "cdhash" : "baaba7febe8caec42ac552d9dc2de45dc32c4f06",
           "certificado" : "Apple Development: Prueba (XXXXX)",
           "equipo" : "ZZZZZ99999",
           "firmado" : true,
@@ -175,7 +175,7 @@
         "clase" : "firmada",
         "codigo_intacto" : true,
         "despues" : {
-          "cdhash" : "a46907f0e22634aa4e0db7cdeddd945c40b007da",
+          "cdhash" : "fc72401b99be541c817ad87fbc201d2b5498ed4b",
           "certificado" : "Apple Development: Prueba (XXXXX)",
           "equipo" : "ABCDE12345",
           "firmado" : true,
@@ -232,10 +232,10 @@
       "clave" : "com.apple.security.application-groups",
       "codigo" : "GROUP-006",
       "componente" : "firma",
-      "detalle" : "La firma lleva el grupo con el nombre que le dio la cuenta: «group.com.ejemplo.agenda» → «group.com.ejemplo.agenda.ABCDE12345».",
+      "detalle" : "En la cuenta, «group.com.ejemplo.agenda» se llama «group.com.ejemplo.agenda.ABCDE12345».",
       "gravedad" : "aviso",
       "parte" : "",
-      "recomendacion" : "Probar en el iPhone lo que la app comparte con su widget o sus extensiones. Si el código es tuyo, haz que lea el grupo desde sus permisos.",
+      "recomendacion" : "Si la app no encuentra lo que comparte con su widget, es por esto. Si la hiciste tú, haz que lea el nombre del grupo desde su firma.",
       "tecnica" : "El perfil autoriza el grupo con el sufijo del equipo y la firma lleva ese. Para iOS es otro grupo: la app lo encuentra si lee su grupo desde sus permisos, y no si lo busca por el nombre fijo.",
       "usuario" : "La firma lleva el grupo con el nombre que le dio la cuenta, no con el que la app pide."
     },
@@ -243,10 +243,10 @@
       "clave" : "com.apple.security.application-groups",
       "codigo" : "GROUP-006",
       "componente" : "firma",
-      "detalle" : "La firma lleva el grupo con el nombre que le dio la cuenta: «group.com.ejemplo.agenda» → «group.com.ejemplo.agenda.ABCDE12345».",
+      "detalle" : "En la cuenta, «group.com.ejemplo.agenda» se llama «group.com.ejemplo.agenda.ABCDE12345».",
       "gravedad" : "aviso",
       "parte" : "PlugIns/widget.appex",
-      "recomendacion" : "Probar en el iPhone lo que la app comparte con su widget o sus extensiones. Si el código es tuyo, haz que lea el grupo desde sus permisos.",
+      "recomendacion" : "Si la app no encuentra lo que comparte con su widget, es por esto. Si la hiciste tú, haz que lea el nombre del grupo desde su firma.",
       "tecnica" : "El perfil autoriza el grupo con el sufijo del equipo y la firma lleva ese. Para iOS es otro grupo: la app lo encuentra si lee su grupo desde sus permisos, y no si lo busca por el nombre fijo.",
       "usuario" : "La firma lleva el grupo con el nombre que le dio la cuenta, no con el que la app pide."
     },
@@ -257,7 +257,7 @@
       "detalle" : "",
       "gravedad" : "info",
       "parte" : "",
-      "recomendacion" : "Renovar la firma antes de que venza. Lo que dependa de una capacidad de pago no funciona con este perfil.",
+      "recomendacion" : "Hay que renovarla cada siete días. Lo que dependa de una capacidad de pago no funciona con esta cuenta.",
       "tecnica" : "Dura 7 días y solo sirve en los aparatos registrados. Los grupos que trae llevan el sufijo del equipo, y no trae las capacidades que Apple reserva a las cuentas de pago.",
       "usuario" : "El perfil es de una cuenta gratuita de Apple."
     },
@@ -268,7 +268,7 @@
       "detalle" : "Ese iPhone no está en el perfil.",
       "gravedad" : "grave",
       "parte" : "",
-      "recomendacion" : "Registrar el iPhone en la cuenta, generar otra vez el perfil y subirlo.",
+      "recomendacion" : "Sal de tu cuenta de Apple en Ajustes y vuelve a entrar: al entrar, AleStore registra este iPhone. Después firma la app otra vez.",
       "tecnica" : "Su identificador no está en ProvisionedDevices.",
       "usuario" : "Ese iPhone no está en el perfil."
     }
@@ -292,7 +292,7 @@
         "casillas_rotas" : [
 
         ],
-        "cdhash" : "06474ae6c3dece4a02f2d8af4ee60dc7079ddea2",
+        "cdhash" : "c61ba71a4a306074c8220e360d1e1313a5499f4b",
         "der" : true,
         "der_formato" : "anterior",
         "der_igual" : true,
@@ -308,7 +308,7 @@
       "paquete" : "",
       "perfil" : {
         "equipo" : "ABCDE12345",
-        "expira" : 1799213333,
+        "expira" : 1799214808,
         "id_app" : "ABCDE12345.com.ejemplo.agenda.ABCDE12345",
         "no_autoriza" : [
 
@@ -403,7 +403,7 @@
         "casillas_rotas" : [
 
         ],
-        "cdhash" : "a46907f0e22634aa4e0db7cdeddd945c40b007da",
+        "cdhash" : "fc72401b99be541c817ad87fbc201d2b5498ed4b",
         "der" : true,
         "der_formato" : "anterior",
         "der_igual" : true,
@@ -419,7 +419,7 @@
       "paquete" : "PlugIns/widget.appex",
       "perfil" : {
         "equipo" : "ABCDE12345",
-        "expira" : 1799213334,
+        "expira" : 1799214808,
         "id_app" : "ABCDE12345.com.ejemplo.agenda.ABCDE12345.widget",
         "no_autoriza" : [
 

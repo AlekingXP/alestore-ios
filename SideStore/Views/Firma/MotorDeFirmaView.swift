@@ -80,6 +80,7 @@ struct MotorDeFirmaView: View
         HStack(spacing: 12) {
             Image(systemName: EstadoDeFirma.icono(x.estado))
                 .foregroundColor(EstadoDeFirma.color(x.estado))
+                .frame(width: 24)
                 .accessibilityLabel(Text(EstadoDeFirma.texto(x.estado)))
             VStack(alignment: .leading, spacing: 2) {
                 Text(x.app.nombre)
