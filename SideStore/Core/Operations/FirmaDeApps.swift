@@ -27,8 +27,69 @@ extension Firma
         return Archivador(carpeta: raiz.appendingPathComponent("InformesDeFirma", isDirectory: true))
     }
     
+    /// Sin su grupo, AleStore guardó informes en su carpeta privada. Cuando el grupo vuelve, se juntan: sin su informe, a una app no se le revisan las
+    /// renovaciones.
+    static func juntarInformes()
+    {
+        guard FileManager.default.altstoreSharedDirectory != nil else { return }
+        let sueltos = Archivador(carpeta: FileManager.default.applicationSupportDirectory.appendingPathComponent("InformesDeFirma", isDirectory: true))
+        guard sueltos.carpeta.standardizedFileURL != Self.informes.carpeta.standardizedFileURL else { return }
+        for x in sueltos.todos()
+        {
+            if Self.informes.uno(x.id).map({ $0.cuando < x.cuando }) ?? true { guard (try? Self.informes.guardar(x)) != nil else { continue } }
+            sueltos.borrar(x.id)
+        }
+    }
+    
     /// Las extensiones de una app se renuevan a la vez y anotan en el mismo informe.
     fileprivate static let candadoDeInformes = NSLock()
+    
+    /// Cambia el informe de lo que está instalado, si lo hay. Devuelve si lo había.
+    @discardableResult
+    static func anotar(en app: String, _ cambia: (inout Informe) -> Void) -> Bool
+    {
+        return Self.candadoDeInformes.withLock {
+            guard var x = Self.informes.uno(app) else { return false }
+            cambia(&x)
+            try? Self.informes.guardar(x)
+            return true
+        }
+    }
+    
+    /// La app se renovó: sigue firmada como estaba, con perfiles nuevos. El informe tiene que decir hasta cuándo.
+    static func renovado(app: String, perfiles: [Data])
+    {
+        let nuevos = perfiles.compactMap { Perfil($0) }
+        Self.anotar(en: app) { x in
+            x.renovada = Date()
+            x.expira = nuevos.compactMap(\.expira).min() ?? x.expira
+            for i in x.partes.indices
+            {
+                guard x.partes[i].perfil != nil, let id = x.partes[i].identificador, let q = nuevos.first(where: { Self.cubre($0.idApp, id) }) else { continue }
+                x.partes[i].perfil?.nombre = q.nombre
+                x.partes[i].perfil?.expira = q.expira.map { Int64($0.timeIntervalSince1970) }
+                x.partes[i].perfil?.vencido = q.vencido()
+            }
+            x.hallazgos.removeAll { ["PROFILE-001", "PROFILE-002", "PROFILE-008", "GROUP-015"].contains($0.codigo) }
+        }
+        Self.informes.intentos.borrar(app)
+    }
+    
+    /// AleStore se cierra mientras se instala a sí misma, sin saber cómo acabó. Lo sabe al volver a abrirse.
+    static func cerrarElSuyo(instalada: Bool)
+    {
+        guard var x = Self.informes.intentos.uno(Bundle.Info.activeBundleIdentifier), x.instalada == nil, x.rechazo == nil else { return }
+        if instalada
+        {
+            x.instalada = true
+            if (try? Self.informes.guardar(x)) != nil { Self.informes.intentos.borrar(x.id) }
+        }
+        else
+        {
+            x.anotar(rechazo: "La instalación no terminó: sigue la AleStore de antes.", quien: "sin_saber")
+            try? Self.informes.intentos.guardar(x)
+        }
+    }
     
     /// Una app quedó instalada con algo que contar. El objeto es el identificador de su informe.
     static let hayInforme = Notification.Name("AleStoreHayInformeDeFirma")
@@ -76,10 +137,14 @@ extension InstallAppOperationContext
     /// Lo que se está firmando es la copia de respaldo, que entra un momento en el lugar de la app para leer sus datos.
     var firmaElRespaldo: Bool { self.targetAppBundle?.fileURL.path.contains("/SideBackup-") == true }
     
-    /// La app tal como se descargó, si se guardó.
+    /// Los pasos de esta operación meten un momento al ayudante en el lugar de la app.
+    var llevaAyudante: Bool { self.pipelineSteps.contains { $0.step == .stageBackupApp } }
+    
+    /// La app tal como se descargó, si se guardó. Del ayudante, tal como sale de AleStore.
     var appOriginal: URL?
     {
-        guard !self.firmaElRespaldo, let huella = self.appBundleFingerprint else { return nil }
+        if self.firmaElRespaldo { return self.originalDelAyudante }
+        guard let huella = self.appBundleFingerprint else { return nil }
         let sitio = InstalledApp.payloadURL(forSignature: huella)
         return FileManager.default.fileExists(atPath: sitio.path) ? sitio : nil
     }
@@ -167,6 +232,10 @@ extension InstallAppOperationContext
     /// Los grupos que llevan en su firma la app instalada y sus extensiones, con el nombre que les dio la cuenta.
     func gruposInstalados(app: String) -> [String]
     {
+        if app.isAltStoreAppID
+        {
+            return Set((ALTApplication(fileURL: Bundle.Info.activeBundleURL)?.allAppBundles ?? []).flatMap { $0.entitlements[.appGroups] as? [String] ?? [] }).sorted()
+        }
         let sitio = self.carpeta(de: app).appendingPathComponent("Entitlements")
         let partes = ((try? FileManager.default.contentsOfDirectory(at: sitio, includingPropertiesForKeys: nil)) ?? []).filter { $0.pathExtension == "plist" }
         return Set(partes.flatMap { (try? Data(contentsOf: $0)).flatMap(Firma.Valor.diccionario(plist:))?[Firma.grupos]?.textos ?? [] }).sorted()
@@ -177,14 +246,74 @@ extension InstallAppOperationContext
     /// Si en esta firma nadie las miró (el motor anterior no lo hace), se queda guardado lo que había.
     func guardarDecisiones(app: String) throws { if let x = self.decisiones { try Firma.guardar(x, app: app) } }
     
-    /// Cierra el informe con lo que pasó al instalar, y avisa si hay algo que la persona deba saber.
-    func cerrarInforme(error: Error?)
+    /// La app quedó instalada: su informe pasa a ser el de lo que hay en el teléfono. Avisa si hay algo que la persona deba saber.
+    func cerrarInforme()
     {
         guard var x = self.informeDeFirma else { return }
-        if let error { x.anotar(rechazo: "\(error)") } else { x.instalada = true }
+        x.instalada = true
         self.informeDeFirma = x
-        try? Firma.informes.guardar(x)
-        if error == nil, [.advertencias, .bloqueado].contains(x.resumen) { Firma.avisar(x.id) }
+        guard (try? Firma.informes.guardar(x)) != nil else { return }
+        Firma.informes.intentos.borrar(x.id)
+        if [.advertencias, .bloqueado].contains(x.resumen) { Firma.avisar(x.id) }
+    }
+    
+    /// Qué se intentó y por qué no salió. Va aparte: el informe de la app instalada sigue siendo el de la que está puesta.
+    func anotarIntento(_ error: Error) async
+    {
+        let quien = Firma.quienLoDijo(error)
+        guard quien != "cancelada" else { return }
+        // renovar corre sola todos los días: un corte de la conexión no es un diagnóstico de la app
+        if self.soloRenueva, !(error is Firma.NoSePudo) { return }
+        
+        var x: Firma.Informe
+        if let ya = self.informeDeFirma { x = ya } else { x = await self.informeDeIntento() }
+        if let e = error as? Firma.NoSePudo
+        {
+            if !x.hallazgos.contains(where: { $0.codigo == e.codigo }) { x.anotar(Firma.Hallazgo(e.codigo, detalle: e.detalle)) }
+            if x.bien == nil, Firma.bloquea(e.codigo) { x.bien = false }
+        }
+        else { x.anotar(rechazo: "\(error)", quien: quien) }
+        x.clasificacion = Firma.clasificar(x.hallazgos)
+        self.informeDeFirma = x
+        try? Firma.informes.intentos.guardar(x)
+    }
+    
+    /// Lo que se sabe de una app que ni siquiera llegó a firmarse.
+    private func informeDeIntento() async -> Firma.Informe
+    {
+        let equipo = try? await AuthManager.shared.getAuthenticatedTeam()
+        let (parte, info) = (self.targetAppBundle, self.targetAppBundle?.infoPlist["CFBundleShortVersionString"] as? String ?? "")
+        let firmado = await self.instalada()?.partes[0] ?? self.targetBundleIdentifier
+        var x = Firma.Informe(version: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "", cuando: Date(), operacion: self.queSeHace,
+                              cuenta: Firma.cuenta(equipo), equipo: equipo?.identifier ?? "",
+                              app: .init(nombre: parte?.name ?? self.bundleIdentifier, version: info, identificador: self.bundleIdentifier, identificadorFirmado: firmado, firmada: !(parte?.entitlements.isEmpty ?? true)))
+        x.firmoCon = UserDefaults.standard.usaMotorAnterior ? "anterior" : "alestore"
+        x.hallazgos = self.registroDeFirma.hallazgos
+        return x
+    }
+    
+    /// La operación, con la palabra del informe.
+    var queSeHace: String
+    {
+        switch self.operacion
+        {
+        case .refresh?: return "renovar"
+        case .backup?: return "respaldar"
+        case .restore?: return "restaurar"
+        case .activate?: return "activar"
+        case .deactivate?: return "desactivar"
+        case .resign?: return "firmar"
+        default: return self.pipelineSteps.contains { $0.step == .downloadApp } ? "instalar" : self.soloRenueva ? "renovar" : "firmar"
+        }
+    }
+    
+    /// Lo firmado, si se puede instalar. Todo paso que saca la app de aquí (empaquetarla, exportarla, mandarla, instalarla) lo pide antes.
+    @discardableResult
+    func exigirAprobada() throws -> ALTApplication
+    {
+        guard let x = self.resignedAppBundle, let aprobada = self.aprobada else { throw Firma.NoSePudo(codigo: "VERIFY-001", detalle: "") }
+        try aprobada.comprobar(x.fileURL)
+        return x
     }
     
     /// El perfil que la persona puso a mano no pasa por el portal. Antes de renovar con él, lo mismo que con los de Apple: que sirva para lo instalado.
@@ -195,56 +324,155 @@ extension InstallAppOperationContext
         for parte in partes
         {
             guard let instalado = self.permisosInstalados(app: partes[0], parte: parte) else { continue }
-            try self.revisarRenovacion(app: partes[0], parte: parte, instalado: instalado, trae: Firma.Valor.diccionario(perfil.entitlements))
+            try self.revisarRenovacion(app: partes[0], parte: parte, instalado: instalado, perfil: perfil)
         }
     }
     
-    /// Al renovar solo cambia el perfil. Si el nuevo no autoriza algo que la app instalada ya lleva, dejaría de abrir cuando venza el viejo: antes
-    /// que dar por buena esa renovación, se detiene y se dice. El perfil viejo sigue puesto, así que hay tiempo de volver a firmarla.
-    /// Solo se mira en las apps con informe, porque de las demás no se sabe con certeza qué llevan, y en AleStore, que se lee a sí misma.
-    func revisarRenovacion(app: String, parte: String, instalado: [String: Firma.Valor], trae: [String: Firma.Valor]) throws
+    /// El certificado con que está firmada la app instalada, si se guardó. AleStore lo lee del programa que está corriendo.
+    private func certificadoInstalado(app: String) -> Data?
     {
+        if app.isAltStoreAppID { return Firma.programa(de: Bundle.Info.activeBundleURL)?.certificado?.der }
+        return (self.installedApp?.signingCertificateURL).flatMap { try? Data(contentsOf: $0) }.flatMap { Firma.Certificado(der: $0) }?.der
+    }
+    
+    /// Al renovar solo cambia el perfil. Si el nuevo no autoriza algo que la app instalada ya lleva, o no trae el certificado con que está firmada, dejaría de
+    /// abrir cuando venza el viejo: antes que dar por buena esa renovación, se detiene y se dice. El perfil viejo sigue puesto, así que hay tiempo de volver a
+    /// firmarla. De las apps sin informe, puestas por una versión vieja, no se sabe con certeza qué llevan: esas se renuevan, y queda dicho.
+    func revisarRenovacion(app: String, parte: String, instalado: [String: Firma.Valor], perfil: ALTProvisioningProfile) throws
+    {
+        let trae = Firma.Valor.diccionario(perfil.entitlements)
+        let codigos = ["PROFILE-001", "PROFILE-002", "PROFILE-008", "GROUP-015"]
         let sobran = instalado.filter { !Firma.autoriza($0.value, da: trae[$0.key]) }.keys.sorted()
-        let esDeOtra = sobran.contains("application-identifier"), codigos = ["PROFILE-001", "PROFILE-008"]
-        let detalle = esDeOtra ? "La parte es \(parte) y el perfil es de \(trae["application-identifier"]?.comoTexto ?? "otra")."
-            : "No autoriza \(sobran.map { Firma.Contrato.capacidad(de: $0)?.nombre ?? $0 }.joined(separator: ", "))."
-        let falla = Firma.NoSePudo(codigo: codigos[esDeOtra ? 0 : 1], detalle: detalle)
-        let hayInforme = Firma.candadoDeInformes.withLock { () -> Bool in
-            guard var x = Firma.informes.uno(app) else { return false }
-            // lo que dijo la renovación anterior de esta parte ya no cuenta: vale lo que pase ahora
-            let ahora = x.hallazgos.filter { !codigos.contains($0.codigo) || $0.parte != parte } + (sobran.isEmpty ? [] : [Firma.Hallazgo(falla.codigo, parte: parte, detalle: detalle)])
-            if ahora != x.hallazgos
-            {
-                x.hallazgos = ahora
-                try? Firma.informes.guardar(x)
-            }
-            return true
-        }
-        if hayInforme || app.isAltStoreAppID, !sobran.isEmpty { throw falla }
-    }
-    
-    /// El ayudante deja el respaldo en la carpeta del grupo de AleStore. Firmado con otra cuenta, o con un perfil puesto a mano que no trae ese grupo, lo
-    /// deja donde ella no lo ve: al desactivar, la app se quitaba y sus datos se perdían.
-    func comprobarAyudante(_ perfiles: [ALTProvisioningProfile]) throws
-    {
-        let trae = perfiles.flatMap { $0.entitlements[.appGroups] as? [String] ?? [] }
-        if let suyo = Bundle.main.altstoreAppGroup, trae.contains(suyo) { return }
-        throw Firma.NoSePudo(codigo: "GROUP-010", detalle: "AleStore guarda los respaldos en «\(Bundle.main.altstoreAppGroup ?? "ninguno")», y el perfil trae \(trae.isEmpty ? "ninguno" : trae.joined(separator: ", ")).")
-    }
-    
-    /// Lo que un respaldo recién restaurado traía de grupos que la app no lleva en su firma. Queda dicho en su informe.
-    func sinRestaurar(en respaldo: URL) -> [String]
-    {
-        let grupos = (self.resignedAppBundle?.allAppBundles ?? []).flatMap { $0.entitlements[.appGroups] as? [String] ?? [] }
-        let carpetas = (try? FileManager.default.contentsOfDirectory(atPath: respaldo.path)) ?? []
-        let quedan = GruposDeRespaldo.sinDueno(grupos, carpetas).filter { !((try? FileManager.default.contentsOfDirectory(atPath: respaldo.appendingPathComponent($0).path)) ?? []).isEmpty }
-        if !quedan.isEmpty, let id = self.resignedAppBundle?.bundleIdentifier, var x = Firma.informes.uno(id)
+        let grupos = (tenia: instalado[Firma.grupos]?.textos ?? [], trae: trae[Firma.grupos]?.textos ?? [])
+        let perdidos = grupos.tenia.filter { x in !grupos.trae.contains { Firma.pasa(x, $0) } }
+        
+        var falla: Firma.NoSePudo?
+        if sobran.contains("application-identifier")
         {
-            x.hallazgos.append(Firma.Hallazgo("GROUP-010", clave: Firma.grupos, detalle: "La app quedó sin \(quedan.joined(separator: ", ")). Lo que compartía ahí sigue en su respaldo."))
-            try? Firma.informes.guardar(x)
-            Firma.avisar(id)
+            falla = Firma.NoSePudo(codigo: "PROFILE-001", detalle: "La parte es \(parte) y el perfil es de \(trae["application-identifier"]?.comoTexto ?? "otra").")
         }
-        return quedan
+        else if let suyo = self.certificadoInstalado(app: app), let q = Firma.Perfil(perfil.data), !q.certificados.contains(suyo)
+        {
+            falla = Firma.NoSePudo(codigo: "PROFILE-002", detalle: "La app instalada está firmada con un certificado que ya no está en su perfil. Vuelve a firmarla.")
+        }
+        // el mismo grupo con otro nombre: para el iPhone son dos carpetas
+        else if let x = perdidos.first, let y = grupos.trae.first(where: { GruposDeRespaldo.sinEquipo($0) == GruposDeRespaldo.sinEquipo(x) })
+        {
+            falla = Firma.NoSePudo(codigo: "GROUP-015", detalle: "Era «\(x)», y ahora sería «\(y)».")
+        }
+        else if !sobran.isEmpty
+        {
+            let que = sobran.map { $0 == Firma.grupos ? "App Groups (\(perdidos.joined(separator: ", ")))" : Firma.Contrato.capacidad(de: $0)?.nombre ?? $0 }
+            falla = Firma.NoSePudo(codigo: "PROFILE-008", detalle: "No autoriza \(que.joined(separator: ", ")).")
+        }
+        
+        let hayInforme = Firma.anotar(en: app) { x in
+            // lo que dijo la renovación anterior de esta parte ya no cuenta: vale lo que pase ahora
+            x.hallazgos.removeAll { codigos.contains($0.codigo) && $0.parte == parte }
+        }
+        guard let falla else { return }
+        if hayInforme || app.isAltStoreAppID { throw falla }
+        self.registroDeFirma.anotar(Firma.Hallazgo("ENT-002", parte: parte, detalle: "\(falla.detalle) Si deja de abrir, vuelve a firmarla."))
+    }
+    
+    /// El ayudante lee los datos de la app y los deja en la carpeta del grupo de AleStore. Sin ese grupo los dejaría donde ella no los ve; sin uno de los de la
+    /// app, lo que comparte ahí no entraría en el respaldo, y el iPhone borraría su carpeta al quitarla. Se mira en el perfil antes de firmar y en la firma después.
+    func comprobarAyudante(_ grupos: [String]) async throws
+    {
+        guard let suyo = Bundle.main.altstoreAppGroup, grupos.contains(suyo) else
+        {
+            throw Firma.NoSePudo(codigo: "GROUP-010", detalle: "AleStore guarda los respaldos en «\(Bundle.main.altstoreAppGroup ?? "ninguno")», y el ayudante llevaría \(grupos.isEmpty ? "ninguno" : grupos.joined(separator: ", ")).")
+        }
+        if let raro = grupos.first(where: { Firma.marcador($0, grupo: true) }) { throw Firma.NoSePudo(codigo: "GROUP-010", detalle: "Trae un hueco que nadie rellenó: \(raro).") }
+        // una app desactivada no está en el teléfono: lo que no quepa sigue en su respaldo, y se dice al terminar
+        guard self.estabaPuesta, let app = await self.instalada()?.partes[0] else { return }
+        let faltan = self.gruposInstalados(app: app).filter { !grupos.contains($0) }
+        if !faltan.isEmpty { throw Firma.NoSePudo(codigo: "GROUP-010", detalle: "Le faltaría \(faltan.joined(separator: ", ")), que la app sí tiene.") }
+    }
+    
+    /// Las carpetas de un respaldo, con algo dentro, de grupos que la app no lleva en su firma.
+    func sinDueno(en respaldo: URL) -> [String]
+    {
+        let hay = { (x: URL) in (try? FileManager.default.contentsOfDirectory(atPath: x.path)) ?? [] }
+        let grupos = (self.resignedAppBundle?.allAppBundles ?? []).flatMap { $0.entitlements[.appGroups] as? [String] ?? [] }
+        return GruposDeRespaldo.sinDueno(grupos, hay(respaldo)).filter { !hay(respaldo.appendingPathComponent($0)).isEmpty }
+    }
+    
+    /// Al firmar otra vez una app que está puesta, sus grupos tienen que llamarse igual. Con otro nombre, o sin uno de ellos, el iPhone le da una carpeta vacía y
+    /// borra la de antes. Solo cuentan los que la app sigue pidiendo: si su autor quitó uno, es cosa suya. Si el cambio lo pidió la persona, devuelve lo que hay que
+    /// decirle antes.
+    func compararConLoInstalado(_ e: Firma.Encargo, _ partes: [Firma.Parte]) async throws -> [String]
+    {
+        guard !self.firmaElRespaldo, let app = partes.first(where: { $0.tipo == "app" })?.identificador, await AppsApuntadas.estaPuesta(app) else { return [] }
+        var cambios: [String] = []
+        for (ruta, pide) in e.pedidos.sorted(by: { $0.key < $1.key })
+        {
+            guard let p = partes.first(where: { $0.paquete == ruta && ["app", "extension"].contains($0.tipo) }), let id = p.identificador,
+                  let tenia = self.permisosInstalados(app: app, parte: id)?[Firma.grupos]?.textos else { continue }
+            let (ahora, pedidos) = (p.permisos?[Firma.grupos]?.textos ?? [], pide[Firma.grupos]?.textos ?? [])
+            let base = { (x: String) in Firma.sinSufijo(x, e.perfiles[ruta]?.equipo ?? "", e.origen).lowercased() }
+            for x in tenia where !ahora.contains(x) && pedidos.contains(where: { base($0) == base(x) })
+            {
+                let otro = ahora.first { base($0) == base(x) }
+                if let otro, self.decisiones?.gruposOriginales == true, pedidos.contains(otro)
+                {
+                    let frase = "«\(x)» pasa a llamarse «\(otro)». Para el iPhone es otra carpeta: lo que la app comparte con sus extensiones empieza de cero. Si te importa, haz antes un respaldo y restáuralo después."
+                    if !cambios.contains(frase) { cambios.append(frase) }
+                    continue
+                }
+                throw Firma.NoSePudo(codigo: "GROUP-015", detalle: "La app instalada tiene «\(x)»" + (otro.map { ", y ahora sería «\($0)»." } ?? ", y la firma nueva no lo lleva."))
+            }
+        }
+        return cambios
+    }
+    
+    /// Con qué nombre queda en la firma un grupo que la app pide, si queda.
+    func nombreFinal(del grupo: String, autorizados: [String], equipo: String) -> String?
+    {
+        if let x = self.registroDeFirma.nombres[grupo], autorizados.contains(x) { return x }
+        if autorizados.contains(grupo) { return grupo }
+        return Firma.renombres([grupo], pedidos: [grupo], da: .textos(autorizados), equipo: equipo, origen: self.registroDeFirma.origen).first?.autorizado
+    }
+    
+    /// Si la app se quedaría sin algo de lo que pide, se le dice a la persona qué y por qué antes de que llegue al teléfono. Una sola vez: lo que ya aceptó no se
+    /// vuelve a preguntar. En un respaldo no se pregunta: es la misma app que ya tenía.
+    func aceptarPerdidas(_ x: Firma.Informe, cambios: [String], appName: String) async throws
+    {
+        guard !self.llevaAyudante else { return }
+        let nuevas = x.hallazgos.filter { h in
+            guard Firma.clase(de: h.codigo, parte: h.parte, clave: h.clave) == .parcial else { return false }
+            return !(self.decisiones?.aceptadas ?? []).contains(Self.marca(h))
+        }
+        guard !nuevas.isEmpty || !cambios.isEmpty else { return }
+        let frases = cambios + nuevas.map { h -> String in
+            let que = Firma.Contrato.capacidad(de: h.clave)
+            let donde = h.parte.isEmpty ? "" : " (\((h.parte as NSString).lastPathComponent))"
+            return [que.map { "\($0.nombre)\(donde): \($0.sinElla)" } ?? "\(h.usuario)\(donde)", que == nil ? h.detalle : h.usuario].filter { !$0.isEmpty }.joined(separator: " ")
+        }
+        guard await self.handler.signingHandler.acceptLosses(frases.reduce(into: []) { if !$0.contains($1) { $0.append($1) } }, appName: appName) else { throw OperationError.cancelled }
+        var d = self.decisiones ?? Firma.Decisiones()
+        d.aceptadas = Set((d.aceptadas ?? []) + nuevas.map(Self.marca)).sorted()
+        self.decisiones = d
+    }
+    
+    private static func marca(_ h: Firma.Hallazgo) -> String { [h.codigo, h.parte, h.clave].joined(separator: "|") }
+    
+    /// Lo que no volvió de un respaldo recién restaurado: carpetas de grupos que la app no lleva en su firma, y archivos. Queda dicho en su informe.
+    func anotarVuelta(_ v: Respaldo.Resultado, app: String)
+    {
+        Firma.anotar(en: app) { x in
+            if !v.sinSitio.isEmpty { x.anotar(Firma.Hallazgo("GROUP-018", clave: Firma.grupos, detalle: "Son los de \(v.sinSitio.joined(separator: ", ")).")) }
+            Self.anotar(v.omitidos, en: &x)
+        }
+        if v.entera != true { Firma.avisar(app) }
+    }
+    
+    /// Lo que dijo el respaldo anterior ya no cuenta: vale lo que falte en este.
+    static func anotar(_ omitidos: [Respaldo.Omitido], en x: inout Firma.Informe)
+    {
+        x.hallazgos.removeAll { $0.codigo == "BACKUP-009" }
+        let faltan = Firma.lista(omitidos)
+        if !faltan.isEmpty { x.anotar(Firma.Hallazgo("BACKUP-009", detalle: faltan)) }
     }
     
     /// Los permisos que hay que pedirle a Apple para una parte y poner en su firma.
@@ -252,16 +480,54 @@ extension InstallAppOperationContext
     {
         // al renovar no se firma: el perfil nuevo tiene que autorizar exactamente lo que la app ya lleva
         if self.soloRenueva, let instalado { return instalado }
+        // el ayudante lee los datos compartidos de la app: necesita sus mismos grupos, y nada más de ella
+        if self.firmaElRespaldo { return declara.merging([Firma.grupos: .textos(self.additionalEntitlements[.appGroups] as? [String] ?? [])]) { $1 } }
         
         var pide = self.decisiones?.partes[original]?.aplicar(a: declara) ?? declara
-        // el respaldo lee los datos compartidos de la app: necesita sus mismos grupos
-        if self.firmaElRespaldo, let grupos = self.additionalEntitlements[.appGroups] as? [String] { pide[Firma.grupos] = .textos(grupos) }
+        guard self.esAleStoreDeVerdad else { return self.sinLoDeAleStore(pide, parte: original) }
         // sin su grupo AleStore no abre, y un paquete suyo sin firma no declara ninguno
-        else if self.targetAppBundle?.isAltStoreApp == true, case let suyos = pide[Firma.grupos]?.textos ?? [], !suyos.contains(where: { $0.hasPrefix(Bundle.baseAltStoreAppGroupID) })
+        let suyos = pide[Firma.grupos]?.textos ?? []
+        if !suyos.contains(where: { $0.hasPrefix(Bundle.baseAltStoreAppGroupID) }) { pide[Firma.grupos] = .textos(suyos + [Bundle.baseAltStoreAppGroupID]) }
+        return pide
+    }
+    
+    /// En la carpeta del grupo de AleStore están la cuenta, la base de datos y los respaldos de todas las apps; en su llavero, sus claves. Una app que los pida no
+    /// los recibe, se llame como se llame.
+    private func sinLoDeAleStore(_ pide: [String: Firma.Valor], parte: String) -> [String: Firma.Valor]
+    {
+        var pide = pide
+        for clave in [Firma.grupos, Firma.llavero]
         {
-            pide[Firma.grupos] = .textos(suyos + [Bundle.baseAltStoreAppGroupID])
+            guard let suyos = pide[clave]?.textos else { continue }
+            let quedan = suyos.filter { !Firma.esDeAleStore($0) }
+            guard quedan.count < suyos.count else { continue }
+            pide[clave] = quedan.isEmpty ? nil : .textos(quedan)
+            self.registroDeFirma.anotar(Firma.Hallazgo("ENT-013", clave: clave, detalle: "\(parte) pide \(suyos.filter(Firma.esDeAleStore).joined(separator: ", "))."))
         }
         return pide
+    }
+}
+
+extension Firma
+{
+    /// ¿Es el grupo compartido de una AleStore (la de siempre o la de pruebas), o el de su llavero, con el equipo que sea delante o detrás?
+    static func esDeAleStore(_ x: String) -> Bool
+    {
+        let (suyo, base) = (x.lowercased(), "net.ale-king-xp.alestore")
+        return suyo.hasPrefix(base) || [".", ")", "}"].contains { suyo.contains($0 + base) }
+    }
+    
+    /// Los archivos que un respaldo no pudo llevarse, por su nombre y con su porqué. Lo que se vuelve a crear solo no cuenta.
+    static func lista(_ omitidos: [Respaldo.Omitido]) -> String
+    {
+        let faltan = omitidos.filter(\.necesario)
+        return faltan.prefix(8).map { "\($0.ruta) (\($0.porque))" }.joined(separator: "; ") + (faltan.isEmpty ? "" : faltan.count > 8 ? " y \(faltan.count - 8) más." : ".")
+    }
+    
+    static func cuenta(_ equipo: ALTTeam?) -> String
+    {
+        guard let equipo, equipo.type != .unknown else { return "" }
+        return equipo.type == .free ? "gratuita" : "de_pago"
     }
 }
 
@@ -294,14 +560,21 @@ extension Firma
     static func encargo(_ carpeta: URL, ids: [String: String], context: InstallAppOperationContext, certificado: ALTCertificate, perfiles: [ALTProvisioningProfile]) throws -> Encargo
     {
         var e = Encargo(carpeta: carpeta, original: context.appOriginal, p12: try certificado.exportP12(), perfiles: [:], pedidos: [:])
-        let leidos = perfiles.compactMap { Perfil($0.data) }
+        let leidos = try perfiles.map { x -> Perfil in
+            guard let q = Perfil(x.data) else { throw NoSePudo(codigo: "PROFILE-005", detalle: "Es «\(x.name)».") }
+            return q
+        }
         let unoParaTodo = context.useMainProfile || context.overrideProvisioningProfile != nil
+        let app = ALTApplication(fileURL: carpeta)?.bundleIdentifier ?? ""
+        // firme el motor que firme: con el anterior no se aplican, y así se ve lo que se perdería
+        if !context.firmaElRespaldo { context.cargarDecisiones(app: app) }
         
         for ruta in Self.partesConPerfil(de: carpeta)
         {
             let suya = ruta.isEmpty ? carpeta : carpeta.appendingPathComponent(ruta)
             guard let nueva = ALTApplication(fileURL: suya) else { throw NoSePudo(codigo: "IPA-001", detalle: ruta) }
             let id = nueva.bundleIdentifier
+            if !ruta.isEmpty, !Self.esDe(id, app: app) { throw NoSePudo(codigo: "IPA-002", detalle: "La app es \(app) y la extensión, \(id).") }
             // el exacto antes que un comodín. Nunca el de otra parte, salvo que la persona haya elegido uno solo para todo
             let perfil = leidos.filter { Self.cubre($0.idApp, id) }.min { !$0.idApp.hasSuffix("*") && $1.idApp.hasSuffix("*") } ?? (unoParaTodo ? leidos.first { !$0.idApp.hasSuffix("*") } : nil)
             guard let perfil else { throw NoSePudo(codigo: "PROFILE-001", detalle: "Ningún perfil sirve para \(id).") }
@@ -314,10 +587,17 @@ extension Firma
         
         e.faltas = context.registroDeFirma.faltas
         e.nombres = context.registroDeFirma.nombres
-        if context.targetAppBundle?.isAltStoreApp == true, !context.firmaElRespaldo { e.imprescindible = Bundle.baseAltStoreAppGroupID }
+        e.origen = context.registroDeFirma.origen
+        if context.esAleStoreDeVerdad, !context.firmaElRespaldo { e.imprescindible = Bundle.baseAltStoreAppGroupID }
         e.quitadas = context.registroDeFirma.quitadas
         e.libres = Set(context.customInfoPlistByBundleID.values.flatMap(\.keys)).union(["CFBundleIcons", "CFBundleIcons~original", "CFBundleIcons~ipad~original"])
         e.propios = ["ALTCertificate.p12", "ALTCertificate.der", "AltIcon@1x.png", "AltIcon@2x.png", "AltIcon@3x.png"]
+        // el ayudante entra con el nombre y el icono de la app a la que sustituye
+        if context.firmaElRespaldo
+        {
+            e.libres.insert("CFBundleDisplayName")
+            e.propios.insert("AppIcon.png")
+        }
         return e
     }
     
@@ -332,27 +612,10 @@ extension Firma
             let deLaParte = x.comparacion?.partes.first { $0.tipo == "extension" && $0.ruta.hasPrefix(ruta + "/") }?.antes?.identificador
             guard let id = ruta.isEmpty ? x.app.identificador : deLaParte else { continue }
             var suyo = d.partes[id] ?? AMano(de: [:], a: [:])
-            suyo.pone[Self.grupos] = .textos(Set((suyo.pone[Self.grupos]?.textos ?? []) + grupos).sorted())
+            suyo.anadir(grupos.sorted(), a: Self.grupos)
             d.partes[id] = suyo
         }
         try Self.guardar(d, app: x.app.identificadorFirmado)
-    }
-    
-    /// Lo poco que se puede contar cuando ni siquiera se pudo preparar la firma y la hizo el motor anterior.
-    static func informeSinRevision(_ carpeta: URL, ids: [String: String], context: InstallAppOperationContext, equipo: ALTTeam) -> Informe
-    {
-        let app = Self.leer(carpeta, "Info.plist").flatMap(Valor.diccionario(plist:)) ?? [:]
-        let texto = { (k: String) in app[k]?.comoTexto ?? "" }
-        var x = Informe(version: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "", cuando: Date(),
-                        operacion: context.pipelineSteps.contains { $0.step == .downloadApp } ? "instalar" : "firmar",
-                        cuenta: equipo.type == .free ? "gratuita" : equipo.type == .unknown ? "" : "de_pago", equipo: equipo.identifier,
-                        app: .init(nombre: context.targetAppBundle?.name ?? texto("CFBundleName"), version: texto("CFBundleShortVersionString"),
-                                   identificador: ids[""] ?? context.bundleIdentifier, identificadorFirmado: texto("CFBundleIdentifier"), firmada: false))
-        x.firmoCon = "anterior"
-        x.hallazgos = context.registroDeFirma.hallazgos
-        // sin revisar no se puede decir que salió bien
-        if !x.hallazgos.contains(where: { $0.codigo == "VERIFY-007" }) { x.hallazgos.append(Hallazgo("VERIFY-007")) }
-        return x
     }
     
     /// El informe de una app recién firmada. Todavía no se sabe qué dirá el iPhone.
@@ -360,31 +623,54 @@ extension Firma
     {
         let app = Self.leer(e.carpeta, "Info.plist").flatMap(Valor.diccionario(plist:)) ?? [:]
         let texto = { (k: String) in app[k]?.comoTexto ?? "" }
-        let gratuita = equipo.type == .free
         
-        var x = Informe(version: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "", cuando: Date(),
-                        operacion: context.pipelineSteps.contains { $0.step == .downloadApp } ? "instalar" : "firmar",
-                        cuenta: gratuita ? "gratuita" : equipo.type == .unknown ? "" : "de_pago", equipo: equipo.identifier,
+        var x = Informe(version: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "", cuando: Date(), operacion: context.queSeHace,
+                        cuenta: Self.cuenta(equipo), equipo: equipo.identifier,
                         app: .init(nombre: context.targetAppBundle?.name ?? texto("CFBundleName"), version: texto("CFBundleShortVersionString"),
                                    identificador: ids[""] ?? context.bundleIdentifier, identificadorFirmado: texto("CFBundleIdentifier"),
                                    firmada: r.comparacion?.partes.first { $0.tipo == "app" }?.antes?.firmado ?? !(e.pedidos[""] ?? [:]).isEmpty),
                         capacidades: r.filas, partes: r.partes, comparacion: r.comparacion, archivos: r.archivos, bien: r.bien)
         
         x.hallazgos = context.registroDeFirma.hallazgos + r.hallazgos
-        if gratuita { x.hallazgos.append(Hallazgo("PROFILE-007")) }
+        if equipo.type == .free { x.hallazgos.append(Hallazgo("PROFILE-007")) }
         for p in r.partes where p.tipo == "app_anidada" { x.hallazgos.append(Hallazgo("IPA-005", parte: p.paquete)) }
+        x.expira = e.perfiles.values.compactMap(\.expira).min()
+        x.grupos = Self.caminos(e, r, context.registroDeFirma)
         
-        // un grupo escrito en el código que nadie declara: es lo que hay detrás de «App Group missing» en una app que llega sin firma
-        if e.pedidos.values.allSatisfy({ $0[Self.grupos] == nil }), !context.firmaElRespaldo
+        if !context.firmaElRespaldo
         {
-            for ruta in e.perfiles.keys
+            // un grupo escrito en el código que esa parte no declara: es lo que hay detrás de «App Group missing» en una app que llega sin firma, y de un widget
+            // vacío. En una app que ya declara alguno solo cuenta el que declara otra de sus partes: las bibliotecas de terceros traen nombres suyos
+            let declarados = Set(e.pedidos.values.flatMap { $0[Self.grupos]?.textos ?? [] })
+            for ruta in e.perfiles.keys.sorted() where (e.pedidos[ruta]?[Self.grupos]?.textos ?? []).isEmpty
             {
                 let suyas = r.partes.filter { ruta.isEmpty ? !$0.ruta.contains(".appex/") : $0.ruta.hasPrefix(ruta + "/") }
-                let escritos = Set(suyas.compactMap { Self.leer(e.carpeta, $0.ruta) }.flatMap(Programa.gruposEscritos(en:))).sorted()
-                if !escritos.isEmpty { x.gruposEscritos[ruta] = escritos }
+                let escritos = Set(suyas.compactMap { Self.leer(e.carpeta, $0.ruta) }.flatMap(Programa.gruposEscritos(en:))).filter { declarados.isEmpty || declarados.contains($0) }.sorted()
+                if escritos.isEmpty { continue }
+                x.gruposEscritos[ruta] = escritos
+                x.hallazgos.append(Hallazgo("GROUP-009", parte: ruta, clave: Self.grupos, detalle: escritos.joined(separator: ", ")))
             }
-            for (ruta, escritos) in x.gruposEscritos.sorted(by: { $0.key < $1.key }) { x.hallazgos.append(Hallazgo("GROUP-009", parte: ruta, clave: Self.grupos, detalle: escritos.joined(separator: ", "))) }
         }
+        x.clasificacion = Self.clasificar(x.hallazgos)
         return x
+    }
+    
+    /// Por dónde pasó cada grupo que pide cada parte: la cuenta, el identificador, el perfil, la firma y el Info.plist. El primer «no» es donde se perdió. Con un
+    /// perfil puesto a mano no se le pregunta nada a Apple, y lo de la cuenta no se sabe.
+    static func caminos(_ e: Encargo, _ r: Resultado, _ registro: Registro) -> [Informe.RutaDeGrupo]?
+    {
+        let filas = e.perfiles.keys.sorted().flatMap { ruta -> [Informe.RutaDeGrupo] in
+            let parte = r.partes.first { $0.paquete == ruta && ["app", "extension"].contains($0.tipo) }
+            let anotados = Self.leer(e.carpeta, (ruta.isEmpty ? "" : ruta + "/") + "Info.plist").flatMap(Valor.diccionario(plist:))?[Self.claveDeGrupos]?.textos ?? []
+            let fila = r.filas.first { $0.parte == ruta && $0.clave == Self.grupos }
+            return (e.pedidos[ruta]?[Self.grupos]?.textos ?? []).map { g in
+                let nombre = fila?.renombres?.first { $0.pedido == g }?.autorizado ?? registro.nombres[g] ?? g
+                let (enLaFirma, codigos) = (parte?.permisos?[Self.grupos]?.textos?.contains(nombre) ?? false, r.hallazgos.filter { $0.parte == ruta && $0.clave == Self.grupos && $0.detalle.contains(g) })
+                return Informe.RutaDeGrupo(parte: ruta, pedido: g, nombre: nombre == g ? nil : nombre, enLaCuenta: registro.cuenta.map { $0.contains(nombre) },
+                                           asignado: parte?.identificador.flatMap(registro.asignados)?.contains(nombre), enElPerfil: e.perfiles[ruta]?.permisos[Self.grupos]?.textos?.contains(nombre) ?? false,
+                                           enLaFirma: enLaFirma, enElInfo: anotados.contains(nombre), codigo: codigos.first { Self.clase(de: $0.codigo, parte: "", clave: $0.clave) != nil }?.codigo ?? codigos.first?.codigo)
+            }
+        }
+        return filas.isEmpty ? nil : filas
     }
 }

@@ -10,6 +10,13 @@ import Foundation
 import CoreData
 
 final class MarkAppInactiveOperation: BasePipelineOperation<InstallAppOperationContext, InstalledApp>, @unchecked Sendable {
+    /// Con `true`, la deja como estaba: al final no se quitó.
+    let active: Bool
+    
+    init(active: Bool = false, context: InstallAppOperationContext) throws {
+        self.active = active
+        try super.init(context: context)
+    }
     
     override func execute(parentProgress: Progress?) async throws -> InstalledApp {
         let startTime = CFAbsoluteTimeGetCurrent()
@@ -25,9 +32,11 @@ final class MarkAppInactiveOperation: BasePipelineOperation<InstallAppOperationC
         
         let backgroundContext = self.context.dbBackgroundContext
         
-        let result = await backgroundContext.perform {
+        let result = try await backgroundContext.perform {
             let installedAppInContext = backgroundContext.object(with: installedApp.objectID) as! InstalledApp
-            installedAppInContext.isActive = false
+            installedAppInContext.isActive = self.active
+            // guardado ya: el paso siguiente la quita del teléfono, y si AleStore se cierra ahí tiene que seguir en la lista con su respaldo
+            if backgroundContext.hasChanges { try backgroundContext.save() }
             return installedAppInContext
         }
         

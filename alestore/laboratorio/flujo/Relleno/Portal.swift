@@ -5,12 +5,8 @@ import SideSign
 /// tiene escritas y las que se ven al usarlo; no es Apple, así que lo que salga bien aquí falta verlo allí.
 final class Portal: @unchecked Sendable
 {
-    struct Rechazo: LocalizedError
-    {
-        let que: String
-        init(_ que: String) { self.que = que }
-        var errorDescription: String? { self.que }
-    }
+    /// Una respuesta del portal, como la da SideSign.
+    private static func no(_ que: String) -> Error { ServerError.underlyingError(code: 35, message: que) }
     
     private struct Cuenta
     {
@@ -26,6 +22,8 @@ final class Portal: @unchecked Sendable
     
     /// Capacidades que Apple no deja activar, las que activa y luego no pone en el perfil, y grupos que ya son de otra persona.
     var (rechaza, calla, ajenos): (Set<String>, Set<String>, Set<String>) = ([], [], [])
+    /// Grupos que acepta unir a un identificador y luego no pone en su perfil. Y si la conexión con Apple se corta al pedirle algo.
+    var (callaGrupos, sinRed): (Set<String>, Bool) = ([], false)
     /// Lo que duran los perfiles que da.
     var dias = 6.0
     
@@ -52,9 +50,9 @@ final class Portal: @unchecked Sendable
     {
         return try self.candado.withLock {
             self.anotado.append("id \(id)")
-            if self.cuentas.contains(where: { $0.key != equipo.identifier && $0.value.ids.contains { $0.bundleIdentifier == id } }) { throw Rechazo("Ese identificador es de otra cuenta.") }
-            if equipo.type == .free, self.cuentas[equipo.identifier, default: .init()].ids.count >= 10 { throw Rechazo("Una cuenta gratuita admite diez identificadores por semana.") }
-            let x = ALTAppID(identifier: self.nuevo("ID"), name: nombre, bundleIdentifier: id)
+            if self.cuentas.contains(where: { $0.key != equipo.identifier && $0.value.ids.contains { $0.bundleIdentifier == id } }) { throw Self.no("Ese identificador es de otra cuenta.") }
+            if equipo.type == .free, self.cuentas[equipo.identifier, default: .init()].ids.count >= 10 { throw DeveloperPortalError.maximumAppIDLimitReached(cause: "10 App IDs") }
+            let x = ALTAppID(identifier: self.nuevo("ID"), name: nombre, bundleIdentifier: id, expirationDate: Date(timeIntervalSinceNow: 7 * 86400))
             self.cuentas[equipo.identifier, default: .init()].ids.append(x)
             return x
         }
@@ -63,13 +61,14 @@ final class Portal: @unchecked Sendable
     func activar(_ features: [ALTFeature: String], en id: ALTAppID, _ equipo: ALTTeam) throws -> ALTAppID
     {
         return try self.candado.withLock {
+            if self.sinRed { throw URLError(.notConnectedToInternet) }
             self.anotado.append("activar \(features.map { "\($0.key.rawValue)=\($0.value)" }.sorted().joined(separator: ","))")
             for (f, valor) in features where valor != "false"
             {
-                if self.rechaza.contains(f.rawValue) { throw Rechazo("Apple no deja activar \(f.rawValue).") }
-                if equipo.type == .free, !Self.gratis.contains(f.rawValue) { throw Rechazo("\(f.rawValue) no se da a una cuenta gratuita.") }
+                if self.rechaza.contains(f.rawValue) { throw Self.no("Apple no deja activar \(f.rawValue).") }
+                if equipo.type == .free, !Self.gratis.contains(f.rawValue) { throw Self.no("\(f.rawValue) no se da a una cuenta gratuita.") }
             }
-            guard let i = self.cuentas[equipo.identifier]?.ids.firstIndex(where: { $0.identifier == id.identifier }) else { throw Rechazo("No existe ese identificador.") }
+            guard let i = self.cuentas[equipo.identifier]?.ids.firstIndex(where: { $0.identifier == id.identifier }) else { throw Self.no("No existe ese identificador.") }
             self.cuentas[equipo.identifier]!.ids[i].features.merge(features) { $1 }
             return self.cuentas[equipo.identifier]!.ids[i]
         }
@@ -78,9 +77,10 @@ final class Portal: @unchecked Sendable
     func registrar(grupo: String, nombre: String, _ equipo: ALTTeam) throws -> ALTAppGroup
     {
         return try self.candado.withLock {
+            if self.sinRed { throw URLError(.notConnectedToInternet) }
             self.anotado.append("grupo \(grupo)")
             let deOtra = self.cuentas.contains { $0.key != equipo.identifier && $0.value.grupos.contains { $0.identifier == grupo } }
-            if self.ajenos.contains(grupo) || deOtra { throw Rechazo("Ese grupo ya es de otra cuenta.") }
+            if self.ajenos.contains(grupo) || deOtra { throw Self.no("Ese grupo ya es de otra cuenta.") }
             let x = ALTAppGroup(name: nombre, identifier: grupo, groupID: self.nuevo("G"))
             self.cuentas[equipo.identifier, default: .init()].grupos.append(x)
             return x
@@ -89,8 +89,10 @@ final class Portal: @unchecked Sendable
     
     func asignar(_ grupos: [ALTAppGroup], a id: ALTAppID, _ equipo: ALTTeam) throws
     {
-        self.candado.withLock {
+        try self.candado.withLock {
             self.anotado.append("asignar \(grupos.map(\.identifier).sorted().joined(separator: ","))")
+            let hay = Set((self.cuentas[equipo.identifier]?.grupos ?? []).map(\.identifier))
+            if let x = grupos.first(where: { !hay.contains($0.identifier) }) { throw DeveloperPortalError.appGroupDoesNotExist(x.identifier) }
             self.cuentas[equipo.identifier, default: .init()].asignados[id.identifier] = grupos.map(\.identifier)
         }
     }
@@ -108,13 +110,13 @@ final class Portal: @unchecked Sendable
     func perfil(_ id: ALTAppID, _ cuenta: Mundo.Cuenta) throws -> ALTProvisioningProfile
     {
         let (features, asignados) = try self.candado.withLock { () throws -> ([ALTFeature: String], [String]) in
-            guard let c = self.cuentas[cuenta.equipo.identifier], let x = c.ids.first(where: { $0.identifier == id.identifier }) else { throw Rechazo("No existe ese identificador.") }
+            guard let c = self.cuentas[cuenta.equipo.identifier], let x = c.ids.first(where: { $0.identifier == id.identifier }) else { throw Self.no("No existe ese identificador.") }
             return (x.features, c.asignados[id.identifier] ?? [])
         }
         var mas: [String: Any] = [:]
         for (f, valor) in features where valor != "false" && !self.calla.contains(f.rawValue)
         {
-            if f.rawValue == Self.grupo { mas["com.apple.security.application-groups"] = asignados }
+            if f.rawValue == Self.grupo { mas["com.apple.security.application-groups"] = asignados.filter { !self.callaGrupos.contains($0) } }
             else if let x = Self.pone[f.rawValue] { mas[x.clave] = x.valor[valor] ?? true }
         }
         return try cuenta.perfil(id.bundleIdentifier, mas, dias: self.dias)

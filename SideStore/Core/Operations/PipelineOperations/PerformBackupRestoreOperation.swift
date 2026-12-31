@@ -15,12 +15,32 @@ extension PerformBackupRestoreOperation {
         case backup
         case restore
     }
+    
+    /// Cuánto se espera sin noticias del ayudante, con AleStore delante, antes de volver a abrirlo, y cuántas veces se intenta.
+    struct Patience: Sendable {
+        var silence: TimeInterval = 12
+        var step: TimeInterval = 0.5
+        var attempts = 3
+        nonisolated(unsafe) static var current = Patience()
+    }
+    
+    /// Lo que llega de fuera mientras se espera: el enlace con que vuelve el ayudante, y cuándo volvió la persona a AleStore.
+    private final class Inbox: @unchecked Sendable {
+        private let lock = NSLock()
+        private var answer: Result<Void, Error>?
+        private var returned = Date.distantPast
+        
+        func deliver(_ x: Result<Void, Error>) { self.lock.withLock { self.answer = x } }
+        func comeBack() { self.lock.withLock { self.returned = Date() } }
+        var link: Result<Void, Error>? { self.lock.withLock { self.answer } }
+        var lastReturn: Date { self.lock.withLock { self.returned } }
+    }
 }
 
+/// Le pide al ayudante que guarde o devuelva los datos de la app, y espera a que lo deje dicho. El resultado se lee de la carpeta compartida: el enlace con que
+/// vuelve puede perderse, y en él no caben los nombres de los archivos.
 final class PerformBackupRestoreOperation: BasePipelineOperation<InstallAppOperationContext, URL>, @unchecked Sendable {
     let action: Action
-    
-    private var appName: String?
     
     init(action: Action, context: InstallAppOperationContext) throws {
         self.action = action
@@ -40,51 +60,64 @@ final class PerformBackupRestoreOperation: BasePipelineOperation<InstallAppOpera
             throw OperationError.invalidParameters("BackupRestoreAppOperation.execute: context.installedApp is nil")
         }
         
-        guard let context = installedApp.managedObjectContext else {
+        guard let dbContext = installedApp.managedObjectContext else {
             throw OperationError.invalidParameters("BackupRestoreAppOperation: installedApp.managedObjectContext is nil")
         }
-        let (bundleID, fileURL, name, openAppURL) = context.performAndWait {
-            (installedApp.bundleIdentifier, installedApp.fileURL, installedApp.name, installedApp.openAppURL)
+        let (app, fileURL, name, openAppURL) = dbContext.performAndWait {
+            (installedApp.resignedBundleIdentifier, installedApp.fileURL, installedApp.name, installedApp.openAppURL)
+        }
+        guard let backups = FileManager.default.appBackupsDirectory else {
+            throw Firma.NoSePudo(codigo: "GROUP-017", detalle: Bundle.main.altstoreAppGroup ?? Bundle.baseAltStoreAppGroupID)
         }
         
-        // si el respaldo ya no está, no hay nada que restaurar: la app entra sin datos
-        if self.action == .restore, !context.performAndWait({ FileManager.default.hayRespaldo(de: installedApp) }) {
-            self.debugLog("[BackupRestoreAppOperation] No hay respaldo de \(bundleID).")
+        // al activar una app sin respaldo no hay nada que devolver: entra sin datos
+        if self.action == .restore, !Respaldo.hay(backups, app: app) {
+            self.debugLog("[BackupRestoreAppOperation] No hay respaldo de \(app).")
             return fileURL
         }
+        defer { Task.detached { await AppDelegate.dumpSideBackupLogsIfNeeded() } }
         
-        let inicio = Date()
-        self.debugLog("[BackupRestoreAppOperation] Ready to open app and observe backup. InstalledApp: \(bundleID)")
-        try await self.openAppAndObserve(installedApp: installedApp, bundleIdentifier: bundleID, name: name, openAppURL: openAppURL)
-        // que el ayudante diga que sí no basta: el paso siguiente puede ser borrar la app
-        if self.action == .backup, !context.performAndWait({ FileManager.default.hayRespaldo(de: installedApp, desde: inicio) }) {
-            throw Firma.NoSePudo(codigo: "GROUP-010", detalle: "El ayudante guardó el respaldo donde AleStore no lo ve. La app no se ha quitado.")
+        var (request, result) = try await self.ask(backups, app: app, name: name, openAppURL: openAppURL, tolerant: false)
+        // Falta algo, pero se puede seguir sin ello: lo decide la persona, con los nombres delante. Al desactivar no: después se quita la app.
+        if result.codigo != nil, result.conTolera, !self.isDeactivating,
+           await self.context.handler.backupHandler.continueWithoutFiles(Firma.lista(result.omitidos), appName: name, isRestoring: self.action == .restore) {
+            (request, result) = try await self.ask(backups, app: app, name: name, openAppURL: openAppURL, tolerant: true)
         }
+        if let codigo = result.codigo { throw Firma.NoSePudo(codigo: codigo, detalle: result.mensaje ?? "") }
+        
+        switch self.action {
+        case .backup:
+            // que el ayudante diga que sí no basta: el paso siguiente puede ser quitar la app
+            let suyos = (self.context.resignedAppBundle?.entitlements[.appGroups] as? [String] ?? []).filter { $0 != Bundle.main.altstoreAppGroup }
+            do {
+                self.context.respaldoConfirmado = try Respaldo.confirmar(backups, app: app, pedido: request, grupos: suyos)
+            } catch let falla as Respaldo.Falla {
+                throw Firma.NoSePudo(codigo: falla.codigo, detalle: falla.explicacion)
+            }
+            Firma.anotar(en: app) { InstallAppOperationContext.anotar(result.omitidos, en: &$0) }
+            Respaldo.quitarMarca(backups, app: app)
+        case .restore:
+            self.context.vuelta = result
+            Respaldo.quitarMarca(backups, app: app)
+        }
+        self.setProgress(100)
         self.debugLog("[BackupRestoreAppOperation] execute() completed successfully.")
         return fileURL
     }
     
-    private func constructBackupURLs(bundleIdentifier: String, name: String, openAppURL: URL) throws -> (openURL: URL, returnURL: URL) {
-        self.appName = name
-        
-        let appGroupBundleID = Bundle.Info.activeBundleIdentifier
-        guard let altstoreOpenURL = URL(string: "alestore://")
-        else {
-            throw OperationError.openAppFailed(name: name)
-        }
-
-        var returnURLComponents = URLComponents(url: altstoreOpenURL, resolvingAgainstBaseURL: false)
+    private var isDeactivating: Bool { if case .deactivate? = self.context.operacion { return true } else { return false } }
+    
+    private func constructURL(request: String, name: String, openAppURL: URL, tolerant: Bool) throws -> URL {
+        var returnURLComponents = URLComponents(string: "alestore://")
         returnURLComponents?.host = "appBackupResponse"
-        returnURLComponents?.queryItems = [URLQueryItem(name: "targetBundleID", value: appGroupBundleID)]
+        returnURLComponents?.queryItems = [URLQueryItem(name: "targetBundleID", value: Bundle.Info.activeBundleIdentifier)]
         guard let returnURL = returnURLComponents?.url else { throw OperationError.openAppFailed(name: name) }
 
-        var queryItems = [URLQueryItem(name: "returnURL", value: returnURL.absoluteString)]
+        var queryItems = [URLQueryItem(name: "returnURL", value: returnURL.absoluteString), URLQueryItem(name: "pedido", value: request)]
         if OperationsLoggingControl.isLoggingEnabled(for: Self.self) {
             queryItems.append(URLQueryItem(name: "verbose", value: "true"))
         }
-        if UserDefaults.standard.skipNonCopyableBackupFiles {
-            queryItems.append(URLQueryItem(name: "skipNonCopyable", value: "true"))
-        }
+        if tolerant { queryItems.append(URLQueryItem(name: "tolera", value: "1")) }
 
         var openURLComponents = URLComponents()
         openURLComponents.scheme = openAppURL.scheme
@@ -92,130 +125,80 @@ final class PerformBackupRestoreOperation: BasePipelineOperation<InstallAppOpera
         openURLComponents.queryItems = queryItems
         
         guard let openURL = openURLComponents.url else { throw OperationError.openAppFailed(name: name) }
-        return (openURL, returnURL)
-    }
-
-    private func mapBackupError(_ error: Error) -> Error {
-        let appName = self.appName ?? self.context.bundleIdentifier
-        
-        switch (error, self.action) {
-        case (let error as NSError, _) where (self.context.error as NSError?) == error: fallthrough
-        case (is CancellationError, _):
-            return error
-            
-        case (let error as NSError, .backup):
-            let localizedFailure = String(format: NSLocalizedString("Could not back up “%@”.", comment: ""), appName)
-            return error.withLocalizedFailure(localizedFailure)
-            
-        case (let error as NSError, .restore):
-            let localizedFailure = String(format: NSLocalizedString("Could not restore “%@”.", comment: ""), appName)
-            return error.withLocalizedFailure(localizedFailure)
-        }
+        return openURL
     }
 
     @MainActor
     private func openApp(url: URL) async -> Bool {
         self.debugLog("[BackupRestoreAppOperation] openApp() called with URL: \(url.absoluteString)")
-        let currentTime = CFAbsoluteTimeGetCurrent()
         return await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
             UIApplication.shared.open(url, options: [:]) { success in
-                let elapsedTime = CFAbsoluteTimeGetCurrent() - currentTime
-                self.debugLog("[BackupRestoreAppOperation] openApp() completion handler success: \(success), elapsedTime: \(elapsedTime)s")
-                if success {
-                    continuation.resume(returning: true)
-                } else if elapsedTime < 0.5 {
-                    self.debugLog("[BackupRestoreAppOperation] Failed to open app too quickly, retrying after a few seconds...")
-                    Task { @MainActor in
-                        try? await Task.sleep(nanoseconds: 2_000_000_000)
-                        UIApplication.shared.open(url, options: [:]) { retrySuccess in
-                            self.debugLog("[BackupRestoreAppOperation] openApp() retry completion handler success: \(retrySuccess)")
-                            continuation.resume(returning: retrySuccess)
-                        }
-                    }
-                } else {
-                    continuation.resume(returning: false)
-                }
+                self.debugLog("[BackupRestoreAppOperation] openApp() completion handler success: \(success)")
+                continuation.resume(returning: success)
             }
         }
     }
-
-    private func openAppAndObserve(installedApp: InstalledApp, bundleIdentifier: String, name: String, openAppURL: URL) async throws {
-        let (openURL, returnURL) = try self.constructBackupURLs(bundleIdentifier: bundleIdentifier, name: name, openAppURL: openAppURL)
-        self.debugLog("[BackupRestoreAppOperation] openAppAndObserve() constructed URLs. openURL: \(openURL.absoluteString), returnURL: \(returnURL.absoluteString)")
-        
-        self.debugLog("[BackupRestoreAppOperation] Starting observation...")
-        
-        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-            let lock = NSLock()
-            var applicationWillReturnObserver: NSObjectProtocol?
-            var backupResponseObserver: NSObjectProtocol?
-            var hasResumed = false
-
-            let removeObserversAndResume = { (result: Result<Void, Error>) -> Bool in
-                lock.lock()
-                defer { lock.unlock() }
-                guard !hasResumed else { return false }
-                hasResumed = true
-                
-                if let observer = applicationWillReturnObserver {
-                    NotificationCenter.default.removeObserver(observer)
-                    applicationWillReturnObserver = nil
-                }
-                if let observer = backupResponseObserver {
-                    NotificationCenter.default.removeObserver(observer)
-                    backupResponseObserver = nil
-                }
-                
-                continuation.resume(with: result)
-                return true
+    
+    /// Abre al ayudante y espera su respuesta. Mientras diga que sigue, se espera lo que haga falta; si se calla con AleStore delante, se le vuelve a abrir con el
+    /// mismo número: si seguía, no empieza de nuevo, y si lo cerraron a mitad, primero deshace lo que dejó.
+    private func ask(_ backups: URL, app: String, name: String, openAppURL: URL, tolerant: Bool) async throws -> (request: String, result: Respaldo.Resultado) {
+        let (request, patience, inbox) = (UUID().uuidString, Patience.current, Inbox())
+        let url = try self.constructURL(request: request, name: name, openAppURL: openAppURL, tolerant: tolerant)
+        let observers = [
+            NotificationCenter.default.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: nil) { _ in inbox.comeBack() },
+            NotificationCenter.default.addObserver(forName: AppDelegate.appBackupDidFinish, object: nil, queue: nil) { notification in
+                inbox.deliver(notification.userInfo?[AppDelegate.appBackupResultKey] as? Result<Void, Error> ?? .failure(OperationError.unknownResult))
             }
-
-            let appWillReturnObs = NotificationCenter.default.addObserver(
-                forName: UIApplication.willEnterForegroundNotification,
-                object: nil,
-                queue: .main
-            ) { _ in
-                self.debugLog("[BackupRestoreAppOperation] willEnterForegroundNotification received. Starting 5-second grace period timer...")
-                Task {
-                    try? await Task.sleep(nanoseconds: 6_000_000_000)
-                    self.debugLog("[BackupRestoreAppOperation] 5-second timer expired without receiving backup completion response. Timing out.")
-                    await AppDelegate.dumpSideBackupLogsIfNeeded()
-                    _ = removeObserversAndResume(.failure(OperationError.timedOut))
+        ]
+        defer { observers.forEach(NotificationCenter.default.removeObserver) }
+        
+        // recién instalado, el sistema tarda un momento en saber que existe
+        var opened = 0
+        for attempt in 1 ... patience.attempts where opened == 0 {
+            await self.pause(patience.step * Double(attempt))
+            if await self.openApp(url: url) { opened = 1 }
+        }
+        guard opened > 0 else { throw OperationError.openAppFailed(name: name) }
+        
+        var lastSign = Date()
+        while true {
+            await self.pause(patience.step)
+            let result = Respaldo.resultado(backups, app: app).flatMap { $0.pedido == request ? $0 : nil }
+            if let result {
+                if result.terminado { return (request, result) }
+                if result.total > 0 { self.setProgress(Int64(Double(result.hechos) / Double(result.total) * 95)) }
+                if result.sigueVivo { lastSign = Date(); continue }
+            } else if let link = inbox.link {
+                // volvió por el enlace sin dejar nada escrito: no alcanza la carpeta de AleStore
+                switch link {
+                case .success: throw Firma.NoSePudo(codigo: "GROUP-010", detalle: "El ayudante no dejó nada donde AleStore lo ve.")
+                case .failure(let error): throw self.explain(error)
                 }
             }
             
-            let backupRespObs = NotificationCenter.default.addObserver(
-                forName: AppDelegate.appBackupDidFinish,
-                object: nil,
-                queue: nil
-            ) { notification in
-                self.debugLog("[BackupRestoreAppOperation] appBackupDidFinish notification received. UserInfo: \(String(describing: notification.userInfo))")
-                Task.detached {
-                    await AppDelegate.dumpSideBackupLogsIfNeeded()
-                    
-                    let result = notification.userInfo?[AppDelegate.appBackupResultKey] as? Result<Void, Error> ?? .failure(OperationError.unknownResult)
-                    let mappedResult = result.mapError { self.mapBackupError($0) }
-                    self.debugLog("[BackupRestoreAppOperation] Resuming continuation with mapped result: \(mappedResult)")
-                    
-                    let didResume = removeObserversAndResume(mappedResult)
-                    if didResume, case .success = mappedResult {
-                        self.setProgress(self.progress.completedUnitCount + 1)
-                    }
-                }
+            // en segundo plano el silencio no dice nada: iOS puede tener parada a cualquiera de las dos
+            guard await self.context.handler.installAppHandler.isAppInForeground(), Date().timeIntervalSince(max(lastSign, inbox.lastReturn)) > patience.silence else { continue }
+            guard opened < patience.attempts else {
+                // si murió devolviendo los datos, solo él puede dejarlos enteros
+                self.context.restauracionAMedias = self.action == .restore && result != nil
+                throw Firma.NoSePudo(codigo: self.action == .backup ? "BACKUP-004" : "BACKUP-005", detalle: "El ayudante dejó de contestar.")
             }
-
-            lock.withLock {
-                applicationWillReturnObserver = appWillReturnObs
-                backupResponseObserver = backupRespObs
-            }
-            Task.detached {
-                try? await Task.sleep(nanoseconds: 500_000_000)
-                let openedSuccessfully = await self.openApp(url: openURL)
-                if !openedSuccessfully {
-                    self.debugLog("[BackupRestoreAppOperation] Failed to open target application. Resuming with error.")
-                    _ = removeObserversAndResume(.failure(OperationError.openAppFailed(name: name)))
-                }
-            }
+            self.debugLog("[BackupRestoreAppOperation] El ayudante no contesta. Se abre otra vez.")
+            if await self.openApp(url: url) { opened += 1 }
+            lastSign = Date()
         }
+    }
+    
+    /// Sin mirar si cancelaron: con el ayudante puesto hay que esperar a que acabe.
+    private func pause(_ seconds: TimeInterval) async {
+        await withCheckedContinuation { continuation in DispatchQueue.global().asyncAfter(deadline: .now() + seconds) { continuation.resume() } }
+    }
+    
+    /// El ayudante manda por el enlace el dominio, el número y el texto de su error.
+    private func explain(_ error: Error) -> Error {
+        let e = error as NSError
+        if e.domain == "com.sidestore.BackupError", e.code == 1 { return Firma.NoSePudo(codigo: "GROUP-017", detalle: e.localizedDescription) }
+        if e.domain == Respaldo.Falla.errorDomain, let motivo = Respaldo.Falla.Motivo(rawValue: e.code) { return Firma.NoSePudo(codigo: Respaldo.Falla(motivo: motivo).codigo, detalle: "") }
+        return Firma.NoSePudo(codigo: self.action == .backup ? "BACKUP-004" : "BACKUP-005", detalle: e.localizedDescription)
     }
 }

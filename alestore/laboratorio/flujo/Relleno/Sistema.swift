@@ -16,6 +16,8 @@ open class NSManagedObject: NSObject
 
 public final class NSManagedObjectContext: NSObject, @unchecked Sendable
 {
+    var hasChanges: Bool { true }
+    func save() throws { if Mundo.actual.noGuarda { throw CocoaError(.fileWriteOutOfSpace) } }
     func perform<T>(_ b: @escaping () throws -> T) async rethrows -> T { try b() }
     func performAndWait<T>(_ b: () throws -> T) rethrows -> T { try b() }
     func performAsync<T>(_ b: @escaping () throws -> T) async throws -> T { try b() }

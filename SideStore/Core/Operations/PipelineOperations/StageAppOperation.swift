@@ -26,6 +26,9 @@ final class StageAppOperation: BasePipelineOperation<InstallAppOperationContext,
            appBundle.bundle.bundleURL.path.contains("SideBackup") || appBundle.bundle.bundleURL.path.contains("AltBackup"),
            let installedApp = self.context.installedApp {
             self.context.targetAppBundle = ALTApplication(fileURL: installedApp.fileURL)
+            // los grupos del ayudante no son de la app: entre ellos va el de AleStore, con los respaldos de todas
+            if let antes = self.context.permisosDeAntes { self.context.additionalEntitlements = antes }
+            (self.context.permisosDeAntes, self.context.originalDelAyudante) = (nil, nil)
         }
         
         if self.context.targetAppBundle == nil, let installedApp = self.context.installedApp {

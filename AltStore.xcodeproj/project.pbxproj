@@ -106,6 +106,7 @@
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
 				Info.plist,
+				ReleaseEntitlements.plist,
 			);
 			target = BF58047A246A28F7008AE704 /* SideBackup */;
 		};

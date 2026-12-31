@@ -66,6 +66,7 @@ class MyAppsViewController: UICollectionViewController
     private var _imagePickerInstalledApp: InstalledApp?
     private var _viewDidAppear = false
     private var pendingImportURL: URL?
+    private var dismissedBackupOffers = Set<String>()
     
     private var minimuxerStatusCheckTask: Task<Void, Never>?
     
@@ -272,8 +273,55 @@ class MyAppsViewController: UICollectionViewController
             self.pendingImportURL = nil
             self.presentImportDialog(for: pendingURL)
         }
+        else
+        {
+            self.offerToFinishBackups()
+        }
     }
-    
+
+    /// Lo que se quedó a medias con un respaldo se ofrece terminarlo aquí: una app con el ayudante en su lugar porque AleStore se cerró, o una que se instaló de
+    /// nuevo y todavía tiene sus datos guardados. Una vez por cada una mientras AleStore siga abierta.
+    private func offerToFinishBackups()
+    {
+        guard !AppManager.shared.isActivelyManagingAnyApp, self.presentedViewController == nil, let backups = FileManager.default.appBackupsDirectory else { return }
+
+        let installedApps = InstalledApp.all(in: DatabaseManager.shared.viewContext).filter { !self.dismissedBackupOffers.contains($0.resignedBundleIdentifier) }
+        let halfway = UserDefaults.standard.ayudantesPuestos
+        let title: String, message: String, actionTitle: String, action: () -> Void
+        let installedApp: InstalledApp
+
+        if let app = installedApps.first(where: { halfway[$0.resignedBundleIdentifier] != nil })
+        {
+            installedApp = app
+            title = String(format: NSLocalizedString("“%@” was left halfway", comment: ""), app.name)
+            message = NSLocalizedString("AleStore closed while its backup helper was in the app's place. Your data is safe. Finish now to get the app back.", comment: "")
+            actionTitle = NSLocalizedString("Finish", comment: "")
+            action = { [weak self] in
+                switch halfway[app.resignedBundleIdentifier]
+                {
+                case "restaurar": self?.restore(app)
+                case "activar": self?.activate(app)
+                default: self?.resign(app)
+                }
+            }
+        }
+        else if let app = installedApps.first(where: { $0.isActive && Respaldo.sinDevolver(backups, app: $0.resignedBundleIdentifier) })
+        {
+            installedApp = app
+            title = String(format: NSLocalizedString("“%@” has saved data", comment: ""), app.name)
+            message = NSLocalizedString("The app was installed again without the data AleStore saved when you deactivated it. Do you want to put it back?", comment: "")
+            actionTitle = NSLocalizedString("Restore Backup", comment: "")
+            action = { [weak self] in self?.restore(app) }
+        }
+        else { return }
+
+        self.dismissedBackupOffers.insert(installedApp.resignedBundleIdentifier)
+        let alertController = UIAlertController(title: title, message: message, preferredStyle: .alert)
+        alertController.addAction(UIAlertAction(title: NSLocalizedString("Not Now", comment: ""), style: .cancel))
+        alertController.addAction(UIAlertAction(title: actionTitle, style: .default) { _ in action() })
+        self.present(alertController, animated: true)
+    }
+
     override func viewWillDisappear(_ animated: Bool)
     {
         super.viewWillDisappear(animated)
@@ -1769,62 +1817,65 @@ private extension MyAppsViewController
             case .failure(let error):
                 toast = ToastView(error: error, opensLog: false)
                 break
-            case .success:
-                toast = ToastView(text: "Import Backup successful for \(installedApp.name)",
-                                  detailText: "Use 'Restore Backup' option to restore data from this imported backup")
+            case .success(let isVerified):
+                let detail = isVerified
+                    ? NSLocalizedString("Every file was checked. Use Restore Backup to put it in the app.", comment: "")
+                    : NSLocalizedString("It is from an older version and has no list of files, so AleStore cannot tell if it is complete. Use Restore Backup to put it in the app.", comment: "")
+                toast = ToastView(text: String(format: NSLocalizedString("Backup of “%@” imported", comment: ""), installedApp.name), detailText: detail)
             }
             DispatchQueue.main.async {
                 toast.show(in: self)
             }
         }
     }
-    
-    private func getPreviousBackupURL(_ installedApp: InstalledApp) -> URL
+
+    private func hasPreviousBackup(_ installedApp: InstalledApp) -> Bool
     {
-        let backupURL = FileManager.default.backupDirectoryURL(for: installedApp)!
-        let backupBakURL = ImportExport.getPreviousBackupURL(backupURL)
-        return backupBakURL
+        guard let backups = FileManager.default.appBackupsDirectory else { return false }
+        return Respaldo.existe(Respaldo.lugarDelDeAntes(backups, installedApp.resignedBundleIdentifier))
     }
-    
+
+    /// Vuelve al respaldo que había antes de importar otro. Se cambian de lugar, no se borra ninguno, y solo después de que la persona diga que sí.
     func restorePreviousBackup(for installedApp: InstalledApp){
-        let backupURL = FileManager.default.backupDirectoryURL(for: installedApp)!
-        let backupBakURL = ImportExport.getPreviousBackupURL(backupURL)
-        
-        // backupBakURL is expected to exist at this point, this needs to be ensured by caller logic
-        // or invoke this action only when backupBakURL exists
-        
-        // delete the current backup
-        if(FileManager.default.fileExists(atPath: backupURL.path)){
-            try! FileManager.default.removeItem(at: backupURL)
-        }
-        
-        // restore the previously saved backup as current backup
-        // (don't delete the N-1 backup yet so copy instead of move)
-        try! FileManager.default.copyItem(at: backupBakURL, to: backupURL)
-        
-        //perform restore of data from the backup
-        restore(installedApp)
+        restore(installedApp, previous: true)
     }
-    
-    func restore(_ installedApp: InstalledApp)
+
+    func restore(_ installedApp: InstalledApp, previous: Bool = false)
     {
         Task { @MainActor in
-            let message = String(format: NSLocalizedString("This will replace all data you currently have in %@.", comment: ""), installedApp.name)
-            let alertController = UIAlertController(title: NSLocalizedString("Are you sure you want to restore this backup?", comment: ""), message: message, preferredStyle: .actionSheet)
+            let message = String(format: NSLocalizedString("This will replace all data you currently have in %@ with what was saved. Once everything is back, the backup is deleted.", comment: ""), installedApp.name)
+            let title = previous ? NSLocalizedString("Restore the backup you had before importing another one?", comment: "") : NSLocalizedString("Are you sure you want to restore this backup?", comment: "")
+            let alertController = UIAlertController(title: title, message: message, preferredStyle: .actionSheet)
             alertController.addAction(.cancel)
             alertController.addAction(UIAlertAction(title: NSLocalizedString("Restore Backup", comment: ""), style: .destructive, handler: { (action) in
+                let resignedID = installedApp.resignedBundleIdentifier
+                if previous
+                {
+                    do
+                    {
+                        guard let backups = FileManager.default.appBackupsDirectory else { throw OperationError.missingAppGroup(name: Bundle.baseAltStoreAppGroupID) }
+                        try Respaldo.intercambiar(backups, app: resignedID)
+                    }
+                    catch
+                    {
+                        ToastView(error: error, opensLog: true).show(in: self)
+                        return
+                    }
+                }
                 AppManager.shared.restore(installedApp, presentingViewController: self) { (result) in
                     do
                     {
                         let app = try result.get()
                         try? app.managedObjectContext?.save()
-                        
+
                         debugLog("Finished restoring app: \(app.bundleIdentifier)")
                     }
                     catch
                     {
                         debugLog("Failed to restore app: \(error)")
-                        
+                        // no se restauró: cada respaldo vuelve a su sitio
+                        if previous, let backups = FileManager.default.appBackupsDirectory { try? Respaldo.intercambiar(backups, app: resignedID) }
+
                         DispatchQueue.main.async {
                             ToastView(error: error, opensLog: true).show(in: self)
                         }
@@ -2451,7 +2502,7 @@ extension MyAppsViewController
         }
         
         // have an option to restore the n-1 backup
-        if FileManager.default.fileExists(atPath: getPreviousBackupURL(installedApp).path){
+        if self.hasPreviousBackup(installedApp){
             backupSubmenuActions.append(restorePreviousBackupAction)
         }
         

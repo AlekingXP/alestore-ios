@@ -96,6 +96,12 @@ final class AppManager: ObservableObject, @unchecked Sendable
                     let isDeclared = UTType(app.installedAppUTI)?.isDeclared ?? false
                     guard !isDeclared, !legacyApps.contains(app.bundleIdentifier) else { continue }
 
+                    // ya no está en el teléfono, pero sus datos sí están guardados: fuera de la lista, su respaldo se borraría al vaciar la caché
+                    if FileManager.default.hayRespaldo(de: app) {
+                        app.isActive = false
+                        continue
+                    }
+
                     CacheResignedMetadataOperation.clearCustomizations(for: app)
                     dbBackgroundContext.delete(app)
                     if var patched = UserDefaults.standard.patchedApps {

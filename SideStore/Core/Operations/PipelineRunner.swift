@@ -287,7 +287,8 @@ final class PipelineRunner: Sendable
             progress.set(nil, for: operation)
             
             let elapsed = CFAbsoluteTimeGetCurrent() - group.operationStartTime
-            let isCancelled = Task.isCancelled || error is CancellationError
+            // si al cancelar algo se quedó a medias (el ayudante en el lugar de la app), eso se dice
+            let isCancelled = error is CancellationError || (Task.isCancelled && !(error is Firma.NoSePudo))
             let status = isCancelled ? "CANCELLED" : "FAILED"
             if isCancelled {
                 debugLog("[AppManager] performOperation: Execution CANCELLED for app: \(operation.bundleIdentifier)")
@@ -324,6 +325,7 @@ final class PipelineRunner: Sendable
         )
         context.isCellularRefreshGroup = group.isCellularRefreshGroup
         context.groupOperationsCount = operationsCount
+        context.operacion = operation
         
         switch operation {
             case .install(_, let customID), .reinstall(_, let customID):

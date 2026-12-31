@@ -17,7 +17,7 @@ private let salud = "com.apple.developer.healthkit", casa = "com.apple.developer
     private func codigos(_ c: InstallAppOperationContext) -> [String] { c.informeDeFirma?.hallazgos.map(\.codigo) ?? [] }
     
     /// Con qué código se detiene. Nada si no se detiene.
-    private func seDetiene(_ m: Mundo, _ op: AppOperation, _ decide: (InstallAppOperationContext) -> Void = { _ in }) async -> String?
+    private func seDetiene(_ m: Mundo, _ op: AppOperation, _ decide: @escaping (InstallAppOperationContext) -> Void = { _ in }) async -> String?
     {
         do { try await m.hacer(op, decide: decide); return nil } catch { return (error as? Firma.NoSePudo)?.codigo ?? "\(error)" }
     }
@@ -111,6 +111,7 @@ private let salud = "com.apple.developer.healthkit", casa = "com.apple.developer
         {
             let m = try Mundo()
             m.grupoDeAleStore = "group.net.ale-king-xp.alestore.QQQQQ77777"
+            _ = try m.portal.registrar(grupo: m.grupoDeAleStore, nombre: "x", Mundo.otra.equipo) // un grupo es de una sola cuenta
             UserDefaults.standard.usaMotorAnterior = anterior
             try await m.hacer(.install(conWidget(m)))
             let app = m.instaladas[0], id = app.resignedBundleIdentifier
@@ -152,26 +153,31 @@ private let salud = "com.apple.developer.healthkit", casa = "com.apple.developer
         #expect(m.telefono.grupos(id) == [["group.com.ejemplo.d"], ["group.com.ejemplo.d"]] && m.telefono.leen(id) == [7])
     }
     
-    /// Con el motor anterior la app pierde el grupo que se le añadió a mano. Lo que tenía ahí sigue en el respaldo, y su informe lo dice.
+    /// Al activarla, la app ya no tiene su grupo: porque Apple no lo pone en su perfil, o porque la persona se lo quitó. Lo que tenía ahí sigue en el respaldo,
+    /// y su informe lo dice.
     @Test func loQueNoTieneDondeVolverSigueEnElRespaldo() async throws
     {
-        let m = try Mundo()
-        let primera = try await m.hacer(.install(m.appSinFirma()))
-        try Firma.apuntarGrupos(de: primera.informeDeFirma!, originales: false)
-        let app = m.instaladas[0], id = app.resignedBundleIdentifier
-        try await m.hacer(.resign(app))
-        try m.telefono.escribir(8, desde: id)
-        let antes = m.telefono.compartido
-        try await m.hacer(.deactivate(app))
-        UserDefaults.standard.usaMotorAnterior = true
-        try await m.hacer(.activate(app))
-        #expect(m.telefono.compartido.isEmpty && FileManager.default.fileExists(atPath: m.respaldo(id).path))
-        #expect(Firma.informes.uno(id)?.hallazgos.contains { $0.codigo == "GROUP-010" } == true)
-        // al volver al motor de AleStore, «Restaurar respaldo» lo devuelve
-        UserDefaults.standard.usaMotorAnterior = false
-        try await m.hacer(.resign(app))
-        try await m.hacer(.restore(app))
-        #expect(m.telefono.compartido == antes && !FileManager.default.fileExists(atPath: m.respaldo(id).path))
+        for loQuita in [false, true]
+        {
+            let m = try Mundo()
+            try await m.hacer(.install(conWidget(m)))
+            let app = m.instaladas[0], id = app.resignedBundleIdentifier
+            try m.telefono.escribir(8, desde: id)
+            try m.telefono.guardar(9, en: id)
+            let antes = m.telefono.compartido
+            try await m.hacer(.deactivate(app))
+            let suyos: [String: Firma.Valor] = [Firma.grupos: .textos(["group.com.ejemplo.d"])], sin = Firma.AMano(de: suyos, a: [:])
+            if loQuita { try Firma.guardar(Firma.Decisiones(partes: ["com.ejemplo.d": sin, "com.ejemplo.d.widget": sin]), app: id) } else { m.portal.callaGrupos = ["group.com.ejemplo.d.ABCDE12345"] }
+            try await m.hacer(.activate(app))
+            #expect(m.telefono.guardado(id) == 9 && m.telefono.compartido.isEmpty && FileManager.default.fileExists(atPath: m.respaldo(id).path), "\(loQuita)")
+            #expect(Firma.informes.uno(id)?.hallazgos.contains { $0.codigo == "GROUP-018" && $0.detalle.contains("group.com.ejemplo.d") } == true)
+            // cuando lo recupera, «Restaurar respaldo» lo devuelve, y entonces sí se borra
+            m.portal.callaGrupos = []
+            try Firma.guardar(Firma.Decisiones(), app: id)
+            try await m.hacer(.resign(app))
+            try await m.hacer(.restore(app))
+            #expect(m.telefono.compartido == antes && !FileManager.default.fileExists(atPath: m.respaldo(id).path), "\(loQuita)")
+        }
     }
     
     // MARK: Un grupo que la app no declara
@@ -206,6 +212,11 @@ private let salud = "com.apple.developer.healthkit", casa = "com.apple.developer
         let primera = try await m.hacer(.install(conWidget(m)))
         let app = m.instaladas[0], id = app.resignedBundleIdentifier
         try Firma.apuntarGrupos(de: primera.informeDeFirma!, originales: true)
+        // cambiarle el nombre a un grupo que ya usa deja su carpeta vacía: lo pidió la persona, pero se le dice antes
+        m.acepta = false
+        await #expect(throws: CancellationError.self) { try await m.hacer(.resign(app)) }
+        #expect(m.telefono.grupos(id) == [["group.com.ejemplo.d.ABCDE12345"], ["group.com.ejemplo.d.ABCDE12345"]] && m.preguntas.last?.contains("pasa a llamarse «group.com.ejemplo.d»") == true)
+        m.acepta = true
         let c = try await m.hacer(.resign(app))
         #expect(m.telefono.grupos(id) == [["group.com.ejemplo.d"], ["group.com.ejemplo.d"]] && codigos(c).contains("GROUP-007"))
         try m.telefono.escribir(2, desde: id)
@@ -218,15 +229,14 @@ private let salud = "com.apple.developer.healthkit", casa = "com.apple.developer
                 try await m.hacer(paso)
                 if case .deactivate = paso { continue }
                 try m.telefono.abrir(id)
-                // después de un respaldo, el motor anterior deja en la app también el grupo de AleStore. Ya lo hacía
-                let suyos = m.telefono.grupos(id).map { $0.filter { !anterior || !$0.contains("alestore") } }
-                #expect(m.telefono.leen(id) == [2] && suyos == [["group.com.ejemplo.d"], ["group.com.ejemplo.d"]], "\(paso), motor anterior: \(anterior)")
+                // ni siquiera después de un respaldo se queda con el grupo de AleStore, que es del ayudante
+                #expect(m.telefono.leen(id) == [2] && m.telefono.grupos(id) == [["group.com.ejemplo.d"], ["group.com.ejemplo.d"]], "\(paso), motor anterior: \(anterior)")
             }
         }
     }
     
-    /// Perder lo añadido a mano es uno de los defectos del motor anterior. Sigue ahí, pero ahora su informe lo dice.
-    @Test func elMotorAnteriorDiceSiPierdeUnGrupo() async throws
+    /// Perder lo añadido a mano es uno de los defectos del motor anterior. Sigue ahí, pero ya no llega al teléfono: el iPhone borraría lo que la app comparte.
+    @Test func elMotorAnteriorNoLeQuitaUnGrupoALaQueEstaPuesta() async throws
     {
         let m = try Mundo()
         let primera = try await m.hacer(.install(m.appSinFirma()))
@@ -235,9 +245,12 @@ private let salud = "com.apple.developer.healthkit", casa = "com.apple.developer
         try await m.hacer(.resign(app))
         #expect(m.telefono.grupos(app.resignedBundleIdentifier) == [["group.com.prueba.indicios.ABCDE12345"]])
         UserDefaults.standard.usaMotorAnterior = true
-        let c = try await m.hacer(.resign(app))
-        #expect(m.telefono.grupos(app.resignedBundleIdentifier) == [[]] && [.advertencias, .bloqueado].contains(c.informeDeFirma!.resumen))
-        #expect(c.informeDeFirma!.hallazgos.contains { $0.clave == Firma.grupos }, "\(codigos(c))")
+        #expect(await seDetiene(m, .resign(app)) == "GROUP-014") // el perfil lo trae, y su firma no
+        #expect(m.telefono.grupos(app.resignedBundleIdentifier) == [["group.com.prueba.indicios.ABCDE12345"]])
+        // y el intento dice qué grupo se pidió y dónde se perdió
+        let x = try #require(Firma.informes.intentos.uno(app.resignedBundleIdentifier))
+        #expect(x.resumen == .bloqueado && x.firmoCon == "anterior" && x.capacidades.contains { $0.clave == Firma.grupos && $0.pedido != nil && $0.queda == nil }, "\(x.hallazgos.map(\.codigo))")
+        #expect(Firma.informes.uno(app.resignedBundleIdentifier)?.firmoCon == "alestore")
     }
     
     @Test func siElGrupoEsDeOtraPersonaSeDice() async throws
@@ -302,12 +315,12 @@ private let salud = "com.apple.developer.healthkit", casa = "com.apple.developer
         m.portal.calla = ["HK421J6T7P"]
         await #expect(throws: Firma.NoSePudo.self) { try await m.hacer(.refresh(app)) }
         try m.telefono.abrir(id) // sigue con el perfil de antes
-        #expect(Firma.informes.uno(id)?.hallazgos.contains { $0.codigo == "PROFILE-008" } == true)
+        #expect(Firma.informes.intentos.uno(id)?.hallazgos.contains { $0.codigo == "PROFILE-008" } == true)
         
         m.portal.calla = []
         try await m.hacer(.refresh(app))
         try m.telefono.abrir(id)
-        #expect(Firma.informes.uno(id)?.hallazgos.contains { $0.codigo == "PROFILE-008" } == false)
+        #expect(Firma.informes.intentos.uno(id) == nil && Firma.informes.uno(id)?.renovada != nil)
     }
     
     /// Con otra cuenta, Apple da un perfil para una app que no es la instalada. Darlo por bueno la dejaba sin abrir a los pocos días.
@@ -449,21 +462,24 @@ private let salud = "com.apple.developer.healthkit", casa = "com.apple.developer
         m.telefono.rechaza = "ApplicationVerificationFailed: 0xe8008012 (This provisioning profile cannot be installed on this device.)"
         let error = await #expect(throws: (any Error).self) { try await m.hacer(.install(conWidget(m))) }
         #expect(error?.localizedDescription.contains("PROFILE-006") == true)
-        let x = Firma.informes.uno("com.ejemplo.d.ABCDE12345")
-        #expect(x?.instalada != true && x?.hallazgos.contains { $0.codigo == "PROFILE-006" } == true)
+        let x = Firma.informes.intentos.uno("com.ejemplo.d.ABCDE12345")
+        #expect(x?.instalada == false && x?.rechazo?.quien == "iphone" && x?.hallazgos.contains { $0.codigo == "PROFILE-006" } == true)
+        // no hay informe de una app que no está
+        #expect(Firma.informes.uno("com.ejemplo.d.ABCDE12345") == nil)
     }
     
-    /// Con algo dentro que no se deja leer, el motor nuevo no puede ni preparar la firma. La hace el anterior, y tiene que constar.
-    @Test func siFirmaElAnteriorPorUnFalloQuedaInforme() async throws
+    /// Con algo dentro que no se deja leer, el motor no puede ni preparar la firma. Antes la hacía el anterior, sin revisar: ahora se detiene y se dice.
+    @Test func siElMotorNoPuedeSeDetieneYNoFirmaElAnterior() async throws
     {
         let m = try Mundo()
         let app = try conWidget(m)
         let rota = app.fileURL.appendingPathComponent("PlugIns/rota.appex")
         try FileManager.default.createDirectory(at: rota, withIntermediateDirectories: true)
         try Data("no es una lista".utf8).write(to: rota.appendingPathComponent("Info.plist"))
-        await #expect(throws: (any Error).self) { try await m.hacer(.install(app)) }
-        let x = Firma.informes.uno("com.ejemplo.d.ABCDE12345")
-        #expect(x?.firmoCon == "anterior" && x?.hallazgos.contains { $0.codigo == "VERIFY-007" } == true && x?.instalada != true)
+        #expect(await seDetiene(m, .install(app)) == "IPA-001")
+        let x = try #require(Firma.informes.intentos.uno(m.ultimo.informeDeFirma!.id))
+        #expect(x.firmoCon == "alestore" && x.resumen == .bloqueado && !x.hallazgos.contains { $0.codigo == "VERIFY-007" })
+        #expect(m.telefono.intentos == 0 && m.temporales.isEmpty)
     }
     
     // MARK: El mismo nombre de grupo para todas las partes

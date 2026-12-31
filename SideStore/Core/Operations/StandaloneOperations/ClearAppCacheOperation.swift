@@ -132,49 +132,19 @@ class ClearAppCacheOperation: BaseStandaloneOperation<StandaloneOperationContext
         
         let intent = NSFileAccessIntent.writingIntent(with: backupsDirectory, options: [.forDeleting])
         try await self.coordinator.coordinate(with: [intent], queue: self.coordinatorQueue)
-        try self.removeBackupDirItems(at: intent.url, installedBundleIDs: installedAppBundleIDs, coordinatorError: nil)
-    }
-    
-    private func removeBackupDirItems(at url: URL, installedBundleIDs: Set<String>, coordinatorError: Error?) throws {
-        if let coordinatorError { throw coordinatorError }
         
-        guard let resourceValues = try? url.resourceValues(forKeys: [.isDirectoryKey]), resourceValues.isDirectory == true else {
-            self.setProgress(90)
-            return
-        }
-        
-        let fileURLs = try FileManager.default.contentsOfDirectory(at: url,
-                                                                   includingPropertiesForKeys: [.isDirectoryKey, .nameKey],
-                                                                   options: [.skipsSubdirectoryDescendants, .skipsHiddenFiles])
+        // de las apps que ya no están en la lista, también los intentos cortados y las marcas
         var errors = [Error]()
-        let count = fileURLs.count
-        let startProgress = self.progress.completedUnitCount
-        let endProgress: Int64 = 90
-        let range = endProgress - startProgress
-        guard count > 0 else {
-            self.setProgress(endProgress)
-            return
-        }
-        
-        for (index, backupDirectory) in fileURLs.enumerated() {
-            if range > 0 {
-                let percent = startProgress + Int64(Double(index + 1) / Double(count) * Double(range))
-                self.setProgress(percent)
-            }
+        for x in FileManager.default.respaldosSueltos(apuntadas: installedAppBundleIDs) {
             do {
-                let resourceValues = try backupDirectory.resourceValues(forKeys: [.isDirectoryKey, .nameKey])
-                guard let isDir = resourceValues.isDirectory, let bundleID = resourceValues.name else { continue }
-                
-                if isDir && !installedBundleIDs.contains(bundleID) && !AppManager.shared.isActivelyManagingApp(withBundleID: bundleID) {
-                    self.verboseLog("[ClearAppCacheOperation] Removing backup directory for uninstalled app: \(bundleID)")
-                    try FileManager.default.removeItem(at: backupDirectory)
-                }
+                self.verboseLog("[ClearAppCacheOperation] Removing backup of uninstalled app: \(x.lastPathComponent)")
+                try FileManager.default.removeItem(at: x)
             } catch {
                 self.debugLog("[ClearAppCacheOperation] Failed to remove app backup directory. \(error.localizedDescription)")
                 errors.append(error)
             }
         }
-        
+        self.setProgress(90)
         if !errors.isEmpty {
             throw OperationError.cacheClearError(errors: errors.map { $0.localizedDescription })
         }

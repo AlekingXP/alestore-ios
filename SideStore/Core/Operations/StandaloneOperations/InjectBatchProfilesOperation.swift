@@ -43,20 +43,20 @@ final class InjectBatchProfilesOperation: BaseStandaloneOperation<StandaloneOper
         await CellularRefreshManager.shared.turnOffDataIfNeeded()
         for batch in self.batches {
             debugLog("[InjectBatchProfilesOperation] Installing \(batch.profiles.count) profile(s) for \(batch.bundleID)...")
-            for profileData in batch.profiles {
-                try await installProvisioningProfiles(profileData)
+            for profile in batch.profiles.values {
+                try await installProvisioningProfiles(profile.data)
             }
 
             if let installedApp = batch.app, let dbContext = installedApp.managedObjectContext {
                 debugLog("[InjectBatchProfilesOperation] Updating database record for \(batch.bundleID)...")
-                try await dbContext.perform {
-                    if let certStatus = batch.certStatus {
-                        installedApp.certificateStatus = certStatus
-                    }
+                let app = try await dbContext.perform {
+                    installedApp.renew(with: batch.profiles, targetBundleID: batch.targetBundleID, certStatus: batch.certStatus)
                     if dbContext.hasChanges {
                         try dbContext.save()
                     }
+                    return installedApp.resignedBundleIdentifier
                 }
+                Firma.renovado(app: app, perfiles: batch.profiles.values.map(\.data))
             }
 
             self.onAppCompleted?(batch.bundleID)

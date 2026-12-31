@@ -19,16 +19,12 @@ public enum Ayudante
 {
     nonisolated(unsafe) static var abierta: Abierta!
     
-    public static func respaldar(_ x: Abierta) async throws
+    /// Lo que hace SideBackupApp con el enlace que le llega.
+    public static func atender(_ url: URL, _ x: Abierta) async throws
     {
         self.abierta = x
-        try await BackupEngine.shared.performBackup()
-    }
-    
-    public static func restaurar(_ x: Abierta) async throws
-    {
-        self.abierta = x
-        try await BackupEngine.shared.restoreBackup()
+        guard let orden = URLComponents(url: url, resolvingAgainstBaseURL: false).flatMap({ BackupEngine.Orden($0) }) else { throw CocoaError(.coderInvalidValue) }
+        try await BackupEngine.shared.atender(orden)
     }
 }
 

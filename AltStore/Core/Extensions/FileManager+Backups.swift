@@ -22,15 +22,23 @@ public extension FileManager {
         return self.backupDirectoryURL(forBundleIdentifier: app.resignedBundleIdentifier)
     }
 
-    /// ¿Hay un respaldo de esta app donde AleStore lo busca? `desde`: que no sea uno de antes.
-    func hayRespaldo(de app: InstalledApp, desde: Date = .distantPast) -> Bool {
-        guard let sitio = self.backupDirectoryURL(for: app)?.appendingPathComponent(GruposDeRespaldo.deLaApp),
-              let creado = (try? self.attributesOfItem(atPath: sitio.path))?[.creationDate] as? Date
-        else { return false }
-        return creado >= desde.addingTimeInterval(-1)
+    /// ¿Hay un respaldo de esta app donde AleStore lo busca?
+    func hayRespaldo(de app: InstalledApp) -> Bool {
+        guard let respaldos = self.appBackupsDirectory else { return false }
+        return Respaldo.hay(respaldos, app: app.resignedBundleIdentifier)
     }
 
+    /// Lo que hay guardado de apps que ya no están en la lista, con sus restos. No se cuenta lo de una que el ayudante tiene entre manos.
+    func respaldosSueltos(apuntadas: Set<String>) -> [URL] {
+        guard let respaldos = self.appBackupsDirectory else { return [] }
+        return Respaldo.porApp(en: respaldos).filter { !apuntadas.contains($0.key) && !Respaldo.enMarcha(respaldos, app: $0.key) }.flatMap(\.value)
+    }
+
+    /// Lo borra la persona, sabiendo que no hay vuelta atrás.
     func deleteBackup(for app: InstalledApp) throws {
-        try self.deleteBackup(forBundleIdentifier: app.resignedBundleIdentifier)
+        guard let respaldos = self.appBackupsDirectory else { return }
+        let suya = app.resignedBundleIdentifier
+        guard !Respaldo.enMarcha(respaldos, app: suya) else { throw Firma.NoSePudo(codigo: "BACKUP-004", detalle: NSLocalizedString("The backup helper is using it right now.", comment: "")) }
+        try Respaldo.quitar(respaldos, app: suya, tambienElDeAntes: true)
     }
 }

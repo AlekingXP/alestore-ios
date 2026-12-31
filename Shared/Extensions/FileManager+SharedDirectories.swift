@@ -33,23 +33,4 @@ public extension FileManager
         let backupDirectoryURL = self.appBackupsDirectory?.appendingPathComponent(bundleIdentifier, isDirectory: true)
         return backupDirectoryURL
     }
-    
-    func deleteBackup(forBundleIdentifier bundleIdentifier: String) throws
-    {
-        debugLog("[FileManager] deleteBackup() started for \(bundleIdentifier)")
-        defer { debugLog("[FileManager] deleteBackup() completed for \(bundleIdentifier)") }
-        
-        guard let backupDirectoryURL = self.backupDirectoryURL(forBundleIdentifier: bundleIdentifier) else {
-            debugLog("[FileManager] deleteBackup: Failed to construct backup directory URL for \(bundleIdentifier)")
-            return
-        }
-        
-        guard self.fileExists(atPath: backupDirectoryURL.path) else {
-            debugLog("[FileManager] deleteBackup: No backup directory exists at \(backupDirectoryURL.path)")
-            return
-        }
-        
-        try self.removeItem(at: backupDirectoryURL)
-        debugLog("[FileManager] Successfully deleted backup directory for \(bundleIdentifier) at \(backupDirectoryURL.path)")
-    }
 }

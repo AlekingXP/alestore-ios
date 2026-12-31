@@ -112,8 +112,9 @@ open class PersistentContainer: NSPersistentContainer, @unchecked Sendable {
     open func loadPersistentStores() async throws {
         #if !os(tvOS)
         guard FileManager.default.altstoreSharedDirectory != nil else {
+            let carried = Bundle.main.appGroups.isEmpty ? NSLocalizedString("none", comment: "App Groups in the signature") : Bundle.main.appGroups.joined(separator: ", ")
             throw DatabaseError.missingAppGroup(
-                reason: NSLocalizedString("Unable to access the shared App Group container. Refusing to create or use a private sandbox fallback database.", comment: "")
+                reason: String(format: NSLocalizedString("The iPhone does not open the shared folder where AleStore keeps its data. Its signature carries these App Groups: %@. Sign AleStore again with the same account as always. Do not delete it first: you would lose your backups. (GROUP-017)", comment: ""), carried)
             )
         }
         #endif

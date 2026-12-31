@@ -95,41 +95,50 @@ struct PipelineStepDefinition {
         PipelineExecutionStep(.refreshApp,                       39)
     ]
 
-    static let activate: [PipelineExecutionStep] = [
-        // sidebackup app install
-        PipelineExecutionStep(.stageBackupApp,                    3),
-        PipelineExecutionStep(.updateAppCertificate,              2),
+    /// El ayudante de respaldos y la app, firmados y revisados los dos antes de tocar el teléfono. Si la app no se puede volver a firmar, se sabe mientras sigue
+    /// en su sitio. El ayudante va primero: así el perfil más nuevo de Apple es el de la app, que es la que se queda.
+    private static let signBackupAppAndApp: [PipelineExecutionStep] = [
+        PipelineExecutionStep(.stageBackupApp,                    2),
+        PipelineExecutionStep(.updateAppCertificate,              1),
         PipelineExecutionStep(.verifyCertificate,                 2),
-        PipelineExecutionStep(.fetchProvisioningProfiles,         3),
+        PipelineExecutionStep(.fetchProvisioningProfiles,         4),
         PipelineExecutionStep(.prepareAppExtensionBundleIDs,      1),
-        PipelineExecutionStep(.embedSigningCert,                  1),
         PipelineExecutionStep(.resignApp,                         3),
         PipelineExecutionStep(.createIPA,                         1),
         PipelineExecutionStep(.exportResignedIPA,                 1),
-        PipelineExecutionStep(.sendApp,                           4),
-        PipelineExecutionStep(.installApp,                        5),
-        PipelineExecutionStep(.cacheSigningCert,                  1),
-        // restore data
-        PipelineExecutionStep(.restoreAppData,                   10),
-        // install original app
+        PipelineExecutionStep(.setAsideSignedApp,                 1),
         PipelineExecutionStep(.stageApp,                          2),
-        PipelineExecutionStep(.updateAppCertificate,              3),
-        PipelineExecutionStep(.verifyCertificate,                 3),
-        PipelineExecutionStep(.changeAppIcon,                     2),
-        PipelineExecutionStep(.removeAppExtensions,               2),
+        PipelineExecutionStep(.changeAppIcon,                     1),
+        PipelineExecutionStep(.removeAppExtensions,               1),
         PipelineExecutionStep(.fetchProvisioningProfiles,         5),
         PipelineExecutionStep(.prepareAppExtensionBundleIDs,      1),
         PipelineExecutionStep(.embedSigningCert,                  1),
-        PipelineExecutionStep(.resignApp,                        15),
+        PipelineExecutionStep(.resignApp,                        10),
         PipelineExecutionStep(.createIPA,                         2),
         PipelineExecutionStep(.exportResignedIPA,                 1),
-        PipelineExecutionStep(.sendApp,                          10),
-        PipelineExecutionStep(.installApp,                       15),
+        PipelineExecutionStep(.setAsideSignedApp,                 1)
+    ]                                                         // 41
+    
+    /// El ayudante ocupa el lugar de la app. Desde aquí hasta que ella vuelve no se cancela: se termina o se deshace.
+    private static let putBackupApp: [PipelineExecutionStep] = [
+        PipelineExecutionStep(.useBackupApp,                      1),
+        PipelineExecutionStep(.sendApp,                           6),
+        PipelineExecutionStep(.installApp,                        8)
+    ]                                                         // 15
+    
+    /// La app vuelve a su lugar, tal como se aprobó.
+    private static let putAppBack: [PipelineExecutionStep] = [
+        PipelineExecutionStep(.useSignedApp,                      1),
+        PipelineExecutionStep(.sendApp,                           8),
+        PipelineExecutionStep(.installApp,                       10),
         PipelineExecutionStep(.cacheSigningCert,                  1),
-        PipelineExecutionStep(.cacheResignedMetadata,             1),
-        // cleanup old backup
+        PipelineExecutionStep(.cacheResignedMetadata,             1)
+    ]                                                         // 21
+    
+    static let activate: [PipelineExecutionStep] = signBackupAppAndApp + putBackupApp + [
+        PipelineExecutionStep(.restoreAppData,                   20)
+    ] + putAppBack + [
         PipelineExecutionStep(.removeBackupData,                  2),
-        // cleanup staged app
         PipelineExecutionStep(.cleanStagedApp,                    1)
     ]
 
@@ -137,60 +146,17 @@ struct PipelineStepDefinition {
         PipelineExecutionStep(.deactivateApp,                   100)
     ]
 
-    static let deactivate: [PipelineExecutionStep] = [
-        // sidebackup install
-        PipelineExecutionStep(.stageBackupApp,                    5),
-        PipelineExecutionStep(.updateAppCertificate,              3),
-        PipelineExecutionStep(.verifyCertificate,                 3),
-        PipelineExecutionStep(.fetchProvisioningProfiles,         5),
-        PipelineExecutionStep(.prepareAppExtensionBundleIDs,      2),
-        PipelineExecutionStep(.embedSigningCert,                  1),
-        PipelineExecutionStep(.resignApp,                         5),
-        PipelineExecutionStep(.createIPA,                         2),
-        PipelineExecutionStep(.exportResignedIPA,                 2),
-        PipelineExecutionStep(.sendApp,                           8),
-        PipelineExecutionStep(.installApp,                       10),
-        PipelineExecutionStep(.cacheSigningCert,                  1),
-        // backup data
+    static let deactivate: [PipelineExecutionStep] = signBackupAppAndApp + putBackupApp + [
         PipelineExecutionStep(.backupAppData,                    25),
-        // uninstall app from device & mark inactive
-        PipelineExecutionStep(.uninstallApp,                     28),
-        PipelineExecutionStep(.markAppInactive,                   2)
+        // se apunta antes de quitarla: si AleStore se cierra entre las dos cosas, la app sigue en la lista con su respaldo
+        PipelineExecutionStep(.markAppInactive,                   2),
+        PipelineExecutionStep(.uninstallApp,                     16),
+        PipelineExecutionStep(.cleanStagedApp,                    1)
     ]
 
-    static let backup: [PipelineExecutionStep] = [
-        // sidebackup app install
-        PipelineExecutionStep(.stageBackupApp,                    5),
-        PipelineExecutionStep(.updateAppCertificate,              3),
-        PipelineExecutionStep(.verifyCertificate,                 3),
-        PipelineExecutionStep(.fetchProvisioningProfiles,         5),
-        PipelineExecutionStep(.prepareAppExtensionBundleIDs,      2),
-        PipelineExecutionStep(.embedSigningCert,                  1),
-        PipelineExecutionStep(.resignApp,                         5),
-        PipelineExecutionStep(.createIPA,                         2),
-        PipelineExecutionStep(.exportResignedIPA,                 2),
-        PipelineExecutionStep(.sendApp,                           8),
-        PipelineExecutionStep(.installApp,                       10),
-        PipelineExecutionStep(.cacheSigningCert,                  1),
-        // backup data
-        PipelineExecutionStep(.backupAppData,                    25),
-        // install original app
-        PipelineExecutionStep(.stageApp,                          2),
-        PipelineExecutionStep(.updateAppCertificate,              3),
-        PipelineExecutionStep(.verifyCertificate,                 3),
-        PipelineExecutionStep(.changeAppIcon,                     2),
-        PipelineExecutionStep(.removeAppExtensions,               2),
-        PipelineExecutionStep(.fetchProvisioningProfiles,         5),
-        PipelineExecutionStep(.prepareAppExtensionBundleIDs,      1),
-        PipelineExecutionStep(.embedSigningCert,                  1),
-        PipelineExecutionStep(.resignApp,                         5),
-        PipelineExecutionStep(.createIPA,                         1),
-        PipelineExecutionStep(.exportResignedIPA,                 1),
-        PipelineExecutionStep(.sendApp,                           1),
-        PipelineExecutionStep(.installApp,                        2),
-        PipelineExecutionStep(.cacheSigningCert,                  1),
-        PipelineExecutionStep(.cacheResignedMetadata,             1),
-        // cleanup staged app
+    static let backup: [PipelineExecutionStep] = signBackupAppAndApp + putBackupApp + [
+        PipelineExecutionStep(.backupAppData,                    22)
+    ] + putAppBack + [
         PipelineExecutionStep(.cleanStagedApp,                    1)
     ]
 
@@ -202,43 +168,7 @@ struct PipelineStepDefinition {
         PipelineExecutionStep(.refreshApp,                       39)
     ]
 
-    static let restore: [PipelineExecutionStep] = [
-        // sidebackup app install
-        PipelineExecutionStep(.stageBackupApp,                    3),
-        PipelineExecutionStep(.updateAppCertificate,              2),
-        PipelineExecutionStep(.verifyCertificate,                 2),
-        PipelineExecutionStep(.fetchProvisioningProfiles,         3),
-        PipelineExecutionStep(.prepareAppExtensionBundleIDs,      1),
-        PipelineExecutionStep(.embedSigningCert,                  1),
-        PipelineExecutionStep(.resignApp,                         3),
-        PipelineExecutionStep(.createIPA,                         1),
-        PipelineExecutionStep(.exportResignedIPA,                 1),
-        PipelineExecutionStep(.sendApp,                           4),
-        PipelineExecutionStep(.installApp,                        5),
-        PipelineExecutionStep(.cacheSigningCert,                  1),
-        // restore data
-        PipelineExecutionStep(.restoreAppData,                   10),
-        // install original app
-        PipelineExecutionStep(.stageApp,                          2),
-        PipelineExecutionStep(.updateAppCertificate,              3),
-        PipelineExecutionStep(.verifyCertificate,                 3),
-        PipelineExecutionStep(.changeAppIcon,                     2),
-        PipelineExecutionStep(.removeAppExtensions,               2),
-        PipelineExecutionStep(.fetchProvisioningProfiles,         5),
-        PipelineExecutionStep(.prepareAppExtensionBundleIDs,      1),
-        PipelineExecutionStep(.embedSigningCert,                  1),
-        PipelineExecutionStep(.resignApp,                        15),
-        PipelineExecutionStep(.createIPA,                         2),
-        PipelineExecutionStep(.exportResignedIPA,                 1),
-        PipelineExecutionStep(.sendApp,                          10),
-        PipelineExecutionStep(.installApp,                       15),
-        PipelineExecutionStep(.cacheSigningCert,                  1),
-        PipelineExecutionStep(.cacheResignedMetadata,             1),
-        // cleanup old backup
-        PipelineExecutionStep(.removeBackupData,                  2),
-        // cleanup staged app
-        PipelineExecutionStep(.cleanStagedApp,                    1)
-    ]
+    static let restore = activate
 
     static let removeApp: [PipelineExecutionStep] = [
         PipelineExecutionStep(.removeBackupData,                 98),

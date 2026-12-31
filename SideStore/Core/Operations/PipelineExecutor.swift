@@ -28,21 +28,17 @@ final class PipelineExecutor: @unchecked Sendable {
         permissionsMode: PermissionReviewMode,
         operationProgress: Progress?
     ) async throws -> InstalledApp {
-        var finalApp: InstalledApp?
-        
-        for pipelineStep in pipelineSteps {
-            if let result = try await executeStep(
-                pipelineStep.step,
+        let finalApp = try await Recorrido<InstalledApp>(context) { step, isTracked in
+            try await self.executeStep(
+                step,
                 context: context,
                 appOperation: operation,
                 group: group,
                 downloadingApp: downloadingApp,
                 permissionsMode: permissionsMode,
-                progress: operationProgress
-            ) {
-                finalApp = result
-            }
-        }
+                progress: isTracked ? operationProgress : nil
+            )
+        }.hacer(pipelineSteps)
         
         guard let resultApp = finalApp ?? context.installedApp ?? (operation.app as? InstalledApp) else {
             throw OperationError.invalidParameters("Could not resolve installed app for '\(operation.app.name)'")
@@ -283,6 +279,21 @@ final class PipelineExecutor: @unchecked Sendable {
                 let step = try CacheResignedMetadataOperation(context: context)
                 result = try await step.execute(parentProgress: progress)
                 return nil
+
+            case .setAsideSignedApp, .useBackupApp, .useSignedApp:
+                loggerType = SwapSignedAppOperation.self
+                let action: SwapSignedAppOperation.Action = step == .setAsideSignedApp ? .setAside : .use(step == .useBackupApp ? .backupApp : .app)
+                let step = try SwapSignedAppOperation(action, context: context)
+                result = try await step.execute(parentProgress: progress)
+                return nil
+
+            case .markAppActive:
+                loggerType = MarkAppInactiveOperation.self
+                let step = try MarkAppInactiveOperation(active: true, context: context)
+                let installedApp = try await step.execute(parentProgress: progress)
+                context.installedApp = installedApp
+                result = installedApp
+                return installedApp
 
             case .patchInfoPlist:
                 loggerType = PatchInfoPlistOperation.self

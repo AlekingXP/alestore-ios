@@ -85,23 +85,8 @@ public final class CacheManager {
         totalSize += getDirectorySize(at: fileManager.temporaryDirectory)
         
         // 3. Uninstalled app backup directories size
-        if let backupsDirectory = fileManager.appBackupsDirectory,
-           let fileURLs = try? fileManager.contentsOfDirectory(at: backupsDirectory, includingPropertiesForKeys: [.isDirectoryKey, .nameKey], options: [.skipsSubdirectoryDescendants, .skipsHiddenFiles]) {
-            
-            // Get installed app bundle IDs
-            let context = DatabaseManager.shared.viewContext
-            let installedAppBundleIDs = InstalledApp.nombresDeRespaldos(in: context)
-            
-            for backupDirectory in fileURLs {
-                if let resourceValues = try? backupDirectory.resourceValues(forKeys: [.isDirectoryKey, .nameKey]),
-                   let isDirectory = resourceValues.isDirectory,
-                   let bundleID = resourceValues.name {
-                    if isDirectory && !installedAppBundleIDs.contains(bundleID) && !AppManager.shared.isActivelyManagingApp(withBundleID: bundleID) {
-                        totalSize += getDirectorySize(at: backupDirectory)
-                    }
-                }
-            }
-        }
+        let apuntadas = InstalledApp.nombresDeRespaldos(in: DatabaseManager.shared.viewContext)
+        for x in fileManager.respaldosSueltos(apuntadas: apuntadas) { totalSize += self.calculateSize(of: x) }
         
         return totalSize
     }

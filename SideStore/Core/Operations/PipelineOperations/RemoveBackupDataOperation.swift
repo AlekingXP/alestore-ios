@@ -28,57 +28,36 @@ final class RemoveBackupDataOperation: BasePipelineOperation<InstallAppOperation
         }
         
         self.setProgress(30)
-        let backupDirectoryURL: URL? = await installedApp.managedObjectContext?.perform {
-            self.backupDirectoryURL(for: installedApp)
-        }
-        guard let backupDirectoryURL else {
+        let app = await installedApp.managedObjectContext?.perform { installedApp.resignedBundleIdentifier }
+        guard let app, let backups = FileManager.default.appBackupsDirectory else {
             throw OperationError.missingAppGroup(name: installedApp.bundleIdentifier)
         }
         
-        guard FileManager.default.fileExists(atPath: backupDirectoryURL.path) else {
-            debugLog("[RemoveBackupDataOperation] Backup directory does not exist, nothing to remove: \(backupDirectoryURL.path)")
-            self.setProgress(100)
-            return true
-        }
-        
-        // después de restaurar, se borra solo si todo lo que traía tenía dónde volver
-        if self.context.pipelineSteps.contains(where: { $0.step == .restoreAppData }) {
-            let quedan = self.context.sinRestaurar(en: backupDirectoryURL)
-            guard quedan.isEmpty else {
-                debugLog("[RemoveBackupDataOperation] La app quedó sin \(quedan). Su respaldo se conserva.")
+        let afterRestoring = self.context.pipelineSteps.contains { $0.step == .restoreAppData }
+        if afterRestoring {
+            // solo si esta misma operación devolvió todo lo que traía. Lo que no volvió no está en ningún otro sitio
+            guard var vuelta = self.context.vuelta else {
+                self.setProgress(100)
+                return false
+            }
+            // al ayudante sí le cupo, pero si la app no lleva ese grupo en su firma el iPhone borra su carpeta al irse él
+            let sinDueno = self.context.sinDueno(en: Respaldo.lugar(backups, app))
+            if !sinDueno.isEmpty { (vuelta.sinSitio, vuelta.entera) = (Set(vuelta.sinSitio + sinDueno).sorted(), false) }
+            self.context.anotarVuelta(vuelta, app: app)
+            guard vuelta.entera == true else {
+                debugLog("[RemoveBackupDataOperation] No volvió todo a \(app). Su respaldo se conserva.")
                 self.setProgress(100)
                 return false
             }
         }
         
         self.setProgress(60)
-        let intent = NSFileAccessIntent.writingIntent(with: backupDirectoryURL, options: [.forDeleting])
+        let intent = NSFileAccessIntent.writingIntent(with: Respaldo.lugar(backups, app), options: [.forDeleting])
         try await self.coordinator.coordinate(with: [intent], queue: self.coordinatorQueue)
         
-        self.setProgress(80)
-        try self.removeBackupItem(at: intent.url, backupDirectoryURL: backupDirectoryURL, coordinatorError: nil)
-        
+        // el que la persona tenía antes de importar otro se va solo cuando quita la app
+        try Respaldo.quitar(backups, app: app, tambienElDeAntes: !afterRestoring)
         self.setProgress(100)
         return true
-    }
-    
-    private func backupDirectoryURL(for installedApp: InstalledApp) -> URL? {
-        FileManager.default.backupDirectoryURL(for: installedApp)
-    }
-    
-    private func removeBackupItem(at url: URL, backupDirectoryURL: URL, coordinatorError: Error?) throws {
-        if let coordinatorError { throw coordinatorError }
-        guard FileManager.default.fileExists(atPath: url.path) else {
-            debugLog("[RemoveBackupDataOperation] Backup directory does not exist at coordinated URL: \(url.path)")
-            return
-        }
-        do {
-            try FileManager.default.removeItem(at: url)
-        } catch let error as CocoaError where error.code == .fileNoSuchFile {
-            debugLog("[RemoveBackupDataOperation] Backup directory already absent: \(url.path)")
-        } catch {
-            debugLog("[RemoveBackupDataOperation] Failed to remove app backup directory \(backupDirectoryURL.lastPathComponent). \(error.localizedDescription)")
-            throw error
-        }
     }
 }

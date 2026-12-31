@@ -1,8 +1,8 @@
 import Foundation
 import SideSign
 
-/// Una persona con su cuenta de Apple, su iPhone y AleStore. Recorre los mismos pasos que la app, en su mismo orden (`PipelineStepDefinition`), con el
-/// código de la app en todos los que tocan la firma. Bajar, empaquetar y mandar no la cambian: aquí se saltan.
+/// Una persona con su cuenta de Apple, su iPhone y AleStore. Recorre los mismos pasos que la app, en su mismo orden (`PipelineStepDefinition`), con su misma
+/// vuelta atrás (`Recorrido`) y con el código de la app en todos los que tocan la firma, los datos o lo que se manda al teléfono.
 final class Mundo: @unchecked Sendable
 {
     struct Cuenta
@@ -43,6 +43,15 @@ final class Mundo: @unchecked Sendable
     private(set) var ayudante: URL!
     /// Las extensiones que la persona quita al instalar.
     var quita: (ALTApplication) -> Bool = { _ in false }
+    /// Lo que se le pregunta por el camino y lo que contesta: si acepta perder algo de lo que la app pide, y si sigue sin los archivos que no se dejan copiar.
+    var (acepta, sigueSinArchivos) = (true, false)
+    private(set) var preguntas: [String] = []
+    private let candado = NSLock()
+    func pregunta(_ x: String) { self.candado.withLock { self.preguntas.append(x) } }
+    /// Lo que pasa justo antes de un paso, con cuántas veces va ya: ahí se corta la conexión, se cancela o se estropea algo.
+    var antesDe: (PipelineStep, Int, InstallAppOperationContext) async throws -> Void = { _, _, _ in }
+    /// Los ajustes de mandar un IPA y de guardar copia de lo firmado, y si la base de datos no se deja guardar.
+    var (mandaIPA, exporta, noGuarda) = (false, false, false)
     private var manejador: Manejador!
     
     init(_ cuenta: Cuenta = Mundo.gratuita) throws
@@ -54,25 +63,26 @@ final class Mundo: @unchecked Sendable
         try FileManager.default.createDirectory(at: Self.raiz.appendingPathComponent("tmp"), withIntermediateDirectories: true)
         Self.actual = self
         UserDefaults.standard.usaMotorAnterior = false
-        self.manejador = Manejador { [unowned self] in self.quita($0) }
-        self.ayudante = try self.app("net.ale-king-xp.alestore.SideBackup", [Firma.grupos: ["group.net.ale-king-xp.alestore"]]).fileURL
+        UserDefaults.standard.ayudantesPuestos = [:]
+        PerformBackupRestoreOperation.Patience.current = .init(silence: 0.4, step: 0.01, attempts: 3)
+        self.manejador = Manejador()
+        // como sale de Xcode: el grupo todavía no tiene nombre
+        self.ayudante = try self.app("net.ale-king-xp.alestore.SideBackup", [Firma.grupos: ["group.$(APP_GROUP_IDENTIFIER)"]]).fileURL
     }
     
-    /// Una app como llega: firmada por quien la hizo, con otra cuenta y con los permisos que le puso. Las extensiones, por el final de su identificador.
-    func app(_ id: String, _ permisos: [String: Any], _ extensiones: [String: [String: Any]] = [:], carpeta: String = "PlugIns") throws -> ALTApplication
+    /// Una app como llega: firmada por quien la hizo, con otra cuenta y con los permisos que le puso. Las extensiones, por el final de su identificador. `ids`: el
+    /// de alguna que no empieza como el de la app.
+    func app(_ id: String, _ permisos: [String: Any], _ extensiones: [String: [String: Any]] = [:], carpeta: String = "PlugIns", equipo: String = "ZZZZZ99999", ids: [String: String] = [:]) throws -> ALTApplication
     {
         let x = Self.raiz.appendingPathComponent("llegan").appendingPathComponent(UUID().uuidString).appendingPathComponent("\(id.split(separator: ".").last!).app")
         try FileManager.default.createDirectory(at: x.deletingLastPathComponent(), withIntermediateDirectories: true)
         try FileManager.default.copyItem(at: Taller.muestras.appendingPathComponent("capacidades"), to: x)
-        let widget = Self.raiz.appendingPathComponent("tmp/W.appex")
+        let widget = Self.raiz.appendingPathComponent("llegan/W.appex")
         try? FileManager.default.removeItem(at: widget)
         try FileManager.default.moveItem(at: x.appendingPathComponent("PlugIns/W.appex"), to: widget)
         try FileManager.default.removeItem(at: x.appendingPathComponent("PlugIns"))
         
-        let suyo = Taller.otra
-        let t = try Taller()
-        defer { t.limpiar() }
-        var e = Firma.Encargo(carpeta: x, original: nil, p12: suyo.p12, perfiles: [:], pedidos: [:])
+        var sellos: [String: [String: Firma.Valor]] = [:]
         for (fin, pide) in [("", permisos)] + extensiones.sorted(by: { $0.key < $1.key })
         {
             let ruta = fin.isEmpty ? "" : "\(carpeta)/\(fin.dropFirst()).appex"
@@ -82,21 +92,11 @@ final class Mundo: @unchecked Sendable
                 try FileManager.default.createDirectory(at: sitio.deletingLastPathComponent(), withIntermediateDirectories: true)
                 try FileManager.default.copyItem(at: widget, to: sitio)
             }
-            try ALTApplication(fileURL: sitio)!.updateInfoPlist(with: ["CFBundleIdentifier": id + fin])
-            e.perfiles[ruta] = try t.perfil(id + fin, pide, llave: suyo, equipo: "ZZZZZ99999", gratuito: false)
-            e.pedidos[ruta] = Firma.Valor.diccionario(pide)
+            try ALTApplication(fileURL: sitio)!.updateInfoPlist(with: ["CFBundleIdentifier": (ids[fin] ?? id + fin)])
+            // sus permisos van tal cual, también lo que no debería estar ahí
+            sellos[ruta] = Firma.Valor.diccionario(pide.merging(["application-identifier": "\(equipo).\(id + fin)", "com.apple.developer.team-identifier": equipo]) { $1 })
         }
-        _ = try Firma.firmar(e)
-        for ruta in e.perfiles.keys
-        {
-            let sitio = ruta.isEmpty ? x : x.appendingPathComponent(ruta)
-            try FileManager.default.removeItem(at: sitio.appendingPathComponent("embedded.mobileprovision"))
-            // lo que nuestro motor deja anotado no lo trae una app de fuera
-            let info = sitio.appendingPathComponent("Info.plist")
-            var d = try PropertyListSerialization.propertyList(from: Data(contentsOf: info), options: [], format: nil) as! [String: Any]
-            d["ALTAppGroups"] = nil
-            try PropertyListSerialization.data(fromPropertyList: d, format: .binary, options: 0).write(to: info)
-        }
+        try Firma.sellar(x, p12: Taller.otra.p12, permisos: sellos)
         return ALTApplication(fileURL: x)!
     }
     
@@ -116,17 +116,17 @@ final class Mundo: @unchecked Sendable
     
     /// Hace una operación entera. `decide`: lo que la persona escribe en las pantallas de personalizar, antes de firmar.
     @discardableResult
-    func hacer(_ op: AppOperation, comun: SharedPipelineContext = .init(), decide: (InstallAppOperationContext) -> Void = { _ in }) async throws -> InstallAppOperationContext
+    func hacer(_ op: AppOperation, comun: SharedPipelineContext = .init(), porLotes: Bool = false, decide: @escaping (InstallAppOperationContext) -> Void = { _ in }) async throws -> InstallAppOperationContext
     {
         // igual que PipelineRunner.performPipeline
         let pasos = PipelineStepDefinition.steps(for: op)
         let c = InstallAppOperationContext(pipelineSteps: pasos, bundleIdentifier: op.bundleIdentifier, dbBackgroundContext: NSManagedObjectContext(), sharedContext: comun,
                                            handler: self.manejador, activeSigningCertificate: self.cuenta.certificado)
-        defer { try? FileManager.default.removeItem(at: c.temporaryDirectory) }
+        (c.operacion, c.isCellularRefreshGroup) = (op, porLotes)
         switch op
         {
         case .install(_, let suyo), .update(_, let suyo), .reinstall(_, let suyo): c.customBundleIdentifier = suyo
-        default: break
+        case .refresh, .activate, .deactivate, .deleteApp, .backup, .restore, .resign, .removeApp, .removeDeactivatedApp: break
         }
         if let app = op.app as? InstalledApp
         {
@@ -137,39 +137,84 @@ final class Mundo: @unchecked Sendable
             c.targetAppBundle = ALTApplication(fileURL: app.fileURL)
         }
         
-        for paso in pasos
-        {
-            switch paso.step
-            {
-            case .downloadApp:
-                let sitio = c.temporaryDirectory.appendingPathComponent("App.app")
-                try FileManager.default.copyItem(at: op.app.url!, to: sitio)
-                c.targetAppBundle = ALTApplication(fileURL: sitio)
-            case .cacheApp:                    _ = try await CacheAppOperation(context: c).execute()
-            case .stageApp:                    _ = try await StageAppOperation(context: c).execute()
-            case .userCustomization:           decide(c)
-            case .patchInfoPlist:              try await PatchInfoPlistOperation(context: c).execute()
-            case .removeAppExtensions:         _ = try await RemoveAppExtensionsOperation(context: c, localAppExtensions: nil).execute()
-            case .updateAppCertificate:        try await UpdateAppCertificateOperation(context: c).execute()
-            case .fetchProvisioningProfiles:   c.provisioningProfiles = try await FetchProvisioningProfilesOperation(context: c).execute()
-            case .prepareAppExtensionBundleIDs: try await PrepareAppExtensionBundleIDsOperation(context: c).execute()
-            case .resignApp:
-                c.resignedAppBundle = try await ResignAppOperation(context: c).execute()
-                try self.segundaOpinion(c)
-            case .installApp:                  try self.instalar(c)
-            case .cacheResignedMetadata:       try await CacheResignedMetadataOperation(context: c).execute()
-            case .refreshApp:                  c.installedApp = try await RefreshAppOperation(context: c).execute()
-            case .stageBackupApp:              c.installedApp = try await StageBackupAppOperation(app: op.app as? InstalledApp, context: c).execute()
-            case .backupAppData:               _ = try await PerformBackupRestoreOperation(action: .backup, context: c).execute()
-            case .restoreAppData:              _ = try await PerformBackupRestoreOperation(action: .restore, context: c).execute()
-            case .removeBackupData:            _ = try await RemoveBackupDataOperation(context: c).execute()
-            case .removeApp:                   self.instaladas.removeAll { $0 === op.app as? InstalledApp }
-            case .uninstallApp:                self.telefono.desinstalar(c.installedApp!.resignedBundleIdentifier)
-            case .markAppInactive:             c.installedApp!.isActive = false
-            default: break
-            }
+        let veces = Veces()
+        var recorrido = Recorrido<InstalledApp>(c) { paso, _ in
+            try await self.antesDe(paso, veces.otra(paso), c)
+            return try await self.hacer(paso, op, c, decide)
         }
+        recorrido.espera = 0.01
+        do { _ = try await recorrido.hacer(pasos) }
+        catch
+        {
+            self.ultimo = c
+            throw error
+        }
+        self.ultimo = c
         return c
+    }
+    /// Lo que averiguó la última operación, también si falló.
+    private(set) var ultimo: InstallAppOperationContext!
+    
+    private final class Veces: @unchecked Sendable
+    {
+        private let candado = NSLock()
+        private var van: [PipelineStep: Int] = [:]
+        func otra(_ x: PipelineStep) -> Int { self.candado.withLock { self.van[x, default: 0] += 1; return self.van[x]! } }
+    }
+    
+    private func hacer(_ paso: PipelineStep, _ op: AppOperation, _ c: InstallAppOperationContext, _ decide: (InstallAppOperationContext) -> Void) async throws -> InstalledApp?
+    {
+        switch paso
+        {
+        case .downloadApp:
+            let sitio = c.temporaryDirectory.appendingPathComponent("App.app")
+            try FileManager.default.copyItem(at: op.app.url!, to: sitio)
+            c.targetAppBundle = ALTApplication(fileURL: sitio)
+        case .cacheApp:                    _ = try await CacheAppOperation(context: c).execute()
+        case .stageApp:                    _ = try await StageAppOperation(context: c).execute()
+        case .userCustomization:           decide(c)
+        case .patchInfoPlist:              try await PatchInfoPlistOperation(context: c).execute()
+        case .removeAppExtensions:         _ = try await RemoveAppExtensionsOperation(context: c, localAppExtensions: nil).execute()
+        case .updateAppCertificate:        try await UpdateAppCertificateOperation(context: c).execute()
+        case .fetchProvisioningProfiles:   c.provisioningProfiles = try await FetchProvisioningProfilesOperation(context: c).execute()
+        case .prepareAppExtensionBundleIDs: try await PrepareAppExtensionBundleIDsOperation(context: c).execute()
+        case .resignApp:
+            c.resignedAppBundle = try await ResignAppOperation(context: c).execute()
+            try self.segundaOpinion(c)
+        case .createIPA:                   c.ipaURL = try await CreateIpaOperation(context: c).execute()
+        case .exportResignedIPA:           _ = try await ExportResignedIpaOperation(context: c).execute()
+        case .setAsideSignedApp:           try await SwapSignedAppOperation(.setAside, context: c).execute()
+        case .useBackupApp:                try await SwapSignedAppOperation(.use(.backupApp), context: c).execute()
+        case .useSignedApp:                try await SwapSignedAppOperation(.use(.app), context: c).execute()
+        case .sendApp:                     _ = try await SendAppOperation(context: c).execute()
+        case .installApp:                  try self.instalar(c)
+        case .cacheSigningCert:            try await CacheSigningCertOperation(context: c).execute()
+        case .cacheResignedMetadata:       try await CacheResignedMetadataOperation(context: c).execute()
+        case .refreshApp:                  c.installedApp = try await RefreshAppOperation(context: c).execute()
+        case .stageBackupApp:              c.installedApp = try await StageBackupAppOperation(app: op.app as? InstalledApp, context: c).execute()
+        case .backupAppData:               _ = try await PerformBackupRestoreOperation(action: .backup, context: c).execute()
+        case .restoreAppData:              _ = try await PerformBackupRestoreOperation(action: .restore, context: c).execute()
+        case .removeBackupData:            _ = try await RemoveBackupDataOperation(context: c).execute()
+        case .removeApp:                   self.instaladas.removeAll { $0 === op.app as? InstalledApp }
+        case .uninstallApp:                c.installedApp = try await UninstallAppOperation(context: c).execute()
+        case .markAppInactive:             c.installedApp = try await MarkAppInactiveOperation(context: c).execute()
+        case .markAppActive:               c.installedApp = try await MarkAppInactiveOperation(active: true, context: c).execute()
+        // lo que ni firma, ni manda, ni toca datos: preguntar a Apple por los certificados, el icono, los permisos en pantalla y borrar los temporales, que los borra
+        // también el recorrido
+        case .verifyCertificate, .changeAppIcon, .verifyApp, .embedSigningCert, .cleanStagedApp, .deactivateApp, .preflightChecks: break
+        }
+        return nil
+    }
+    
+    /// Lo que quedó en los temporales de AleStore. Tiene que ser nada, salga bien o salga mal.
+    var temporales: [String] { (try? FileManager.default.contentsOfDirectory(atPath: Self.raiz.appendingPathComponent("tmp").path)) ?? [] }
+    
+    /// Varias renovaciones con datos móviles: los perfiles se juntan y se mandan de una vez.
+    func renovarPorLotes(_ apps: [InstalledApp]) async throws
+    {
+        let comun = SharedPipelineContext()
+        for x in apps { try await self.hacer(.refresh(x), comun: comun, porLotes: true) }
+        try await InjectBatchProfilesOperation(batches: Array(comun.pendingProfiles.values), context: StandaloneOperationContext(steps: .injectBatchProfiles, dbBackgroundContext: NSManagedObjectContext())).execute()
     }
     
     /// Ajustes, «Vaciar caché».
@@ -178,10 +223,10 @@ final class Mundo: @unchecked Sendable
     /// La carpeta donde AleStore busca el respaldo de una app.
     func respaldo(_ id: String) -> URL { self.telefono.carpeta(delGrupo: self.grupoDeAleStore).appendingPathComponent("Backups").appendingPathComponent(id) }
     
-    /// AleStore puesta en el iPhone por otra herramienta: con el certificado y el perfil de esa cuenta, y sin nada apuntado.
-    func ponerAleStore(con cuenta: Cuenta, _ permisos: [String: Any] = [:], dias: Double = 6) throws -> InstalledApp
+    /// AleStore puesta en el iPhone por otra herramienta: con el certificado y el perfil de esa cuenta, y sin nada apuntado. `grupo`: si no es el de siempre.
+    func ponerAleStore(con cuenta: Cuenta, _ permisos: [String: Any] = [:], dias: Double = 6, grupo suyo: String? = nil) throws -> InstalledApp
     {
-        let id = Bundle.Info.appbundleIdentifier + "." + cuenta.equipo.identifier, grupo = [Firma.grupos: ["group." + id]]
+        let id = Bundle.Info.appbundleIdentifier + "." + cuenta.equipo.identifier, grupo = [Firma.grupos: [suyo ?? "group." + id]]
         let app = try self.app(id, permisos.merging(grupo) { $1 }, [".AltWidget": grupo])
         var e = Firma.Encargo(carpeta: app.fileURL, original: nil, p12: cuenta.llave.p12, perfiles: [:], pedidos: [:])
         for x in app.allAppBundles
@@ -192,7 +237,7 @@ final class Mundo: @unchecked Sendable
         }
         _ = try Firma.firmar(e)
         try self.telefono.instalar(app.fileURL)
-        (self.idDeAleStore, self.grupoDeAleStore) = (id, "group." + id)
+        (self.idDeAleStore, self.grupoDeAleStore) = (id, suyo ?? "group." + id)
         let suya = InstalledApp()
         (suya.name, suya.bundleIdentifier, suya.resignedBundleIdentifier) = ("AleStore", Bundle.Info.appbundleIdentifier, id)
         suya.appExtensions = [InstalledExtension()]
@@ -222,17 +267,14 @@ final class Mundo: @unchecked Sendable
     }
     nonisolated(unsafe) static var revisadas = 0
     
-    /// Lo que hace InstallAppOperation: mandarla al iPhone, apuntarla y cerrar su informe.
+    /// Lo que hace InstallAppOperation: pedir que se instale lo que se mandó, apuntarla y cerrar su informe.
     private func instalar(_ c: InstallAppOperationContext) throws
     {
-        let nueva = c.resignedAppBundle!
-        do { try self.telefono.instalar(nueva.fileURL) }
-        catch
-        {
-            c.cerrarInforme(error: error)
-            throw Firma.explicar(error)
-        }
+        let nueva = try c.exigirAprobada()
         let esElAyudante = ((nueva.infoPlist["UTExportedTypeDeclarations"] as? [[String: Any]])?.first?["UTTypeDescription"] as? String) == "SideStore Backup App"
+        if esElAyudante { c.ponerAyudante(nueva.bundleIdentifier) }
+        try self.telefono.instalarLoRecibido()
+        if !esElAyudante { c.quitarAyudante(nueva.bundleIdentifier) }
         if !esElAyudante
         {
             let target = c.targetBundleIdentifier
@@ -249,6 +291,7 @@ final class Mundo: @unchecked Sendable
                 (app.customBundleIdentifier, app.useMainProfile, app.appBundleFingerprint) = (c.customBundleIdentifier, c.useMainProfile, c.appBundleFingerprint)
                 app.certificateSerialNumber = c.overrideSigningCertificate?.serialNumber
                 app.expirationDate = nueva.provisioningProfile!.expirationDate
+                app.isActive = true
                 if let x = c.overrideProvisioningProfile { (ProfileManager.shared.guardados[x.uuid], ProfileManager.shared.asignados[app.bundleIdentifier]) = (x, x.uuid) }
                 let originales = Dictionary(uniqueKeysWithValues: c.targetAppBundle!.appExtensions.map { ($0.fileURL.lastPathComponent, $0.bundleIdentifier) })
                 app.appExtensions = Set(nueva.appExtensions.map { x in
@@ -259,10 +302,11 @@ final class Mundo: @unchecked Sendable
             }
             c.installedApp = app
         }
-        c.cerrarInforme(error: nil)
+        // al instalarse a sí misma, AleStore se cierra antes de saber cómo acabó
+        if nueva.isAltStoreApp, !esElAyudante { try Firma.informes.intentos.guardar(c.informeDeFirma!) } else { c.cerrarInforme() }
         if nueva.isAltStoreApp, !esElAyudante
         {
-            (self.idDeAleStore, self.grupoDeAleStore) = (nueva.bundleIdentifier, "group.net.ale-king-xp.alestore." + self.cuenta.equipo.identifier)
+            (self.idDeAleStore, self.grupoDeAleStore) = (nueva.bundleIdentifier, (nueva.entitlements[.appGroups] as? [String])?.first { $0.contains(Bundle.baseAltStoreAppGroupID) } ?? "")
             try self.arrancarAleStore(firmadaCon: c.targetSigningCertificate!)
         }
     }
@@ -276,6 +320,7 @@ final class Mundo: @unchecked Sendable
         defer { try? FileManager.default.removeItem(at: copia) }
         try FileManager.default.copyItem(at: yo.fileURL, to: copia)
         for x in ALTApplication(fileURL: copia)!.allAppBundles { try x.updateInfoPlist(with: ["CFBundleIdentifier": x.bundleIdentifier.replacingOccurrences(of: yo.bundleIdentifier, with: Bundle.Info.appbundleIdentifier)]) }
+        Firma.cerrarElSuyo(instalada: true)
         app.appBundleFingerprint = try CacheAppOperation.cachePayload(for: copia).signature
         app.certificateSerialNumber = certificado.serialNumber
         app.expirationDate = yo.provisioningProfile!.expirationDate
@@ -290,11 +335,23 @@ final class Mundo: @unchecked Sendable
     }
 }
 
-/// Lo que contesta la persona. Todo menos quitar extensiones es dejarlo como está.
-final class Manejador: PipelineExecutionHandler, PreflightChecksHandler, EntitlementsReviewHandler, ExtensionRemovalHandler, UnsupportedVersionHandler, InstallAppHandler, UserCustomizationHandler, @unchecked Sendable
+/// Lo que contesta la persona. Todo menos lo que diga `Mundo` es dejarlo como está.
+final class Manejador: PipelineExecutionHandler, PreflightChecksHandler, EntitlementsReviewHandler, ExtensionRemovalHandler, UnsupportedVersionHandler, InstallAppHandler, UserCustomizationHandler, SigningHandler, BackupHandler, @unchecked Sendable
 {
-    private let quita: (ALTApplication) -> Bool
-    init(_ quita: @escaping (ALTApplication) -> Bool) { self.quita = quita }
+    var signingHandler: SigningHandler { self }
+    var backupHandler: BackupHandler { self }
+    
+    func acceptLosses(_ losses: [String], appName: String) async -> Bool
+    {
+        Mundo.actual.pregunta("pierde: " + losses.joined(separator: " | "))
+        return Mundo.actual.acepta
+    }
+    
+    func continueWithoutFiles(_ files: String, appName: String, isRestoring: Bool) async -> Bool
+    {
+        Mundo.actual.pregunta((isRestoring ? "devuelve sin: " : "guarda sin: ") + files)
+        return Mundo.actual.sigueSinArchivos
+    }
     
     var preflightChecksHandler: PreflightChecksHandler { self }
     var entitlementsReviewHandler: EntitlementsReviewHandler { self }
@@ -305,7 +362,8 @@ final class Manejador: PipelineExecutionHandler, PreflightChecksHandler, Entitle
     
     func selectAppExtensionsToRemove(appBundle: ALTApplication, localAppExtensions: [ALTApplication], excessExtensions: Set<ALTApplication>) async throws -> ExtensionRemovalDecision
     {
-        let fuera = appBundle.appExtensions.filter(self.quita)
+        Mundo.actual.pregunta("extensiones")
+        let fuera = appBundle.appExtensions.filter(Mundo.actual.quita)
         return fuera.isEmpty ? .keepAll(useMainProfile: false) : .removeSelected(fuera)
     }
     
@@ -315,7 +373,7 @@ final class Manejador: PipelineExecutionHandler, PreflightChecksHandler, Entitle
     func resolveUnsupportediOSVersion(errorDescription: String, appName: String, compatibleVersion: String) async throws -> Bool { true }
     func requestBackgroundSuspension() async {}
     func suspendToHomeScreen() async {}
-    func isAppInForeground() async -> Bool { false }
+    func isAppInForeground() async -> Bool { true }
     func resolveBundleIDOverride(initialBundleID: String) async throws -> (customID: String, appendTeamID: Bool)? { nil }
     func resolveInfoPlistCustomization(targets: [InfoPlistTarget], initialBundleID: String, appendTeamID: Bool, installedAppIdentities: [String: String], teamID: String) async throws -> (modifiedPlists: [String: [String: any Sendable]], appendTeamID: Bool)? { nil }
     func resolveInfoPlistCustomization(initialPlist: [String: any Sendable], initialBundleID: String, appendTeamID: Bool, installedAppIdentities: [String: String], teamID: String) async throws -> (modifiedPlist: [String: any Sendable], appendTeamID: Bool)? { nil }

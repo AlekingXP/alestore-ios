@@ -14,8 +14,10 @@ final class PipelineHandler: PipelineExecutionHandler,
                              EntitlementsReviewHandler, 
                              ExtensionRemovalHandler, 
                              UnsupportedVersionHandler, 
-                             InstallAppHandler, 
+                             InstallAppHandler,
                              UserCustomizationHandler,
+                             SigningHandler,
+                             BackupHandler,
                              Sendable
 {
     var preflightChecksHandler: PreflightChecksHandler { self }
@@ -24,7 +26,9 @@ final class PipelineHandler: PipelineExecutionHandler,
     var unsupportedVersionHandler: UnsupportedVersionHandler { self }
     var installAppHandler: InstallAppHandler { self }
     var userCustomizationHandler: UserCustomizationHandler { self }
-    
+    var signingHandler: SigningHandler { self }
+    var backupHandler: BackupHandler { self }
+
     let isResignActive: Bool
     private let presenterProvider: PresenterProvider?
     
@@ -177,6 +181,40 @@ final class PipelineHandler: PipelineExecutionHandler,
         }
     }
     
+    /// Pregunta con un sí o un no. Sin una pantalla delante contesta `unattended`.
+    @MainActor
+    private func ask(title: String, message: String, yes: String, unattended: Bool) async -> Bool {
+        guard var presenter = self.activePresenter else { return unattended }
+        while let presented = presenter.presentedViewController, !presented.isBeingDismissed { presenter = presented }
+        return await withCheckedContinuation { continuation in
+            let alertController = UIAlertController(title: title, message: message, preferredStyle: .alert)
+            alertController.addAction(UIAlertAction(title: UIAlertAction.cancel.title, style: UIAlertAction.cancel.style) { _ in
+                continuation.resume(returning: false)
+            })
+            alertController.addAction(UIAlertAction(title: yes, style: .default) { _ in
+                continuation.resume(returning: true)
+            })
+            presenter.present(alertController, animated: true)
+        }
+    }
+
+    /// Sin pantalla sigue: lo que se pierde queda en el informe, y si la app instalada tenía algo de eso, ya se detuvo antes.
+    func acceptLosses(_ losses: [String], appName: String) async -> Bool {
+        let title = String(format: NSLocalizedString("“%@” would work without some features", comment: ""), appName)
+        let message = losses.joined(separator: "\n\n") + "\n\n" + NSLocalizedString("The rest of the app is signed and checked. Nothing has been installed yet.", comment: "")
+        return await self.ask(title: title, message: message, yes: NSLocalizedString("Install Anyway", comment: ""), unattended: true)
+    }
+
+    func continueWithoutFiles(_ files: String, appName: String, isRestoring: Bool) async -> Bool {
+        let title = isRestoring
+            ? String(format: NSLocalizedString("Part of the backup of “%@” is damaged", comment: ""), appName)
+            : String(format: NSLocalizedString("Some files of “%@” cannot be backed up", comment: ""), appName)
+        let question = isRestoring
+            ? NSLocalizedString("You can restore everything else. The backup is kept.", comment: "")
+            : NSLocalizedString("You can save everything else. The app and its data stay as they are.", comment: "")
+        return await self.ask(title: title, message: files + "\n\n" + question, yes: NSLocalizedString("Continue Without Them", comment: ""), unattended: false)
+    }
+
     func requestBackgroundSuspension() async {
         await withCheckedContinuation { continuation in
             Task { @MainActor in

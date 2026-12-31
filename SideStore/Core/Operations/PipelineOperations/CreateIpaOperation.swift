@@ -27,9 +27,7 @@ final class CreateIpaOperation: BasePipelineOperation<InstallAppOperationContext
             return nil
         }
 
-        guard let resignedAppBundle = self.context.resignedAppBundle else {
-            throw OperationError.invalidParameters("CreateIpaOperation: context.resignedAppBundle is nil")
-        }
+        let resignedAppBundle = try self.context.exigirAprobada()
 
         let appURL = resignedAppBundle.fileURL
         debugLog("[CreateIpaOperation] Packaging app bundle at \(appURL.path)...")
