@@ -41,7 +41,7 @@ struct InformeDeFirmaView: View
             VStack(alignment: .leading, spacing: 24) {
                 cabecera
                 if let rechazo = informe.rechazo { loQueDijo(rechazo) }
-                if !informe.gruposEscritos.isEmpty || !renombrados.isEmpty { grupos }
+                if hayQueHablarDelGrupo { grupos }
                 if !avisos.isEmpty { loQueHayQueSaber }
                 if !informe.capacidades.isEmpty { capacidades }
                 if !informe.partes.isEmpty { partes }
@@ -128,13 +128,21 @@ struct InformeDeFirmaView: View
         informe.capacidades.flatMap { $0.renombres ?? [] }.reduce(into: []) { if !$0.contains($1) { $0.append($1) } }
     }
 
+    /// AleStore busca el suyo por el nombre que lleva su firma, así que en su propio informe no hay nada que decidir.
+    private var hayQueHablarDelGrupo: Bool
+    {
+        !informe.app.identificadorFirmado.isAltStoreAppID && !(informe.gruposEscritos.isEmpty && renombrados.isEmpty)
+    }
+
     private var grupos: some View
     {
         let sinDeclarar = renombrados.isEmpty
         let titulo: LocalizedStringKey = sinDeclarar ? "The app names a group it doesn't declare" : "Its group has another name in your account"
-        let nota: LocalizedStringKey = sinDeclarar
+        let nota: LocalizedStringKey = !sinDeclarar
+            ? "To iOS they are two different groups. The app finds its own only if it reads the name from its signature."
+            : alFirmarOtraVez != nil
             ? "The name is written in its code, which is a hint and not proof that it uses it. Add it if you know the app needs it."
-            : "To iOS they are two different groups. The app finds its own only if it reads the name from its signature."
+            : "The name is written in its code, which is a hint and not proof that it uses it. To add it, touch and hold the app in My Apps and open this report from there."
         let nombres = sinDeclarar ? Set(informe.gruposEscritos.values.flatMap { $0 }).sorted() : renombrados.map(\.autorizado)
 
         return SeccionDeFirma(titulo: "APP GROUP", nota: nota) {

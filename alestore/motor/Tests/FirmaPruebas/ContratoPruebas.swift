@@ -48,7 +48,7 @@ private func cada(_ que: String, en raiz: [String: Firma.Valor] = casos) -> [Fir
 
 @Test func losGruposYLosIdentificadores()
 {
-    for c in cada("renombres") { #expect(Firma.renombres(c["perdidos"]!.textos!, da: c["da"]).map { [$0.pedido, $0.autorizado] } == c["espera"]!.elementos.map { $0.textos! }, "\(c)") }
+    for c in cada("renombres") { #expect(Firma.renombres(c["perdidos"]!.textos!, pedidos: c["pedidos"]!.textos!, da: c["da"]).map { [$0.pedido, $0.autorizado] } == c["espera"]!.elementos.map { $0.textos! }, "\(c)") }
     for c in cada("cubre") { #expect(Firma.cubre(c["patron"]!.comoTexto!, c["id"]!.comoTexto!) == c["espera"]!.si, "\(c)") }
     for c in cada("es_de") { #expect(Firma.esDe(c["id"]!.comoTexto!, app: c["app"]!.comoTexto!) == c["espera"]!.si, "\(c)") }
 }

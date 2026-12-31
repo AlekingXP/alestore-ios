@@ -29,8 +29,12 @@ extension Firma
         var pedidos: [String: [String: Valor]]
         /// Las partes que llegaron sin ningún permiso en su firma: no dicen qué necesitan, y eso no es lo mismo que no necesitar nada.
         var sinDeclarar: Set<String> = []
-        /// Por qué el perfil no trae algo que se pidió, si ya se sabe.
+        /// Por qué el perfil no trae algo que se pidió, y con qué nombre se registró cada grupo en la cuenta, si ya se sabe.
         var faltas: [String: Falta] = [:]
+        var nombres: [String: String] = [:]
+        /// Cómo se llama, sin el sufijo de la cuenta, un grupo sin el que la app no abre. Es el caso de la propia AleStore, que busca el suyo por ese
+        /// comienzo. Si su perfil no trae ninguno así, no se firma: instalarla sería dejar a la persona sin ella.
+        var imprescindible: String?
         var conPerfilDeLaApp = false
         var quitadas: [String] = []
         /// Claves de Info.plist que la persona cambió, y archivos que AleStore añade a propósito.
@@ -52,23 +56,39 @@ extension Firma
     static func firmar(_ e: Encargo, avance: (Double) -> Void = { _ in }) throws -> Resultado
     {
         var (filas, hallazgos, permisos): ([Fila], [Hallazgo], [String: [String: Valor]]) = ([], [], [:])
+        var infos: [String: Data] = [:]
         for (ruta, perfil) in e.perfiles.sorted(by: { $0.key < $1.key })
         {
-            let suya = ruta.isEmpty ? e.carpeta : e.carpeta.appendingPathComponent(ruta)
-            let info = suya.appendingPathComponent("Info.plist")
-            guard let bytes = try? Data(contentsOf: info), let id = Valor.diccionario(plist: bytes)?["CFBundleIdentifier"]?.comoTexto else
+            guard let bytes = Self.leer(e.carpeta, (ruta.isEmpty ? "" : ruta + "/") + "Info.plist"), let id = Valor.diccionario(plist: bytes)?["CFBundleIdentifier"]?.comoTexto else
             {
                 throw NoSePudo(codigo: "IPA-001", detalle: "No se puede leer \(ruta.isEmpty ? "" : ruta + "/")Info.plist.")
             }
-            let c = Self.componer(ruta: ruta, id: id, pide: e.pedidos[ruta] ?? [:], perfil: perfil, faltas: e.faltas)
+            var nombres = e.nombres
+            if let g = e.imprescindible, let suyo = perfil.permisos[Self.grupos]?.textos?.first(where: { $0.hasPrefix(g) })
+            {
+                // con otra cuenta llega con el sufijo de la anterior: vale el que autoriza este perfil
+                for x in e.pedidos[ruta]?[Self.grupos]?.textos ?? [] where x.hasPrefix(g) && nombres[x] == nil { nombres[x] = suyo }
+            }
+            let c = Self.componer(ruta: ruta, id: id, pide: e.pedidos[ruta] ?? [:], perfil: perfil, faltas: e.faltas, nombres: nombres)
+            infos[ruta] = Data(bytes)
             permisos[ruta] = c.permisos
             if e.sinDeclarar.contains(ruta) { hallazgos.append(Hallazgo("ENT-001", parte: ruta, detalle: "No trae entitlements.")) }
             filas += c.filas
             hallazgos += c.hallazgos
-            try Self.anotarGrupos(c.permisos[Self.grupos]?.textos ?? [], en: info, bytes)
-            try perfil.bytes.write(to: suya.appendingPathComponent("embedded.mobileprovision"), options: .atomic)
         }
         hallazgos += Self.gruposRotos(filas, permisos)
+        if let g = e.imprescindible, !(permisos[""]?[Self.grupos]?.textos ?? []).contains(where: { $0.hasPrefix(g) })
+        {
+            throw NoSePudo(codigo: "GROUP-002", detalle: "Sin «\(g)» en su firma, la app no abriría.")
+        }
+        
+        // hasta aquí no se ha tocado nada: si algo no cuadraba, la app queda como llegó
+        for (ruta, perfil) in e.perfiles
+        {
+            let suya = ruta.isEmpty ? e.carpeta : e.carpeta.appendingPathComponent(ruta)
+            try Self.anotarGrupos(permisos[ruta]?[Self.grupos]?.textos ?? [], en: suya.appendingPathComponent("Info.plist"), infos[ruta] ?? Data())
+            try perfil.bytes.write(to: suya.appendingPathComponent("embedded.mobileprovision"), options: .atomic)
+        }
         avance(0.1)
         
         try Self.sellar(e.carpeta, p12: e.p12, permisos: permisos) { avance(0.1 + $0 * 0.6) }

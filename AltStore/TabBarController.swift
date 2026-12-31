@@ -212,9 +212,33 @@ private extension TabBarController
                               detailText: NSLocalizedString("Tap to see its report.", comment: ""))
         aviso.addAction(UIAction { [weak self] _ in
             guard let self else { return }
-            (self.presentedViewController ?? self).present(InformeDeFirmaView.pantalla(informe), animated: true)
+            let suya = NSPredicate(format: "%K == %@", #keyPath(InstalledApp.resignedBundleIdentifier), id)
+            var alFirmar: ((Bool) -> Void)?
+            if let app = InstalledApp.first(satisfying: suya, in: DatabaseManager.shared.viewContext)
+            {
+                alFirmar = { [weak self] originales in self?.signAgain(app, with: informe, originalGroups: originales) }
+            }
+            (self.presentedViewController ?? self).present(InformeDeFirmaView.pantalla(informe, alFirmarOtraVez: alFirmar), animated: true)
         }, for: .touchUpInside)
         aviso.show(in: self)
+    }
+
+    /// Vuelve a firmar una app con los grupos que su código nombra, desde el informe que abrió el aviso.
+    private func signAgain(_ app: InstalledApp, with informe: Firma.Informe, originalGroups: Bool)
+    {
+        do
+        {
+            try Firma.apuntarGrupos(de: informe, originales: originalGroups)
+            self.select(.myApps) // ahí se ve el progreso
+            AppManager.shared.resign(app, presentingViewController: self) { [weak self] result in
+                guard case .failure(let error) = result, !(error is CancellationError) else { return }
+                DispatchQueue.main.async {
+                    guard let self else { return }
+                    ToastView(error: error, opensLog: true).show(in: self)
+                }
+            }
+        }
+        catch { ToastView(error: error).show(in: self) }
     }
 
     /// iPad on iOS 18+: rebuild the storyboard tabs as `UITab`s so the system offers the sidebar.

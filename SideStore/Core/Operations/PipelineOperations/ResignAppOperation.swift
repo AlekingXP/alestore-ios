@@ -199,8 +199,8 @@ final class ResignAppOperation: BasePipelineOperation<InstallAppOperationContext
         if !UserDefaults.standard.usaMotorAnterior {
             do {
                 resultado = try Firma.firmar(encargo.get()) { self.setProgress(40 + Int64($0 * 55)) }
-            } catch let error as Firma.NoSePudo where error.codigo.hasPrefix("PROFILE") {
-                // firmar esa parte con el perfil de otra solo cambiaría este error por uno del iPhone
+            } catch let error as Firma.NoSePudo where error.codigo.hasPrefix("PROFILE") || error.codigo == "GROUP-002" {
+                // el motor anterior la firmaría igual: con el perfil de otra parte, que el iPhone rechaza, o a AleStore sin su grupo, y no volvería a abrir
                 throw error
             } catch {
                 self.debugLog("[ResignAppOperation] El motor de AleStore no terminó (\(error)). Firma el anterior.")
@@ -213,14 +213,17 @@ final class ResignAppOperation: BasePipelineOperation<InstallAppOperationContext
             resultado = (try? encargo.get()).map(Firma.comprobar)
         }
         
+        var informe: Firma.Informe
         if let e = try? encargo.get(), let r = resultado {
-            var informe = Firma.informe(e, r, ids: ids, context: self.context, equipo: team)
+            informe = Firma.informe(e, r, ids: ids, context: self.context, equipo: team)
             informe.firmoCon = firmoElPropio ? "alestore" : "anterior"
-            self.debugLog("[ResignAppOperation] Firma revisada: \(informe.partes.count) partes, \(informe.estado.rawValue). \(informe.hallazgos.map { "\($0.codigo) \($0.parte)" })")
-            if !self.context.firmaElRespaldo {
-                self.context.informeDeFirma = informe
-                try? Firma.informes.guardar(informe)
-            }
+        } else {
+            informe = Firma.informeSinRevision(carpeta, ids: ids, context: self.context, equipo: team)
+        }
+        self.debugLog("[ResignAppOperation] Firma revisada: \(informe.partes.count) partes, \(informe.estado.rawValue). \(informe.hallazgos.map { "\($0.codigo) \($0.parte)" })")
+        if !self.context.firmaElRespaldo {
+            self.context.informeDeFirma = informe
+            try? Firma.informes.guardar(informe)
         }
         return carpeta
     }

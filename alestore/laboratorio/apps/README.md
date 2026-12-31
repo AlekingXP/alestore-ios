@@ -67,7 +67,7 @@ Para abrir los escenarios en Xcode, ejecuta `./construir.sh proyecto` y abre `Pr
 
 ```sh
 ./simulador.sh             # qué nombre del grupo abre con cada firma
-./simulador.sh pantalla    # además pone el widget en la pantalla de inicio y mira si lee lo que escribió la app
+./simulador.sh pantalla    # pone el widget en la pantalla de inicio y mira si lee lo que escribió la app
 ```
 
 Corre PruebaD cinco veces. El código no cambia: siempre lleva escrito `GRUPO`. Cambia lo que declara la firma y lo que se le dice a la app.
@@ -190,6 +190,6 @@ En I, la sección del perfil debe decir «Identificador comodín».
 - Xcode acepta la firma ad hoc para iOS con estos ajustes, también con permisos que normalmente piden un perfil. El segundo camino de `construir.sh`, con `codesign`, no hizo falta.
 - Para completar las pruebas faltan un iPhone y una cuenta de Apple. Para avisos push e iCloud, de pago.
 - La comprobación de iCloud del escenario H usa `synchronize()`. La documentación de Apple dice que devuelve `false` cuando falta el permiso, pero eso no se probó en un iPhone.
-- En el simulador solo se comprobó PruebaD. Las demás comprobaciones en pantalla están pensadas para un iPhone de verdad.
+- En el simulador solo se comprobó PruebaD, con su widget puesto en la pantalla de inicio. Las demás comprobaciones en pantalla están pensadas para un iPhone de verdad.
 - Si tu `GRUPO` mide 15 caracteres o menos, Swift lo guarda de otra forma y puede no verse escrito en el programa. El de ejemplo es más largo.
 - Las apps no llevan icono. Salen con el icono en blanco del sistema.

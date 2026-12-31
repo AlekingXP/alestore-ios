@@ -5,6 +5,9 @@
   { "que": "lo que el perfil trae igual, queda", "clave": "com.apple.security.application-groups", "pide": ["group.com.x"], "da": ["group.com.x"], "espera": { "juicio": "queda", "valor": ["group.com.x"], "perdidos": [] } },
   { "que": "un comodín del perfil no reemplaza el valor de la app", "clave": "com.apple.developer.associated-domains", "pide": ["applinks:ejemplo.com"], "da": "*", "espera": { "juicio": "queda", "valor": ["applinks:ejemplo.com"], "perdidos": [] } },
   { "que": "el grupo de claves pasa al equipo que firma", "clave": "keychain-access-groups", "pide": ["ZZZZZ99999.com.x"], "da": ["ABCDE12345.*"], "espera": { "juicio": "ajustada", "valor": ["ABCDE12345.com.x"], "perdidos": [] } },
+  { "que": "un prefijo sin resolver en el llavero se cambia hasta el primer punto", "clave": "keychain-access-groups", "pide": ["$(AppIdentifierPrefix)com.x", "TEAMID.com.x"], "da": ["ABCDE12345.*"], "espera": { "juicio": "ajustada", "valor": ["ABCDE12345.x", "ABCDE12345.com.x"], "perdidos": [] } },
+  { "que": "los grupos de llavero que son de Apple no se tocan", "clave": "keychain-access-groups", "pide": ["ABCDE12345.com.x", "com.apple.token"], "da": ["ABCDE12345.*"], "espera": { "juicio": "parcial", "valor": ["ABCDE12345.com.x"], "perdidos": ["com.apple.token"] } },
+  { "que": "fuera del llavero, un prefijo que no es de un equipo no se cambia", "clave": "com.apple.developer.ubiquity-kvstore-identifier", "pide": "TEAMID.com.x", "da": "ABCDE12345.*", "espera": { "juicio": "fuera", "valor": null, "perdidos": ["TEAMID.com.x"] } },
   { "que": "un grupo con el sufijo del equipo no es el que se pidió", "clave": "com.apple.security.application-groups", "pide": ["group.com.x"], "da": ["group.com.x.ABCDE12345"], "espera": { "juicio": "fuera", "valor": null, "perdidos": ["group.com.x"] } },
   { "que": "de dos grupos, uno sí y otro no", "clave": "com.apple.security.application-groups", "pide": ["group.a.b", "group.c.d"], "da": ["group.a.b"], "espera": { "juicio": "parcial", "valor": ["group.a.b"], "perdidos": ["group.c.d"] } },
   { "que": "los avisos toman el entorno del perfil", "clave": "aps-environment", "pide": "production", "da": "development", "espera": { "juicio": "ajustada", "valor": "development", "perdidos": [] } },
@@ -16,11 +19,14 @@
   { "que": "un prefijo de 10 letras que no es de un equipo no se toca", "clave": "com.apple.security.application-groups", "pide": ["group.algo"], "da": ["ABCDE12345.algo"], "espera": { "juicio": "fuera", "valor": null, "perdidos": ["group.algo"] } }
  ],
  "renombres": [
-  { "perdidos": ["group.com.x"], "da": ["group.com.x.ABCDE12345"], "espera": [["group.com.x", "group.com.x.ABCDE12345"]] },
-  { "perdidos": ["group.com.x"], "da": ["group.com.xy.ABCDE12345"], "espera": [] },
-  { "perdidos": ["group.com.x"], "da": ["group.com.x."], "espera": [] },
-  { "perdidos": ["group.com.x"], "da": ["group.com.x.*"], "espera": [] },
-  { "perdidos": ["group.a.b", "group.c.d"], "da": ["group.c.d.ABCDE12345"], "espera": [["group.c.d", "group.c.d.ABCDE12345"]] }
+  { "pedidos": ["group.com.x"], "perdidos": ["group.com.x"], "da": ["group.com.x.ABCDE12345"], "espera": [["group.com.x", "group.com.x.ABCDE12345"]] },
+  { "pedidos": ["group.com.x"], "perdidos": ["group.com.x"], "da": ["group.com.xy.ABCDE12345"], "espera": [] },
+  { "pedidos": ["group.com.x"], "perdidos": ["group.com.x"], "da": ["group.com.x."], "espera": [] },
+  { "pedidos": ["group.com.x"], "perdidos": ["group.com.x"], "da": ["group.com.x.*"], "espera": [] },
+  { "pedidos": ["group.a.b", "group.c.d"], "perdidos": ["group.a.b", "group.c.d"], "da": ["group.c.d.ABCDE12345"], "espera": [["group.c.d", "group.c.d.ABCDE12345"]] },
+  { "que": "un nombre que empieza como el otro: a cada pedido el suyo, venga en el orden que venga", "pedidos": ["group.x", "group.x.Datos"], "perdidos": ["group.x", "group.x.Datos"], "da": ["group.x.Datos.ABCDE12345", "group.x.ABCDE12345"], "espera": [["group.x", "group.x.ABCDE12345"], ["group.x.Datos", "group.x.Datos.ABCDE12345"]] },
+  { "que": "si solo está el del segundo, el primero se perdió", "pedidos": ["group.x", "group.x.Datos"], "perdidos": ["group.x", "group.x.Datos"], "da": ["group.x.Datos.ABCDE12345"], "espera": [["group.x.Datos", "group.x.Datos.ABCDE12345"]] },
+  { "que": "el autorizado que ya es otro de los pedidos no sirve para este", "pedidos": ["group.x", "group.x.Datos"], "perdidos": ["group.x"], "da": ["group.x.Datos"], "espera": [] }
  ],
  "autoriza": [
   { "firmado": ["ABCDE12345.com.x"], "da": ["ABCDE12345.*"], "espera": true },

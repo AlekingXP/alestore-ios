@@ -2536,11 +2536,12 @@ extension MyAppsViewController
             #endif
         }
         
+        let signingReportAction = UIAction(title: NSLocalizedString("Signing Report", comment: ""), image: UIImage(systemName: "checkmark.seal")) { [weak self] (action) in
+            self?.showSigningReport(for: installedApp)
+        }
         if Firma.informes.hay(installedApp.resignedBundleIdentifier)
         {
-            actions.append(UIAction(title: NSLocalizedString("Signing Report", comment: ""), image: UIImage(systemName: "checkmark.seal")) { [weak self] (action) in
-                self?.showSigningReport(for: installedApp)
-            })
+            actions.append(signingReportAction)
         }
 
         actions.append(infoAction)
@@ -2556,6 +2557,7 @@ extension MyAppsViewController
             jitAction,
             changeIconMenu,
             backupMenu,
+            signingReportAction,
             infoAction,
             deactivateAction,
             deleteAppAction,

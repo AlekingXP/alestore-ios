@@ -67,8 +67,11 @@ final class StageBackupAppOperation: BasePipelineOperation<InstallAppOperationCo
             kCFBundleIdentifierKey as String: context.targetBundleIdentifier
         ]
 
+        // Los grupos que la app instalada lleva en su firma. La copia guardada solo dice los que pide, y le faltan los que se añadieron a mano:
+        // sin ellos, lo que la app comparte con su widget no entra en el respaldo y se pierde al desactivarla.
+        let instalados = context.gruposInstalados(app: targetApp.resignedBundleIdentifier)
         let targetAppBundle = ALTApplication(fileURL: targetApp.fileURL)
-        var targetAppGroups = (targetAppBundle?.entitlements[.appGroups] as? [String]) ?? []
+        var targetAppGroups = instalados.isEmpty ? (targetAppBundle?.entitlements[.appGroups] as? [String]) ?? [] : instalados
         if !targetAppGroups.contains(Bundle.baseAltStoreAppGroupID) {
             targetAppGroups.append(Bundle.baseAltStoreAppGroupID)
         }

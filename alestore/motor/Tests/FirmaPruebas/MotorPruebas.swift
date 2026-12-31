@@ -96,6 +96,52 @@ private func fallas(_ r: Firma.Resultado, _ ruta: String) -> [String] { r.partes
         #expect(try !Firma.firmar(encargo(t)).hallazgos.contains { $0.codigo == "ENT-001" })
     }
     
+    /// AleStore firmada para otra cuenta: pide el grupo con el sufijo de la anterior y la cuenta nueva le puso el suyo. Solo se sabe que es el mismo
+    /// porque se anotó al registrarlo.
+    @Test func elNombreConQueSeRegistroManda() throws
+    {
+        let t = try Taller(); defer { t.limpiar() }
+        var e = try encargo(t, grupos: ["group.de.tienda.ABCDE12345"])
+        for ruta in ["", widget] { e.pedidos[ruta]?[Firma.grupos] = .textos(["group.de.tienda.ZZZZZ99999"]) }
+        #expect(try Firma.firmar(e).partes.allSatisfy { $0.permisos?[Firma.grupos] == nil })
+        
+        e.nombres = ["group.de.tienda.ZZZZZ99999": "group.de.tienda.ABCDE12345"]
+        let r = try Firma.firmar(e)
+        #expect(r.bien && r.partes.allSatisfy { $0.permisos?[Firma.grupos] == .textos(["group.de.tienda.ABCDE12345"]) })
+        #expect(r.hallazgos.filter { $0.codigo == "GROUP-006" }.map(\.parte) == ["", widget])
+        // un nombre que el perfil no trae no vale, se haya registrado o no
+        #expect(Firma.renombres(["group.x"], pedidos: ["group.x"], da: .textos(["group.otro"]), sabidos: ["group.x": "group.y"]).isEmpty)
+    }
+    
+    /// Sin su grupo, AleStore no abre: antes que instalarla así, no se firma ni se toca.
+    @Test func sinSuGrupoImprescindibleNoSeFirma() throws
+    {
+        let t = try Taller(); defer { t.limpiar() }
+        var e = try encargo(t, grupos: ["group.otra.cosa"])
+        e.imprescindible = grupo
+        let antes = Firma.archivos(de: e.carpeta).map { Firma.leer(e.carpeta, $0) }
+        #expect(throws: Firma.NoSePudo.self) { try Firma.firmar(e) }
+        #expect(Firma.archivos(de: e.carpeta).map { Firma.leer(e.carpeta, $0) } == antes)
+        
+        // llega firmada para otra cuenta y no se sabe con qué nombre se registró: vale el que autoriza su perfil
+        for ruta in ["", widget]
+        {
+            e.pedidos[ruta]?[Firma.grupos] = .textos([grupo + ".ZZZZZ99999"])
+            e.perfiles[ruta] = try t.perfil(ruta.isEmpty ? "com.prueba.app" : "com.prueba.app.widget", [Firma.grupos: ["group.antes", conSufijo]])
+        }
+        let r = try Firma.firmar(e)
+        #expect(r.bien && r.partes.allSatisfy { $0.permisos?[Firma.grupos] == .textos([conSufijo]) })
+    }
+    
+    /// Dos extensiones que se preparan a la vez piden el mismo grupo: el nombre lo pone la primera y las dos quedan con él.
+    @Test func elPrimeroQuePideUnGrupoDecideSuNombre()
+    {
+        let r = Firma.Registro()
+        #expect(r.nombrar("group.x", "group.x.ABCDE12345") == "group.x.ABCDE12345")
+        #expect(r.nombrar("group.x", "group.x") == "group.x.ABCDE12345")
+        #expect(r.nombres == ["group.x": "group.x.ABCDE12345"])
+    }
+    
     @Test func losPermisosVanSoloEnLaAppYSusExtensiones() throws
     {
         let t = try Taller(); defer { t.limpiar() }
@@ -302,6 +348,35 @@ private func fallas(_ r: Firma.Resultado, _ ruta: String) -> [String] { r.partes
         #expect(fallas(try Firma.firmar(e), widget + "/W") == ["prefijo_de_la_app"])
     }
     
+    /// Con más de 400 programas se quedan fuera bibliotecas, nunca la app. Su programa puede ir el último por orden de letras.
+    @Test func siNoCabenTodosSeQuedanFueraBibliotecas()
+    {
+        let r = (0 ..< 9).map { "Frameworks/L\($0).framework/L\($0)" } + ["PlugIns/W.appex/Frameworks/Z.framework/Z", "PlugIns/W.appex/W", "Zeta"]
+        #expect(Firma.lasQueCaben(r, tope: 4) == ["Frameworks/L0.framework/L0", "Frameworks/L1.framework/L1", "PlugIns/W.appex/W", "Zeta"])
+        #expect(Firma.lasQueCaben(r) == r)
+    }
+    
+    /// La comparación va por trozos de un mega: el cambio puede estar en el borde de uno, o en el largo.
+    @Test func losArchivosGrandesSeComparanEnteros() throws
+    {
+        let t = try Taller(); defer { t.limpiar() }
+        let mega = 1 << 20
+        let casos: [(String, Int, (inout Data) -> Void)] = [
+            ("igual", 2 * mega, { _ in }), ("vacio", 0, { _ in }), ("ultimo", 2 * mega, { $0[2 * mega - 1] ^= 1 }), ("borde", 2 * mega + 7, { $0[mega] ^= 1 }), ("largo", 2 * mega, { $0.append(0) })
+        ]
+        for (carpeta, cambia) in [("a", false), ("b", true)]
+        {
+            for (nombre, largo, cambio) in casos
+            {
+                var d = Data((0 ..< largo).map { UInt8(truncatingIfNeeded: $0 &* 31) })
+                if cambia { cambio(&d) }
+                try escribe(t.sitio.appendingPathComponent(carpeta), nombre, d)
+            }
+        }
+        let r = Firma.archivos(antes: t.sitio.appendingPathComponent("a"), despues: t.sitio.appendingPathComponent("b"))
+        #expect(r.iguales == 2 && r.inesperados.map(\.ruta) == ["borde", "largo", "ultimo"])
+    }
+    
     @Test func loQueTraeLaMuestraNoValeParaInstalar() throws
     {
         // firma local, sin certificado
@@ -378,6 +453,32 @@ private func fallas(_ r: Firma.Resultado, _ ruta: String) -> [String] { r.partes
     {
         #expect(Firma.Programa.gruposEscritos(en: try Data(contentsOf: Taller.muestras.appendingPathComponent("indicios/App"))) == ["group.com.prueba.indicios"])
         #expect(Firma.Programa.gruposEscritos(en: Data("xgroup.a.b group. group.solo group.a..b migroup.c.d group.uno.dos.\u{0}group.x.y-z_1".utf8)) == ["group.uno.dos", "group.x.y-z_1"])
+    }
+}
+
+@Suite struct Pedir
+{
+    /// Qué se le pide a Apple, y por qué no lo que no se pide. Con SideSign sabiendo solo dos nombres del portal.
+    private func pide(_ x: [String: Firma.Valor], gratuita: Bool) -> (piden: [String: String], faltas: [String: String])
+    {
+        let r = Firma.activaciones(x, gratuita: gratuita) { [Firma.grupos: "APG3427HIY", "com.apple.developer.icloud-services": "iCloud"][$0] }
+        return (Dictionary(uniqueKeysWithValues: r.piden.map { ($0.clave, $0.valor) }), r.faltas.mapValues(\.codigo))
+    }
+    
+    @Test func unaCuentaGratuitaPideLoQueAppleLeDaYDiceElResto()
+    {
+        let app: [String: Firma.Valor] = [
+            Firma.grupos: .textos(["group.x"]), "com.apple.developer.healthkit": .booleano(true), "aps-environment": .texto("production"),
+            "com.apple.developer.applesignin": .textos(["Default"]), "com.apple.developer.icloud-services": .textos(["CloudKit"]), "algo.que.nadie.conoce": .booleano(true),
+            "beta-reports-active": .booleano(true), "get-task-allow": .booleano(false), "com.apple.developer.homekit": .booleano(false)
+        ]
+        let gratis = pide(app, gratuita: true)
+        #expect(gratis.piden.keys.sorted() == ["com.apple.developer.healthkit", Firma.grupos])
+        // también las que el portal no tiene en la tabla: antes salían como si el perfil estuviera mal hecho
+        #expect(gratis.faltas == ["aps-environment": "ENT-010", "com.apple.developer.applesignin": "ENT-010", "com.apple.developer.icloud-services": "ENT-010"])
+        
+        let dePago = pide(app, gratuita: false)
+        #expect(dePago.faltas.isEmpty && dePago.piden.keys.contains("aps-environment") && !dePago.piden.keys.contains("algo.que.nadie.conoce"))
     }
 }
 

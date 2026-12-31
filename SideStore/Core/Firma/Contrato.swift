@@ -43,8 +43,8 @@ extension Firma
     enum Contrato
     {
         static let version = 2
-        static let huella = "022cc2fc6161dd1b67cb3e01df42117fe8fe3c1a8370a2ce46a3042408054218"
-        static let delSistema: Set<String> = ["application-identifier", "com.apple.developer.team-identifier", "get-task-allow"]
+        static let huella = "6975d06e7efa83071b2701b033fe186cc024f2f7e6826ef16fc1ae78a067b616"
+        static let delSistema: Set<String> = ["application-identifier", "com.apple.developer.team-identifier", "get-task-allow", "beta-reports-active", "previous-application-identifiers"]
         /// Permisos de los que la tabla de Apple por tipo de cuenta no habla.
         static let sinDato: Set<String> = ["com.apple.developer.kernel.increased-memory-limit"]
         
@@ -76,6 +76,7 @@ extension Firma
             "PROFILE-005": Fallo(gravedad: "grave", usuario: "El perfil está dañado.", tecnica: "No es un CMS válido, su firma no cuadra o no trae la lista.", componente: "perfil", recomendacion: "Descargarlo otra vez de la cuenta de Apple Developer y subirlo.", motor: "ambos", origen: "paquete"),
             "PROFILE-006": Fallo(gravedad: "grave", usuario: "Ese iPhone no está en el perfil.", tecnica: "Su identificador no está en ProvisionedDevices.", componente: "perfil", recomendacion: "Registrar el iPhone en la cuenta, generar otra vez el perfil y subirlo.", motor: "ambos", origen: "apple"),
             "PROFILE-007": Fallo(gravedad: "info", usuario: "El perfil es de una cuenta gratuita de Apple.", tecnica: "Dura 7 días y solo sirve en los aparatos registrados. Los grupos que trae llevan el sufijo del equipo, y no trae las capacidades que Apple reserva a las cuentas de pago.", componente: "perfil", recomendacion: "Renovar la firma antes de que venza. Lo que dependa de una capacidad de pago no funciona con este perfil.", motor: "ambos", origen: "apple"),
+            "PROFILE-008": Fallo(gravedad: "grave", usuario: "No se renovó: el perfil nuevo no autoriza algo que la app instalada ya lleva.", tecnica: "Renovar solo cambia el perfil, y la firma instalada pide más de lo que el nuevo trae. Al vencer el perfil anterior, iOS dejaría de abrir la app.", componente: "perfil", recomendacion: "Volver a firmarla desde «Mis apps» antes de que venza.", motor: "aparato", origen: "apple"),
             "ACCOUNT-001": Fallo(gravedad: "grave", usuario: "Tu cuenta de Apple llegó al límite de identificadores de app.", tecnica: "Una cuenta gratuita puede registrar 10 identificadores de app cada 7 días. Cada app y cada extensión gasta uno.", componente: "cuenta", recomendacion: "Esperar a que venza alguno, o firmar la app sin sus extensiones para gastar menos.", motor: "aparato", origen: "apple"),
             "ACCOUNT-002": Fallo(gravedad: "grave", usuario: "Tu cuenta de Apple llegó al límite de apps activas.", tecnica: "Con una cuenta gratuita, un iPhone admite 3 apps firmadas a la vez.", componente: "cuenta", recomendacion: "Desactivar una app que no uses y volver a intentarlo.", motor: "aparato", origen: "apple"),
             "CERT-001": Fallo(gravedad: "grave", usuario: "El certificado está vencido.", tecnica: "Su fecha de validez ya pasó.", componente: "certificado", recomendacion: "Crear un certificado nuevo y un perfil que lo incluya.", motor: "ambos", origen: "apple"),

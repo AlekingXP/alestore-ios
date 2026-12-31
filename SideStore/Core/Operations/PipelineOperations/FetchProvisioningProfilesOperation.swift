@@ -32,9 +32,15 @@ class FetchProvisioningProfilesOperation: BasePipelineOperation<InstallAppOperat
 
         let effectiveBundleId = self.context.targetBundleIdentifier
 
-        let appExtensions = targetAppBundle.appExtensions
+        var appExtensions = targetAppBundle.appExtensions
+        if let instaladas = await self.extensionesInstaladas() {
+            let siguen = appExtensions.filter { instaladas.contains($0.bundleIdentifier.dropFirst(targetAppBundle.bundleIdentifier.count).lowercased()) }
+            // si alguna instalada no se reconoce por su nombre, se piden todas: dejar una sin perfil nuevo es peor que gastar un identificador
+            if siguen.count == instaladas.count { appExtensions = siguen }
+        }
 
         if let overrideProfile = self.context.overrideProvisioningProfile {
+            self.context.cargarDecisiones(app: overrideProfile.identificador(para: effectiveBundleId))
             self.debugLog("[FetchProvisioningProfiles] Using override provisioning profile '\(overrideProfile.name)' (\(overrideProfile.uuid)) for \(effectiveBundleId)")
             var profiles = [effectiveBundleId: overrideProfile]
             if !self.context.useMainProfile, !appExtensions.isEmpty {
@@ -100,6 +106,17 @@ class FetchProvisioningProfilesOperation: BasePipelineOperation<InstallAppOperat
         return profiles
     }
 
+
+    /// Al renovar, cómo terminan los identificadores de las extensiones que siguen instaladas. La copia guardada de la app es la de antes de quitarle
+    /// extensiones, y pedir un identificador para una que ya no está gasta uno de los diez de una cuenta gratuita.
+    private func extensionesInstaladas() async -> Set<String>? {
+        guard self.context.soloRenueva, let id = self.context.installedApp?.objectID else { return nil }
+        let db = self.context.dbBackgroundContext
+        return await db.perform {
+            guard let app = try? db.existingObject(with: id) as? InstalledApp else { return nil }
+            return Set(app.appExtensions.map { $0.resignedBundleIdentifier.dropFirst(app.resignedBundleIdentifier.count).lowercased() })
+        }
+    }
 
     private func getPreferredBundleID(for targetAppBundle: ALTApplication, team: ALTTeam) async -> String? {
         await DatabaseManager.shared.persistentContainer.performBackgroundTask { [weak self] (context) -> String? in
@@ -177,12 +194,14 @@ class FetchProvisioningProfilesOperation: BasePipelineOperation<InstallAppOperat
         let appID = try await self.registerAppID(for: targetAppBundle, name: preferredName, bundleIdentifier: bundleID, team: team)
         self.debugLog("[FetchProvisioningProfiles] App ID registered successfully: \(appID.bundleIdentifier) (\(appID.identifier))")
         
-        // Lo que hay que pedirle a Apple para esta parte. Con el motor anterior, lo que pedía SideStore.
+        // Lo que hay que pedirle a Apple para esta parte. Con el motor anterior, lo que pedía SideStore. Al renovar no se firma: se pide lo que la app
+        // instalada ya lleva, se use el motor que se use.
+        let declara = Firma.Valor.diccionario(targetAppBundle.entitlements)
         let instalado = self.context.permisosInstalados(app: parentID, parte: bundleID)
         var pide: [String: Firma.Valor]?
-        if !UserDefaults.standard.usaMotorAnterior {
+        if !UserDefaults.standard.usaMotorAnterior || (self.context.soloRenueva && instalado != nil) {
             if parentAppBundle == nil { self.context.cargarDecisiones(app: parentID) }
-            pide = self.context.pedido(id: targetAppBundle.bundleIdentifier, declara: Firma.Valor.diccionario(targetAppBundle.entitlements), instalado: instalado)
+            pide = self.context.pedido(id: targetAppBundle.bundleIdentifier, declara: declara, instalado: instalado)
         }
         
         self.debugLog("[FetchProvisioningProfiles] Updating features for App ID \(appID.bundleIdentifier)...")
@@ -194,7 +213,8 @@ class FetchProvisioningProfilesOperation: BasePipelineOperation<InstallAppOperat
         }
         
         self.debugLog("[FetchProvisioningProfiles] Updating app groups for App ID \(updatedAppID.bundleIdentifier)...")
-        let groupAppID = try await self.updateAppGroups(for: updatedAppID, targetAppBundle: targetAppBundle, team: team, pide: pide, instalados: instalado?[Firma.grupos]?.textos ?? [])
+        // los de todas las partes: una extensión que la app no tenía instalada tiene que quedar con el mismo nombre que ella
+        let groupAppID = try await self.updateAppGroups(for: updatedAppID, targetAppBundle: targetAppBundle, team: team, pide: pide, instalados: self.context.gruposInstalados(app: parentID))
         
         verboseLog(targetAppBundle.dumpMachOInfo())
         self.debugLog("[FetchProvisioningProfiles] Fetching provisioning profile from Apple for App ID \(groupAppID.bundleIdentifier)...")
@@ -207,8 +227,9 @@ class FetchProvisioningProfilesOperation: BasePipelineOperation<InstallAppOperat
         for clave in (pide ?? [:]).keys where Firma.Contrato.portal[clave] != nil && trae[clave] == nil && registro.faltas[clave] == nil {
             registro.falta(clave, Firma.Falta(codigo: "ENT-011", detalle: "Se activó en el identificador, pero el perfil que devolvió Apple no la trae."))
         }
-        if self.context.soloRenueva, pide != nil, let instalado {
-            self.context.revisarRenovacion(app: parentID, parte: bundleID, instalado: instalado, trae: Firma.Valor.diccionario(trae))
+        // la copia guardada de la propia AleStore es la instalada, así que lo que declara es lo que lleva
+        if self.context.soloRenueva, pide != nil, let lleva = instalado ?? (targetAppBundle.isAltStoreApp ? declara : nil) {
+            try self.context.revisarRenovacion(app: parentID, parte: bundleID, instalado: lleva, trae: Firma.Valor.diccionario(trae))
         }
         return profile
     }
@@ -332,20 +353,12 @@ private extension FetchProvisioningProfilesOperation{
         var basicas = Dictionary(uniqueKeysWithValues: AppConstants.mandatoryFeatures.filter(deSiempre.contains).map { ($0, "true") })
         var ampliadas: [(clave: String, feature: ALTFeature, valor: String)] = []
         
-        for (clave, valor) in pide.sorted(by: { $0.key < $1.key }) where !Firma.Contrato.delSistema.contains(clave) {
-            if valor == .booleano(false) || valor.textos?.isEmpty == true { continue }
-            let capacidad = Firma.Contrato.capacidad(de: clave)
-            let heredada = ALTFeature(entitlement: ALTEntitlement(rawValue: clave))
-            guard let portal = Firma.Contrato.portal[clave] ?? heredada.map({ Firma.Portal(id: $0.rawValue, valores: [:]) }) else { continue }
-            
-            // la tabla de Apple no habla de algunas: esas se piden, y si Apple no las da, se dice
-            if team.type == .free, capacidad?.gratis != true, !Firma.Contrato.sinDato.contains(clave) {
-                registro.falta(clave, Firma.Falta(codigo: "ENT-010", detalle: "Apple no da «\(capacidad?.nombre ?? clave)» a una cuenta gratuita."))
-                continue
-            }
-            guard let pone = portal.valores.isEmpty ? "true" : valor.comoTexto.flatMap({ portal.valores[$0] }) else { continue }
-            if let heredada, heredada.rawValue == portal.id, deSiempre.contains(heredada) { basicas[heredada] = pone }
-            else { ampliadas.append((clave, ALTFeature(portal.id), pone)) }
+        let deSideSign = { (clave: String) in ALTFeature(entitlement: ALTEntitlement(rawValue: clave)) }
+        let (piden, faltas) = Firma.activaciones(pide, gratuita: team.type == .free) { deSideSign($0)?.rawValue }
+        for (clave, x) in faltas { registro.falta(clave, x) }
+        for x in piden {
+            if let heredada = deSideSign(x.clave), heredada.rawValue == x.portal, deSiempre.contains(heredada) { basicas[heredada] = x.valor }
+            else { ampliadas.append((x.clave, ALTFeature(x.portal), x.valor)) }
         }
         
         let todas = ampliadas.reduce(into: basicas) { $0[$1.feature] = $1.valor }
@@ -436,6 +449,8 @@ private extension FetchProvisioningProfilesOperation{
             }
         }
         
+        // cómo lo pide la app, si aquí se le cambia antes de registrarlo
+        var comoLoPide: [String: String] = [:]
         if targetAppBundle.isAltStoreApp {
             verboseLog("[FetchProvisioningProfiles] Application groups before modifying for SideStore: \(applicationGroups)")
             
@@ -461,6 +476,7 @@ private extension FetchProvisioningProfilesOperation{
             // with the correct "base" app group ID.
             // Otherwise, we may append a duplicate team identifier to the end.
             if let index = applicationGroups.firstIndex(where: { $0.contains(Bundle.baseAltStoreAppGroupID) }) {
+                comoLoPide[altStoreAppGroupID] = applicationGroups[index]
                 applicationGroups[index] = altStoreAppGroupID
             } else {
                 applicationGroups.append(altStoreAppGroupID)
@@ -486,10 +502,19 @@ private extension FetchProvisioningProfilesOperation{
             
             var groups = [ALTAppGroup]()
             
+            let registro = self.context.registroDeFirma
             for groupIdentifier in applicationGroups {
-                let adjustedGroupIdentifier = pide == nil
-                    ? try await self.adjustedGroupIdentifier(for: groupIdentifier, appID: appID, targetAppBundle: targetAppBundle, team: team)
-                    : try await self.nombre(de: groupIdentifier, instalados: instalados, appID: appID, targetAppBundle: targetAppBundle, team: team)
+                let adjustedGroupIdentifier: String
+                let pedido = comoLoPide[groupIdentifier] ?? groupIdentifier
+                if pide == nil {
+                    // el que ya lleva la app instalada conserva su nombre también con el motor anterior: con otro, dejaría de ver sus datos
+                    adjustedGroupIdentifier = instalados.contains(groupIdentifier) ? groupIdentifier
+                        : try await self.adjustedGroupIdentifier(for: groupIdentifier, appID: appID, targetAppBundle: targetAppBundle, team: team)
+                } else if let ya = registro.nombres[pedido] {
+                    adjustedGroupIdentifier = ya
+                } else {
+                    adjustedGroupIdentifier = registro.nombrar(pedido, try await self.nombre(de: groupIdentifier, instalados: instalados, appID: appID, targetAppBundle: targetAppBundle, team: team))
+                }
                 guard seenGroupIDs.insert(adjustedGroupIdentifier).inserted else { continue }
                 
                 let group: ALTAppGroup

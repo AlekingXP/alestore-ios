@@ -27,6 +27,9 @@ extension Firma
         return Archivador(carpeta: raiz.appendingPathComponent("InformesDeFirma", isDirectory: true))
     }
     
+    /// Las extensiones de una app se renuevan a la vez y anotan en el mismo informe.
+    fileprivate static let candadoDeInformes = NSLock()
+    
     /// Una app quedó instalada con algo que contar. El objeto es el identificador de su informe.
     static let hayInforme = Notification.Name("AleStoreHayInformeDeFirma")
     
@@ -90,9 +93,18 @@ extension InstallAppOperationContext
         return (try? Data(contentsOf: sitio)).flatMap(Firma.Valor.diccionario(plist:))
     }
     
+    /// Los grupos que llevan en su firma la app instalada y sus extensiones, con el nombre que les dio la cuenta.
+    func gruposInstalados(app: String) -> [String]
+    {
+        let sitio = self.carpeta(de: app).appendingPathComponent("Entitlements")
+        let partes = ((try? FileManager.default.contentsOfDirectory(at: sitio, includingPropertiesForKeys: nil)) ?? []).filter { $0.pathExtension == "plist" }
+        return Set(partes.flatMap { (try? Data(contentsOf: $0)).flatMap(Firma.Valor.diccionario(plist:))?[Firma.grupos]?.textos ?? [] }).sorted()
+    }
+    
     /// Lo que la persona decidió otra vez que firmó esta app. Lo que haya decidido ahora manda.
     func cargarDecisiones(app: String) { if self.decisiones == nil { self.decisiones = Firma.decisiones(app: app) } }
-    func guardarDecisiones(app: String) throws { try Firma.guardar(self.decisiones ?? .init(), app: app) }
+    /// Si en esta firma nadie las miró (el motor anterior no lo hace), se queda guardado lo que había.
+    func guardarDecisiones(app: String) throws { if let x = self.decisiones { try Firma.guardar(x, app: app) } }
     
     /// Cierra el informe con lo que pasó al instalar, y avisa si hay algo que la persona deba saber.
     func cerrarInforme(error: Error?)
@@ -104,15 +116,25 @@ extension InstallAppOperationContext
         if error == nil, [.avisos, .falla].contains(x.estado) { Firma.avisar(x.id) }
     }
     
-    /// Al renovar solo cambia el perfil. Si el nuevo no autoriza algo que la app instalada ya lleva, dejará de abrir cuando venza el viejo.
-    /// Solo se mira en las apps que firmó este motor: de las demás no se sabe con certeza qué llevan.
-    func revisarRenovacion(app: String, parte: String, instalado: [String: Firma.Valor], trae: [String: Firma.Valor])
+    /// Al renovar solo cambia el perfil. Si el nuevo no autoriza algo que la app instalada ya lleva, dejaría de abrir cuando venza el viejo: antes
+    /// que dar por buena esa renovación, se detiene y se dice. El perfil viejo sigue puesto, así que hay tiempo de volver a firmarla.
+    /// Solo se mira en las apps con informe: de las demás no se sabe con certeza qué llevan.
+    func revisarRenovacion(app: String, parte: String, instalado: [String: Firma.Valor], trae: [String: Firma.Valor]) throws
     {
         let sobran = instalado.filter { !Firma.autoriza($0.value, da: trae[$0.key]) }.keys.sorted()
-        guard !sobran.isEmpty, var x = Firma.informes.uno(app) else { return }
-        x.hallazgos.append(Firma.Hallazgo("ENT-003", parte: parte, detalle: "Al renovar, el perfil nuevo no autoriza \(sobran.joined(separator: ", ")), que la app instalada lleva. Vuelve a firmarla antes de que venza."))
-        try? Firma.informes.guardar(x)
-        Firma.avisar(app)
+        let detalle = "No autoriza \(sobran.map { Firma.Contrato.capacidad(de: $0)?.nombre ?? $0 }.joined(separator: ", "))."
+        let hayInforme = Firma.candadoDeInformes.withLock { () -> Bool in
+            guard var x = Firma.informes.uno(app) else { return false }
+            // lo que dijo la renovación anterior de esta parte ya no cuenta: vale lo que pase ahora
+            let ahora = x.hallazgos.filter { $0.codigo != "PROFILE-008" || $0.parte != parte } + (sobran.isEmpty ? [] : [Firma.Hallazgo("PROFILE-008", parte: parte, detalle: detalle)])
+            if ahora != x.hallazgos
+            {
+                x.hallazgos = ahora
+                try? Firma.informes.guardar(x)
+            }
+            return true
+        }
+        if hayInforme, !sobran.isEmpty { throw Firma.NoSePudo(codigo: "PROFILE-008", detalle: detalle) }
     }
     
     /// Los permisos que hay que pedirle a Apple para una parte y poner en su firma.
@@ -176,6 +198,15 @@ extension Firma
         }
         
         e.faltas = context.registroDeFirma.faltas
+        e.nombres = context.registroDeFirma.nombres
+        if context.targetAppBundle?.isAltStoreApp == true, !context.firmaElRespaldo
+        {
+            let suyo = Bundle.baseAltStoreAppGroupID
+            e.imprescindible = suyo
+            // un paquete suyo sin firma no declara nada, y sin este grupo no abre
+            let pide = e.pedidos[""]?[Self.grupos]?.textos ?? []
+            if !pide.contains(where: { $0.hasPrefix(suyo) }) { e.pedidos["", default: [:]][Self.grupos] = .textos(pide + [suyo]) }
+        }
         e.quitadas = context.registroDeFirma.quitadas
         e.libres = Set(context.customInfoPlistByBundleID.values.flatMap(\.keys)).union(["CFBundleIcons", "CFBundleIcons~original", "CFBundleIcons~ipad~original"])
         e.propios = ["ALTCertificate.p12", "ALTCertificate.der", "AltIcon@1x.png", "AltIcon@2x.png", "AltIcon@3x.png"]
@@ -197,6 +228,23 @@ extension Firma
             d.partes[id] = suyo
         }
         try Self.guardar(d, app: x.app.identificadorFirmado)
+    }
+    
+    /// Lo poco que se puede contar cuando ni siquiera se pudo preparar la firma y la hizo el motor anterior.
+    static func informeSinRevision(_ carpeta: URL, ids: [String: String], context: InstallAppOperationContext, equipo: ALTTeam) -> Informe
+    {
+        let app = Self.leer(carpeta, "Info.plist").flatMap(Valor.diccionario(plist:)) ?? [:]
+        let texto = { (k: String) in app[k]?.comoTexto ?? "" }
+        var x = Informe(version: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "", cuando: Date(),
+                        operacion: context.pipelineSteps.contains { $0.step == .downloadApp } ? "instalar" : "firmar",
+                        cuenta: equipo.type == .free ? "gratuita" : equipo.type == .unknown ? "" : "de_pago", equipo: equipo.identifier,
+                        app: .init(nombre: context.targetAppBundle?.name ?? texto("CFBundleName"), version: texto("CFBundleShortVersionString"),
+                                   identificador: ids[""] ?? context.bundleIdentifier, identificadorFirmado: texto("CFBundleIdentifier"), firmada: false))
+        x.firmoCon = "anterior"
+        x.hallazgos = context.registroDeFirma.hallazgos
+        // sin revisar no se puede decir que salió bien
+        if !x.hallazgos.contains(where: { $0.codigo == "VERIFY-007" }) { x.hallazgos.append(Hallazgo("VERIFY-007")) }
+        return x
     }
     
     /// El informe de una app recién firmada. Todavía no se sabe qué dirá el iPhone.

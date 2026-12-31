@@ -141,6 +141,7 @@ extension Firma
         private var suyos: [Hallazgo] = []
         private var porque: [String: Falta] = [:]
         private var fuera: [String] = []
+        private var conQueNombre: [String: String] = [:]
         
         init() {}
         
@@ -148,9 +149,21 @@ extension Firma
         var faltas: [String: Falta] { self.candado.withLock { self.porque } }
         /// Las carpetas de las extensiones que se quitaron.
         var quitadas: [String] { self.candado.withLock { self.fuera } }
+        /// Con qué nombre se registró en la cuenta cada grupo que pide la app.
+        var nombres: [String: String] { self.candado.withLock { self.conQueNombre } }
         
         func anotar(_ x: Hallazgo) { self.candado.withLock { if !self.suyos.contains(x) { self.suyos.append(x) } } }
         func falta(_ clave: String, _ x: Falta) { self.candado.withLock { self.porque[clave] = x } }
+        /// Anota con qué nombre queda un grupo y devuelve el que vale: el del primero que lo pidió. La app y sus extensiones tienen que quedar con el
+        /// mismo, o dejan de compartir.
+        func nombrar(_ grupo: String, _ registrado: String) -> String
+        {
+            return self.candado.withLock {
+                if let ya = self.conQueNombre[grupo] { return ya }
+                self.conQueNombre[grupo] = registrado
+                return registrado
+            }
+        }
         func quitada(_ ruta: String, _ x: Hallazgo)
         {
             self.anotar(x)

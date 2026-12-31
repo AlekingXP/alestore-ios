@@ -653,6 +653,7 @@
 "APP GROUP" = "APP GROUP";
 "The app names a group it doesn't declare" = "La app nombra un grupo que no declara";
 "The name is written in its code, which is a hint and not proof that it uses it. Add it if you know the app needs it." = "El nombre está escrito en su código: es un indicio, no una prueba de que lo use. Añádelo si sabes que la app lo necesita.";
+"The name is written in its code, which is a hint and not proof that it uses it. To add it, touch and hold the app in My Apps and open this report from there." = "El nombre está escrito en su código: es un indicio, no una prueba de que lo use. Para añadirlo, mantén pulsada la app en «Mis apps» y abre este informe desde ahí.";
 "Its group has another name in your account" = "Su grupo tiene otro nombre en tu cuenta";
 "To iOS they are two different groups. The app finds its own only if it reads the name from its signature." = "Para iOS son dos grupos distintos. La app encuentra el suyo solo si lee el nombre desde su firma.";
 "Add the group and sign again" = "Añadir el grupo y volver a firmar";

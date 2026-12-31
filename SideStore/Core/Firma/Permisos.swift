@@ -63,12 +63,26 @@ extension Firma
         return prefijo + x[punto...]
     }
     
-    /// Para cada grupo que el perfil no autoriza, el autorizado que es el mismo con un sufijo añadido (`group.x` → `group.x.ABCDE12345`).
-    static func renombres(_ perdidos: [String], da: Valor?) -> [Renombre]
+    /// Un grupo de llavero va siempre detrás del prefijo de quien firma. Si lo de delante no es un equipo (`$(AppIdentifierPrefix)`, `TEAMID`), se
+    /// cambia hasta el primer punto, como hacía SideStore: quien ya tenía la app así firmada sigue viendo lo que guardó en ella.
+    static func alLlavero(_ x: String, _ prefijo: String) -> String?
     {
-        let autorizados = da?.textos ?? []
+        guard let punto = x.firstIndex(of: "."), x[..<punto] != prefijo, x.index(after: punto) < x.endIndex, !x.hasPrefix("com.apple.") else { return nil }
+        return prefijo + x[punto...]
+    }
+    
+    /// Para cada grupo que el perfil no autoriza, el autorizado que es el mismo con otro nombre. Si se sabe con cuál se registró (`sabidos`), es ese.
+    /// Si no, el que le añade un sufijo (`group.x` → `group.x.ABCDE12345`). Un autorizado es de un solo pedido, el que más se le parece: entre
+    /// `group.x` y `group.x.Datos`, `group.x.Datos.ABCDE12345` es del segundo.
+    static func renombres(_ perdidos: [String], pedidos: [String], da: Valor?, sabidos: [String: String] = [:]) -> [Renombre]
+    {
+        let autorizados = (da?.textos ?? []).filter { !$0.hasSuffix("*") }
+        let saleDe = { (y: String, x: String) in y == x || (y.hasPrefix(x + ".") && y.utf8.count > x.utf8.count + 1) }
+        let pedidoDe = { (y: String) in pedidos.filter { saleDe(y, $0) }.max { $0.utf8.count < $1.utf8.count } }
         return perdidos.compactMap { x in
-            autorizados.first { !$0.hasSuffix("*") && $0.hasPrefix(x + ".") && $0.utf8.count > x.utf8.count + 1 }.map { Renombre(pedido: x, autorizado: $0) }
+            let sabido = sabidos[x].flatMap { autorizados.contains($0) ? $0 : nil }
+            let suyo = sabido ?? autorizados.filter { $0 != x && pedidoDe($0) == x }.min { $0.utf8.count < $1.utf8.count }
+            return suyo.map { Renombre(pedido: x, autorizado: $0) }
         }
     }
     
@@ -95,7 +109,7 @@ extension Firma
         for x in xs
         {
             if ys.contains(where: { Self.pasa(x, $0) }) { quedan.append(x) }
-            else if let n = Self.alEquipo(x, prefijo), ys.contains(where: { Self.pasa(n, $0) })
+            else if let n = Self.alEquipo(x, prefijo) ?? (clave == Self.llavero ? Self.alLlavero(x, prefijo) : nil), ys.contains(where: { Self.pasa(n, $0) })
             {
                 quedan.append(n)
                 pasados += 1
@@ -169,8 +183,9 @@ extension Firma
     }
     
     /// Los permisos con que se firma una parte: lo que pide, ajustado a lo que su perfil autoriza. Lo que no cabe sale en `filas` y en
-    /// `hallazgos`; no se quita nada sin decirlo. `faltas` dice por qué el perfil no trae un permiso, cuando ya se sabe.
-    static func componer(ruta: String, id: String, pide: [String: Valor], perfil: Perfil, faltas: [String: Falta] = [:]) -> Compuesta
+    /// `hallazgos`; no se quita nada sin decirlo. `faltas` dice por qué el perfil no trae un permiso, y `nombres` con cuál se registró cada
+    /// grupo en la cuenta, cuando ya se sabe.
+    static func componer(ruta: String, id: String, pide: [String: Valor], perfil: Perfil, faltas: [String: Falta] = [:], nombres: [String: String] = [:]) -> Compuesta
     {
         let da = perfil.permisos
         let patron = da["application-identifier"]?.comoTexto ?? ""
@@ -181,7 +196,7 @@ extension Firma
         {
             var r = Self.resolver(clave, pide: v, da: da[clave], prefijo: prefijo)
             // la cuenta registró el mismo grupo con otro nombre: va el que el perfil autoriza, nunca uno inventado
-            let renombres = clave == Self.grupos ? Self.renombres(r.perdidos, da: da[clave]) : []
+            let renombres = clave == Self.grupos ? Self.renombres(r.perdidos, pedidos: v.textos ?? [], da: da[clave], sabidos: nombres) : []
             if !renombres.isEmpty
             {
                 var van = r.valor?.textos ?? []
@@ -218,6 +233,43 @@ extension Firma
         sale.permisos["com.apple.developer.team-identifier"] = .texto(perfil.equipo)
         if let x = da["get-task-allow"] { sale.permisos["get-task-allow"] = x }
         return sale
+    }
+}
+
+// MARK: - Qué se le pide a Apple
+
+extension Firma
+{
+    /// Una capacidad que hay que activar en el identificador de una parte.
+    struct Activacion: Equatable, Sendable
+    {
+        var clave: String
+        /// Cómo se llama en el portal de Apple, y el valor que toma ahí.
+        var portal: String
+        var valor: String
+    }
+    
+    /// De lo que pide una parte, qué se activa en Apple y qué no tiene sentido pedir, con su razón. `deSideSign` da el nombre en el portal de las
+    /// que SideSign conoce y el contrato no.
+    static func activaciones(_ pide: [String: Valor], gratuita: Bool, deSideSign: (String) -> String?) -> (piden: [Activacion], faltas: [String: Falta])
+    {
+        var (piden, faltas): ([Activacion], [String: Falta]) = ([], [:])
+        for (clave, valor) in pide.sorted(by: { $0.key < $1.key }) where !Contrato.delSistema.contains(clave)
+        {
+            if valor == .booleano(false) || valor.textos?.isEmpty == true { continue }
+            let capacidad = Contrato.capacidad(de: clave)
+            let portal = Contrato.portal[clave] ?? deSideSign(clave).map { Portal(id: $0, valores: [:]) }
+            
+            // la tabla de Apple no habla de algunas: esas se piden, y si Apple no las da, se dice
+            if gratuita, !Contrato.sinDato.contains(clave), capacidad.map({ !$0.gratis }) ?? (portal != nil)
+            {
+                faltas[clave] = Falta(codigo: "ENT-010", detalle: "Apple no da «\(capacidad?.nombre ?? clave)» a una cuenta gratuita.")
+                continue
+            }
+            guard let portal, let pone = portal.valores.isEmpty ? "true" : valor.comoTexto.flatMap({ portal.valores[$0] }) else { continue }
+            piden.append(Activacion(clave: clave, portal: portal.id, valor: pone))
+        }
+        return (piden, faltas)
     }
 }
 

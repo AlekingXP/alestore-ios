@@ -537,7 +537,9 @@
  "del_sistema": [
   "application-identifier",
   "com.apple.developer.team-identifier",
-  "get-task-allow"
+  "get-task-allow",
+  "beta-reports-active",
+  "previous-application-identifiers"
  ],
  "errores": [
   {
@@ -809,6 +811,16 @@
    "recomendacion": "Renovar la firma antes de que venza. Lo que dependa de una capacidad de pago no funciona con este perfil.",
    "tecnica": "Dura 7 días y solo sirve en los aparatos registrados. Los grupos que trae llevan el sufijo del equipo, y no trae las capacidades que Apple reserva a las cuentas de pago.",
    "usuario": "El perfil es de una cuenta gratuita de Apple."
+  },
+  {
+   "codigo": "PROFILE-008",
+   "componente": "perfil",
+   "gravedad": "grave",
+   "motor": "aparato",
+   "origen": "apple",
+   "recomendacion": "Volver a firmarla desde «Mis apps» antes de que venza.",
+   "tecnica": "Renovar solo cambia el perfil, y la firma instalada pide más de lo que el nuevo trae. Al vencer el perfil anterior, iOS dejaría de abrir la app.",
+   "usuario": "No se renovó: el perfil nuevo no autoriza algo que la app instalada ya lleva."
   },
   {
    "codigo": "ACCOUNT-001",

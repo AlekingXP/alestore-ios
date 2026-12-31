@@ -144,6 +144,14 @@ extension Firma
         return c
     }
     
+    /// Qué programas se revisan si hay más de los que caben: antes que ninguno, los de la app y sus extensiones. Sin ellos no se puede revisar lo demás.
+    static func lasQueCaben(_ rutas: [String], tope: Int = 400) -> [String]
+    {
+        let dePrimera = { (r: String) in !r.contains("/") || (r as NSString).deletingLastPathComponent.hasSuffix(".appex") }
+        let caben = Set((rutas.filter(dePrimera) + rutas.filter { !dePrimera($0) }).prefix(tope))
+        return rutas.filter(caben.contains)
+    }
+    
     /// Los programas de una app, cada uno con lo que dice su firma. Con `comprobar` se mira además si la firma cuadra con sus bytes.
     static func fichas(de carpeta: URL, comprobar: Bool) -> [Parte]
     {
@@ -152,7 +160,7 @@ extension Firma
         var resumenes: [String: Data] = [:]
         var salen: [Parte] = []
         
-        for ruta in todos where salen.count < 400 && Programa.pareceUno(Self.cabeza(carpeta.appendingPathComponent(ruta)))
+        for ruta in Self.lasQueCaben(todos.filter { Programa.pareceUno(Self.cabeza(carpeta.appendingPathComponent($0))) })
         {
             guard let bytes = Self.leer(carpeta, ruta), let p = Programa(bytes, comprobar: comprobar) else { continue }
             let suCarpeta = (ruta as NSString).deletingLastPathComponent
@@ -421,6 +429,40 @@ extension Firma
         var inesperados: [Raro] = []
     }
     
+    /// ¿Son el mismo archivo, byte por byte? Nada si alguno no se deja leer. Va por trozos: un juego trae archivos de varios GB, y con los dos
+    /// enteros a la vez no caben en lo que un iPhone le deja a una app.
+    private static func sonIguales(_ a: URL, _ b: URL) -> Bool?
+    {
+        let (x, y) = (open(a.path, O_RDONLY), open(b.path, O_RDONLY))
+        defer
+        {
+            if x >= 0 { close(x) }
+            if y >= 0 { close(y) }
+        }
+        guard x >= 0, y >= 0 else { return nil }
+        
+        let trozo = 1 << 20
+        var (p, q) = ([UInt8](repeating: 0, count: trozo), [UInt8](repeating: 0, count: trozo))
+        func llenar(_ de: Int32, _ en: inout [UInt8]) -> Int?
+        {
+            var n = 0
+            while n < trozo
+            {
+                let leidos = en.withUnsafeMutableBytes { read(de, $0.baseAddress! + n, trozo - n) }
+                if leidos < 0 { return nil }
+                if leidos == 0 { break }
+                n += leidos
+            }
+            return n
+        }
+        while true
+        {
+            guard let n = llenar(x, &p), let m = llenar(y, &q) else { return nil }
+            if n != m || memcmp(p, q, n) != 0 { return false }
+            if n < trozo { return true }
+        }
+    }
+    
     /// Lo que este motor escribe en un `Info.plist`: lo necesita para abrir la app y para saber si está instalada.
     static let editables: Set = ["CFBundleIdentifier", claveDeGrupos, "CFBundleURLTypes", "UTExportedTypeDeclarations", "BGTaskSchedulerPermittedIdentifiers", "NSExtension", "DTXcode", "DTXcodeBuild", "ALTCertificateID"]
     
@@ -438,11 +480,12 @@ extension Firma
             switch (na.contains(x), nd.contains(x))
             {
             case (true, true):
-                guard let a = Self.leer(original, x), let b = Self.leer(firmada, x) else { raro(x, "no se pudo leer"); continue }
-                if a == b { r.iguales += 1 }
+                let (a, b) = (original.appendingPathComponent(x), firmada.appendingPathComponent(x))
+                guard let iguales = Self.sonIguales(a, b) else { raro(x, "no se pudo leer"); continue }
+                if iguales { r.iguales += 1 }
                 else if deFirma(x) { r.deLaFirma += 1 }
-                else if Programa.pareceUno(a), Programa.pareceUno(b) { r.programasFirmados += 1 } // que su código sea el mismo se mira parte por parte
-                else if x == "Info.plist" || x.hasSuffix(".appex/Info.plist"), let da = Valor.diccionario(plist: a), let db = Valor.diccionario(plist: b)
+                else if Programa.pareceUno(Self.cabeza(a)), Programa.pareceUno(Self.cabeza(b)) { r.programasFirmados += 1 } // que su código sea el mismo se mira parte por parte
+                else if x == "Info.plist" || x.hasSuffix(".appex/Info.plist"), let da = Self.leer(original, x).flatMap(Valor.diccionario(plist:)), let db = Self.leer(firmada, x).flatMap(Valor.diccionario(plist:))
                 {
                     let claves = Set(da.keys).union(db.keys).filter { da[$0] != db[$0] }.sorted()
                     if claves.allSatisfy({ Self.editables.contains($0) || libres.contains($0) }) { r.infoEditado.append(.init(ruta: x, claves: claves)) }
