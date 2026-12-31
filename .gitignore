@@ -106,6 +106,27 @@ scratch*.sh
 *.sh
 # Las novedades de cada versión de AleStore sí van: el flujo las publica con la versión.
 !alestore/NOVEDADES.md
-# El laboratorio de firma necesita sus guiones y su muestra.
+# El laboratorio de firma necesita sus guiones y su muestra, y los submódulos el que les pone los parches.
 !alestore/laboratorio/**/*.sh
+!alestore/parches/*.sh
 !alestore/laboratorio/muestras/*.zip
+
+# Llaves, perfiles, emparejamientos y respaldos de cuenta: nunca. Lo que se escape lo busca alestore/buscar_secretos.py.
+*.p12
+*.pfx
+*.pem
+*.key
+*.p8
+*.jks
+*.mobileprovision
+*.provisionprofile
+*.mobiledevicepairing
+*.mobiledevicepair
+*_rp.plist
+PairingFile_*.plist
+*.sideconf
+*.keychain-db
+.env
+.env.*
+# los paquetes firmados llevan dentro el perfil, con el equipo y los aparatos de quien los firmó
+*.ipa
