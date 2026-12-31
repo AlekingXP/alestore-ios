@@ -14,17 +14,23 @@ GRUPO="$(ajuste GRUPO)"
 OTRO="$GRUPO.$(ajuste EQUIPO)"
 FALLAS=0
 
+# En los Mac gratuitos de GitHub un simulador puede quedarse pensando: nada espera más de estos segundos.
+hasta() { perl -e 'alarm shift; exec @ARGV or die' "$@"; }
+aviso() { echo "[$(date +%H:%M:%S)] $*"; }
+
 ID="${SIMULADOR:-$(xcrun simctl list devices available -j | python3 -c '
 import json, sys
 suyos = [d for r, l in sorted(json.load(sys.stdin)["devices"].items(), reverse=True) if "iOS" in r for d in l if d["name"].startswith("iPhone")]
 print(suyos[0]["udid"] if suyos else "")')}"
 [ -n "$ID" ] || { echo "simulador.sh: no hay ningún simulador de iPhone." >&2; exit 1; }
+aviso "Enciendo el simulador"
 xcrun simctl boot "$ID" 2>/dev/null || true
-xcrun simctl bootstatus "$ID" -b >/dev/null
+hasta 900 xcrun simctl bootstatus "$ID" -b | tail -n 1
 xcrun simctl list devices | grep "$ID"
 
 compilar() {  # nombre grupo-de-la-app grupo-del-widget ajustes...
   local en="compilado/simulador-$1" a="$2" w="$3"
+  aviso "Compilo la app con esa firma ($1)"
   shift 3
   rm -rf "$en"
   # Cada objetivo toma su propio grupo: GRUPO_PruebaD para la app y GRUPO_PruebaDWidget para el widget.
@@ -50,12 +56,13 @@ ver() {  # título app estado-esperado nombres-que-abren
   local sale="salida/simulador-$(echo "$1" | tr -d ',.' | tr ' ' '-').json"
   mkdir -p salida
   xcrun simctl uninstall "$ID" "$APP" 2>/dev/null || true
-  xcrun simctl install "$ID" "$2"
-  xcrun simctl launch --console --terminate-running-process "$ID" "$APP" -diagnostico -sumar 2>/dev/null | sed -n 's/^.*DIAGNOSTICO //p' > "$sale"
+  hasta 180 xcrun simctl install "$ID" "$2"
+  hasta 180 xcrun simctl launch --console --terminate-running-process "$ID" "$APP" -diagnostico -sumar 2>/dev/null | sed -n 's/^.*DIAGNOSTICO //p' > "$sale" || true
   python3 - "$1" "$sale" "$3" "$4" <<'FINPY' || FALLAS=1
 import json, sys
 titulo, archivo, estado, abren = sys.argv[1:]
-x = json.load(open(archivo))
+try: x = json.load(open(archivo))
+except ValueError: sys.exit(f"FALLA  {titulo}: la app no contestó")
 hay = " ".join(n["origen"] for n in x["nombres"] if n["abre"])
 bien = x["estado"] == estado and hay == abren and x.get("contador") == (1 if abren else None)
 print(("bien   " if bien else "FALLA  ") + titulo + ": " + x["estado"] + ", abre " + (hay or "ninguno") + ", contador " + str(x.get("contador")))
@@ -67,7 +74,8 @@ pantalla() {  # título carpeta: el widget de verdad, en la pantalla de inicio
   local r="salida/pantalla-$2.xcresult"
   rm -rf "$r"
   xcrun simctl uninstall "$ID" "$APP" 2>/dev/null || true
-  if xcodebuild test-without-building -project PruebasAleStore.xcodeproj -scheme PruebaD -destination "id=$ID" \
+  aviso "Pongo el widget en la pantalla de inicio ($2)"
+  if hasta 900 xcodebuild test-without-building -project PruebasAleStore.xcodeproj -scheme PruebaD -destination "id=$ID" \
       -derivedDataPath "compilado/simulador-$2" -resultBundlePath "$r" > "compilado/registros/pantalla-$2.log" 2>&1
   then echo "bien   $1: el widget leyó lo que escribió la app"
   else echo "FALLA  $1: míralo en $r"; grep -E "error:" "compilado/registros/pantalla-$2.log" | head -5; FALLAS=1

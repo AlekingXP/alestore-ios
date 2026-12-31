@@ -28,11 +28,12 @@ jobs:
         run: alestore/laboratorio/codesign.sh
   apps:
     runs-on: ${{ inputs.en || 'xcode-27' }}
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7
       - run: brew install xcodegen
       - name: Una app y su widget, con distintas firmas, en un simulador
+        timeout-minutes: 45
         run: alestore/laboratorio/apps/simulador.sh pantalla
       - name: Las apps de prueba, para firmarlas después con los dos motores
         if: always()
@@ -42,7 +43,7 @@ jobs:
         with: { name: apps-de-prueba, path: alestore/laboratorio/apps/salida, if-no-files-found: ignore, retention-days: 14 }
       - if: failure()
         uses: actions/upload-artifact@v4
-        with: { name: registros, path: alestore/laboratorio/apps/compilado/registros, if-no-files-found: ignore, retention-days: 14 }
+        with: { name: registros, path: "alestore/laboratorio/apps/compilado/registros\nalestore/laboratorio/apps/salida/*.xcresult", if-no-files-found: ignore, retention-days: 14 }
   # Con el Xcode que traiga el corredor. La versión que se instala la hace compilar.yml, con el suyo.
   app:
     runs-on: ${{ inputs.en || 'xcode-27' }}
