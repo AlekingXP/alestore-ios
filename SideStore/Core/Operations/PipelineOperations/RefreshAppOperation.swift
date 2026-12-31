@@ -37,7 +37,8 @@ final class RefreshAppOperation: BasePipelineOperation<InstallAppOperationContex
                 targetBundleID: self.context.targetBundleIdentifier,
                 profiles: profiles,
                 app: self.context.installedApp,
-                certStatus: self.context.targetCertStatus
+                certStatus: self.context.targetCertStatus,
+                onRenewed: { [context = self.context!] in await context.anotarRenovacion(app: $0, perfiles: $1) }
             ))
             self.setProgress(85)
             guard let app = self.context.installedApp else {
@@ -64,7 +65,7 @@ final class RefreshAppOperation: BasePipelineOperation<InstallAppOperationContex
             let installedApp = try self.updateInstalledApp(for: appBundle, profiles: profiles, in: dbContext)
             return (installedApp, installedApp.resignedBundleIdentifier)
         }
-        Firma.renovado(app: app, perfiles: profiles.values.map(\.data))
+        await self.context.anotarRenovacion(app: app, perfiles: profiles.values.map(\.data))
         
         self.setProgress(100)
         return installedApp

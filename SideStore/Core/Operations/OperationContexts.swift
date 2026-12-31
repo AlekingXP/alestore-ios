@@ -220,6 +220,8 @@ struct PendingProfileBatch {
     let profiles: [String: ALTProvisioningProfile]
     let app: InstalledApp?
     let certStatus: CertificateStatus?
+    /// Lo que hay que dejar dicho en su informe cuando los perfiles ya estén puestos.
+    var onRenewed: @Sendable (_ app: String, _ profiles: [Data]) async -> Void = { Firma.renovado(app: $0, perfiles: $1) }
 }
 
 final class SharedPipelineContext: @unchecked Sendable

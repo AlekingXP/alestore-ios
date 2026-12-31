@@ -278,6 +278,20 @@ extension InstallAppOperationContext
         try? Firma.informes.intentos.guardar(x)
     }
     
+    /// La renovación salió bien. De una app sin informe, puesta por una versión vieja, se abre uno si hay algo que contar.
+    func anotarRenovacion(app: String, perfiles: [Data]) async
+    {
+        if !Firma.informes.hay(app), !self.registroDeFirma.hallazgos.isEmpty
+        {
+            var x = await self.informeDeIntento()
+            (x.instalada, x.firmoCon) = (true, "anterior")
+            x.clasificacion = Firma.clasificar(x.hallazgos)
+            try? Firma.informes.guardar(x)
+            Firma.avisar(x.id)
+        }
+        Firma.renovado(app: app, perfiles: perfiles)
+    }
+    
     /// Lo que se sabe de una app que ni siquiera llegó a firmarse.
     private func informeDeIntento() async -> Firma.Informe
     {
@@ -589,6 +603,8 @@ extension Firma
         e.nombres = context.registroDeFirma.nombres
         e.origen = context.registroDeFirma.origen
         if context.esAleStoreDeVerdad, !context.firmaElRespaldo { e.imprescindible = Bundle.baseAltStoreAppGroupID }
+        // el motor anterior no pasa por `pedido`: copia el llavero que la app declare
+        if !context.esAleStoreDeVerdad, !context.firmaElRespaldo { e.ajeno = { Self.esDeAleStore($0) } }
         e.quitadas = context.registroDeFirma.quitadas
         e.libres = Set(context.customInfoPlistByBundleID.values.flatMap(\.keys)).union(["CFBundleIcons", "CFBundleIcons~original", "CFBundleIcons~ipad~original"])
         e.propios = ["ALTCertificate.p12", "ALTCertificate.der", "AltIcon@1x.png", "AltIcon@2x.png", "AltIcon@3x.png"]

@@ -215,7 +215,10 @@ final class BackupEngine: NSObject, Sendable {
             return hecho
         } catch {
             let falla = error as? Respaldo.Falla
-            latido.termina(codigo: falla?.codigo ?? (orden.guarda ? "BACKUP-004" : "BACKUP-005"), mensaje: falla?.explicacion ?? error.localizedDescription, omitidos: falla?.omitidos ?? [], conTolera: falla?.conTolera ?? false)
+            // que iOS no abra la carpeta de un grupo no es un fallo de la copia: es de la firma de este ayudante
+            var sinCarpeta = false
+            if case .appGroupNotFound? = (error as? BackupError)?.code { sinCarpeta = true }
+            latido.termina(codigo: falla?.codigo ?? (sinCarpeta ? "GROUP-017" : orden.guarda ? "BACKUP-004" : "BACKUP-005"), mensaje: falla?.explicacion ?? error.localizedDescription, omitidos: falla?.omitidos ?? [], conTolera: falla?.conTolera ?? false)
             throw error
         }
     }

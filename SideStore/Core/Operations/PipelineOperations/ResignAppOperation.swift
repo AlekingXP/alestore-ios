@@ -209,6 +209,7 @@ final class ResignAppOperation: BasePipelineOperation<InstallAppOperationContext
                 resultado = try Firma.firmar(encargo) { self.setProgress(40 + Int64($0 * 55)) }
             } else {
                 let plan = try Firma.planear(encargo)
+                try Firma.preparar(encargo, plan)
                 try await self.resignAppBundle(at: carpeta, team: team, certificate: certificate, profiles: profiles)
                 self.context.registroDeFirma.anotar(Firma.Hallazgo("VERIFY-007", detalle: "Está elegido en Ajustes."))
                 resultado = Firma.comprobar(encargo, plan: plan, exacto: false)

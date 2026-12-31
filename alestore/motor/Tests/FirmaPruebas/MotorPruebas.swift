@@ -242,9 +242,9 @@ private func fallas(_ r: Firma.Resultado, _ ruta: String) -> [String] { r.partes
     {
         let antes: [String: Firma.Valor] = ["application-identifier": .texto("X.a"), Firma.grupos: .textos(["group.a.b"]), "aps-environment": .texto("production")]
         let cambio = Firma.AMano(de: antes, a: ["application-identifier": .texto("OTRO"), Firma.grupos: .textos(["group.a.b", "group.mio.x"]), "inter-app-audio": .booleano(true)])
-        #expect(cambio.pone.keys.sorted() == [Firma.grupos, "inter-app-audio"] && cambio.quita == ["aps-environment"])
-        let nueva = cambio.aplicar(a: ["aps-environment": .texto("production"), "com.apple.developer.homekit": .booleano(true)])
-        #expect(nueva == [Firma.grupos: .textos(["group.a.b", "group.mio.x"]), "inter-app-audio": .booleano(true), "com.apple.developer.homekit": .booleano(true)])
+        #expect(cambio.pone.keys.sorted() == ["inter-app-audio"] && cambio.quita == ["aps-environment"] && cambio.anade == [Firma.grupos: ["group.mio.x"]])
+        let nueva = cambio.aplicar(a: ["aps-environment": .texto("production"), "com.apple.developer.homekit": .booleano(true), Firma.grupos: .textos(["group.a.b", "group.a.nuevo"])])
+        #expect(nueva == [Firma.grupos: .textos(["group.a.b", "group.a.nuevo", "group.mio.x"]), "inter-app-audio": .booleano(true), "com.apple.developer.homekit": .booleano(true)])
         #expect(Firma.AMano(de: antes, a: antes).vacio)
         #expect(try JSONDecoder().decode(Firma.AMano.self, from: JSONEncoder().encode(cambio)) == cambio)
     }

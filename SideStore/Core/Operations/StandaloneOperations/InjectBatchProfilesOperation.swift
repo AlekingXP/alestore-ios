@@ -56,7 +56,7 @@ final class InjectBatchProfilesOperation: BaseStandaloneOperation<StandaloneOper
                     }
                     return installedApp.resignedBundleIdentifier
                 }
-                Firma.renovado(app: app, perfiles: batch.profiles.values.map(\.data))
+                await batch.onRenewed(app, batch.profiles.values.map(\.data))
             }
 
             self.onAppCompleted?(batch.bundleID)

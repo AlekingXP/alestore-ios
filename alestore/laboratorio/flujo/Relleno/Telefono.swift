@@ -184,6 +184,8 @@ final class Telefono: @unchecked Sendable
     /// Cómo se porta: contesta, hace su trabajo pero el enlace de vuelta se pierde, no hace nada, lo cierran a mitad y luego sigue, o lo cierran siempre.
     enum Ayudante_ { case contesta, pierdeElEnlace, noHaceNada, muereUnaVez, muereSiempre }
     var ayudante = Ayudante_.contesta
+    /// Un grupo cuya carpeta iOS no abre, aunque esté en la firma.
+    var noAbre: String?
     /// Los permisos con que entró cada vez.
     private(set) var ayudantes: [[String: Any]] = []
     private(set) var aperturas = 0
@@ -220,7 +222,7 @@ final class Telefono: @unchecked Sendable
         let grupos = self.apps[id]![0].grupos
         try self.abrir(id)
         guard self.esElAyudante(id), grupos.contains(where: { $0.contains(Self.grupoDeAleStore) }) else { throw OperationError.timedOut }
-        let abierta = Abierta(id: id, grupos: grupos, datos: self.datos(id)) { [unowned self] in grupos.contains($0) ? self.carpeta(delGrupo: $0) : nil }
+        let abierta = Abierta(id: id, grupos: grupos, datos: self.datos(id)) { [unowned self] in grupos.contains($0) && $0 != self.noAbre ? self.carpeta(delGrupo: $0) : nil }
         try await Ayudante.atender(url, abierta)
     }
     

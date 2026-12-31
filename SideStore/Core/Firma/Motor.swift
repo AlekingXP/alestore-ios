@@ -52,6 +52,8 @@ extension Firma
         /// Cómo se llama, sin el sufijo de la cuenta, un grupo sin el que la app no abre. Es el caso de la propia AleStore, que busca el suyo por ese
         /// comienzo. Si su perfil no trae ninguno así, no se firma: instalarla sería dejar a la persona sin ella.
         var imprescindible: String?
+        /// Los grupos y llaveros que son de otra app. No pueden acabar en esta firma, los ponga quien los ponga.
+        var ajeno: @Sendable (String) -> Bool = { _ in false }
         var conPerfilDeLaApp = false
         var quitadas: [String] = []
         /// Claves de Info.plist que la persona cambió, y archivos que AleStore añade a propósito.
@@ -156,17 +158,23 @@ extension Firma
         return Plan(filas: filas, hallazgos: hallazgos, permisos: permisos, infos: infos)
     }
     
-    /// Planea, firma de adentro hacia afuera y comprueba lo que quedó. Lo que encuentra va en el resultado; quien lo use tiene que pasar por `exigir`.
-    static func firmar(_ e: Encargo, avance: (Double) -> Void = { _ in }) throws -> Resultado
+    /// Deja en cada parte su perfil y, en su Info.plist, el nombre de sus grupos. Es lo que va antes de firmar, firme quien firme.
+    static func preparar(_ e: Encargo, _ plan: Plan) throws
     {
-        // si algo no cuadra se sabe aquí, y la app queda como llegó
-        let plan = try Self.planear(e)
         for (ruta, perfil) in e.perfiles
         {
             let suya = ruta.isEmpty ? e.carpeta : e.carpeta.appendingPathComponent(ruta)
             try Self.anotarGrupos(plan.permisos[ruta]?[Self.grupos]?.textos ?? [], en: suya.appendingPathComponent("Info.plist"), plan.infos[ruta] ?? Data())
             try perfil.bytes.write(to: suya.appendingPathComponent("embedded.mobileprovision"), options: .atomic)
         }
+    }
+    
+    /// Planea, firma de adentro hacia afuera y comprueba lo que quedó. Lo que encuentra va en el resultado; quien lo use tiene que pasar por `exigir`.
+    static func firmar(_ e: Encargo, avance: (Double) -> Void = { _ in }) throws -> Resultado
+    {
+        // si algo no cuadra se sabe aquí, y la app queda como llegó
+        let plan = try Self.planear(e)
+        try Self.preparar(e, plan)
         avance(0.1)
         
         try Self.sellar(e.carpeta, p12: e.p12, permisos: plan.permisos) { avance(0.1 + $0 * 0.6) }
@@ -181,7 +189,7 @@ extension Firma
     {
         let revision = Self.revisar(Self.fichas(de: e.carpeta, comprobar: true), conPerfilDeLaApp: e.conPerfilDeLaApp)
         var bien = revision.bien
-        var hallazgos = (plan?.hallazgos ?? []) + revision.hallazgos + Self.gruposMalAnotados(e, revision.partes)
+        var hallazgos = (plan?.hallazgos ?? []) + revision.hallazgos + Self.gruposMalAnotados(e, revision.partes) + Self.ajenos(e, revision.partes)
         var filas = plan?.filas ?? []
         if let plan
         {
@@ -228,8 +236,18 @@ extension Firma
             let faltan = quiso.keys.filter { $0 != Self.grupos && !cabe(quiso[$0]!, en: hay[$0]) }
             if !faltan.isEmpty { sale.append(Hallazgo("ENT-003", parte: ruta, clave: faltan.count == 1 ? faltan[0] : "", detalle: "No quedó como se había previsto: \(nombres(faltan)).")) }
             let sobran = hay.keys.filter { !faltan.contains($0) && !cabe(hay[$0]!, en: quiso[$0]) }
-            if !sobran.isEmpty { sale.append(Hallazgo(exacto ? "ENT-003" : "ENT-007", parte: ruta, clave: sobran.count == 1 ? sobran[0] : "", detalle: "Lleva algo que nadie pidió: \(nombres(sobran)).")) }
+            if !sobran.isEmpty { sale.append(Hallazgo(exacto ? "ENT-003" : "VERIFY-007", parte: ruta, clave: sobran.count == 1 ? sobran[0] : "", detalle: "Lleva algo que nadie pidió: \(nombres(sobran)).")) }
             return sale
+        }
+    }
+    
+    private static func ajenos(_ e: Encargo, _ partes: [Parte]) -> [Hallazgo]
+    {
+        return partes.flatMap { p in
+            [Self.grupos, Self.llavero].compactMap { clave in
+                let mal = (p.permisos?[clave]?.textos ?? []).filter(e.ajeno)
+                return mal.isEmpty ? nil : Hallazgo("ENT-003", parte: p.paquete, clave: clave, detalle: "Entraría en los datos de otra app: \(mal.joined(separator: ", ")).")
+            }
         }
     }
     

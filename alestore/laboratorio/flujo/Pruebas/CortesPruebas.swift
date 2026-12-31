@@ -28,9 +28,17 @@ import Testing
     
     // MARK: Un corte en cada paso
     
+    // cada una por separado: así se pueden correr a la vez
+    @Test func cortesAlFirmar() async throws { try await self.unCorteEnCadaPaso(.firmar) }
+    @Test func cortesAlRenovar() async throws { try await self.unCorteEnCadaPaso(.renovar) }
+    @Test func cortesAlRespaldar() async throws { try await self.unCorteEnCadaPaso(.respaldar) }
+    @Test func cortesAlRestaurar() async throws { try await self.unCorteEnCadaPaso(.restaurar) }
+    @Test func cortesAlDesactivar() async throws { try await self.unCorteQuitandoOPoniendo(activa: false) }
+    @Test func cortesAlActivar() async throws { try await self.unCorteQuitandoOPoniendo(activa: true) }
+    
     /// En cada paso se corta la conexión, y en otra vuelta se cancela. Al final, la app abre con todo lo suyo, el ayudante no se queda, no sobran temporales y se
     /// puede volver a intentar.
-    @Test(arguments: [AppOperation.Prueba.firmar, .renovar, .respaldar, .restaurar]) func unCorteEnCadaPasoNoDejaALaPersonaSinSuApp(_ cual: AppOperation.Prueba) async throws
+    private func unCorteEnCadaPaso(_ cual: AppOperation.Prueba) async throws
     {
         let pasos = PipelineStepDefinition.steps(for: cual.op(InstalledApp())).map(\.step)
         for cancela in [false, true]
@@ -70,33 +78,30 @@ import Testing
     }
     
     /// Desactivar y activar quitan y ponen la app: nunca puede faltar a la vez de los dos sitios, el teléfono y su respaldo.
-    @Test func unCorteAlDesactivarOActivarNoPierdeNada() async throws
+    private func unCorteQuitandoOPoniendo(activa: Bool) async throws
     {
-        for activa in [false, true]
+        let pasos = (activa ? PipelineStepDefinition.activate : PipelineStepDefinition.deactivate).map(\.step)
+        let m = try Mundo()
+        let app = try await self.puesta(m)
+        let datos = m.telefono.todo(self.id)
+        if activa { try await m.hacer(.deactivate(app)) }
+        for n in pasos.indices
         {
-            let pasos = (activa ? PipelineStepDefinition.activate : PipelineStepDefinition.deactivate).map(\.step)
-            let m = try Mundo()
-            let app = try await self.puesta(m)
-            let datos = m.telefono.todo(self.id)
-            if activa { try await m.hacer(.deactivate(app)) }
-            for n in pasos.indices
-            {
-                let (paso, vez) = (pasos[n], pasos[...n].filter { $0 == pasos[n] }.count)
-                m.antesDe = { x, v, _ in if x == paso, v == vez { throw Self.corte } }
-                let dice = await self.codigo(m, activa ? .activate(app) : .deactivate(app)), donde = "activa: \(activa), paso \(n) \(paso), dice \(dice ?? "nada")"
-                #expect(dice != nil && dice != "BACKUP-008" && !m.telefono.esElAyudante(self.id) && UserDefaults.standard.ayudantesPuestos.isEmpty, "\(donde)")
-                #expect(m.temporales.isEmpty, "\(donde)")
-                if m.telefono.apps[self.id] != nil { #expect(m.telefono.todo(self.id) == datos && app.isActive, "\(donde)") }
-                else { #expect(throws: Never.self, "\(donde)") { try Respaldo.comprobar(m.respaldo(self.id), app: self.id) } }
-                // se deja como estaba para el paso siguiente
-                m.antesDe = { _, _, _ in }
-                if activa, m.telefono.apps[self.id] != nil { try await m.hacer(.deactivate(app)) }
-                if !activa, m.telefono.apps[self.id] == nil { try await m.hacer(.activate(app)) }
-            }
-            try await m.hacer(activa ? .activate(app) : .deactivate(app))
-            if !activa { try await m.hacer(.activate(app)) }
-            #expect(m.telefono.todo(self.id) == datos)
+            let (paso, vez) = (pasos[n], pasos[...n].filter { $0 == pasos[n] }.count)
+            m.antesDe = { x, v, _ in if x == paso, v == vez { throw Self.corte } }
+            let dice = await self.codigo(m, activa ? .activate(app) : .deactivate(app)), donde = "activa: \(activa), paso \(n) \(paso), dice \(dice ?? "nada")"
+            #expect(dice != nil && dice != "BACKUP-008" && !m.telefono.esElAyudante(self.id) && UserDefaults.standard.ayudantesPuestos.isEmpty, "\(donde)")
+            #expect(m.temporales.isEmpty, "\(donde)")
+            if m.telefono.apps[self.id] != nil { #expect(m.telefono.todo(self.id) == datos && app.isActive, "\(donde)") }
+            else { #expect(throws: Never.self, "\(donde)") { try Respaldo.comprobar(m.respaldo(self.id), app: self.id) } }
+            // se deja como estaba para el paso siguiente
+            m.antesDe = { _, _, _ in }
+            if activa, m.telefono.apps[self.id] != nil { try await m.hacer(.deactivate(app)) }
+            if !activa, m.telefono.apps[self.id] == nil { try await m.hacer(.activate(app)) }
         }
+        try await m.hacer(activa ? .activate(app) : .deactivate(app))
+        if !activa { try await m.hacer(.activate(app)) }
+        #expect(m.telefono.todo(self.id) == datos)
     }
     
     /// Si la app ni siquiera se puede volver a firmar, se sabe antes de tocar el teléfono: no se manda nada.
