@@ -31,7 +31,7 @@ struct MotorDeFirmaView: View
                                 .foregroundColor(.white)
                             Text("SideStore's. It drops the permissions you add by hand and puts your signing key inside every app.")
                                 .font(.system(size: 13))
-                                .foregroundColor(Color.white.opacity(0.75))
+                                .foregroundColor(Color.white.opacity(0.85))
                         }
                         .fixedSize(horizontal: false, vertical: true)
                     }
@@ -87,7 +87,7 @@ struct MotorDeFirmaView: View
                     .foregroundColor(.white)
                 Text("\(x.app.version), \(x.cuando.formatted(date: .abbreviated, time: .shortened))")
                     .font(.system(size: 13))
-                    .foregroundColor(Color.white.opacity(0.75))
+                    .foregroundColor(Color.white.opacity(0.85))
             }
             Spacer()
             Image(systemName: "chevron.right")

@@ -76,14 +76,15 @@ struct EstadoDeFirma: View
         }
     }
     
+    /// Más claros que los del sistema: sobre la tarjeta morada del modo claro, los de siempre no se leían (menos de 4,5 a 1).
     static func color(_ estado: Firma.Informe.Estado) -> Color
     {
         switch estado
         {
-        case .bien: return .green
+        case .bien: return Color(red: 0.67, green: 0.96, blue: 0.75)
         case .sinVerificar: return Color.white.opacity(0.85)
-        case .avisos: return .yellow
-        case .falla: return Color(red: 1, green: 0.62, blue: 0.6)
+        case .avisos: return Color(red: 1, green: 0.91, blue: 0.51)
+        case .falla: return Color(red: 1, green: 0.86, blue: 0.84)
         }
     }
     

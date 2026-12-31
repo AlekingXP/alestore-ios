@@ -222,7 +222,7 @@ struct InformeDeFirmaView: View
     private func fila(_ aviso: Aviso) -> some View
     {
         let h = aviso.hallazgo
-        let (icono, color): (String, Color) = h.gravedad == "grave" ? ("xmark.octagon.fill", EstadoDeFirma.color(.falla)) : h.gravedad == "aviso" ? ("exclamationmark.triangle.fill", .yellow) : ("info.circle.fill", .white)
+        let (icono, color): (String, Color) = h.gravedad == "grave" ? ("xmark.octagon.fill", EstadoDeFirma.color(.falla)) : h.gravedad == "aviso" ? ("exclamationmark.triangle.fill", EstadoDeFirma.color(.avisos)) : ("info.circle.fill", .white)
         return HStack(alignment: .top, spacing: 12) {
             Image(systemName: icono)
                 .foregroundColor(color)
@@ -241,7 +241,7 @@ struct InformeDeFirmaView: View
                     .foregroundColor(Color.white.opacity(0.85))
                 Text(h.codigo)
                     .font(.system(size: 13, design: .monospaced))
-                    .foregroundColor(Color.white.opacity(0.75))
+                    .foregroundColor(Color.white.opacity(0.85))
             }
             .fixedSize(horizontal: false, vertical: true)
         }
@@ -271,13 +271,13 @@ struct InformeDeFirmaView: View
                 Spacer()
                 Text(quedo)
                     .font(.system(size: 15))
-                    .foregroundColor(c.resultado == "compatible" ? .white : c.queda != nil ? .yellow : EstadoDeFirma.color(.falla))
+                    .foregroundColor(c.resultado == "compatible" ? .white : EstadoDeFirma.color(c.queda != nil ? .avisos : .falla))
             }
             if !c.parte.isEmpty
             {
                 Text((c.parte as NSString).lastPathComponent)
                     .font(.system(size: 13))
-                    .foregroundColor(Color.white.opacity(0.75))
+                    .foregroundColor(Color.white.opacity(0.85))
             }
             if let queda = c.queda ?? c.pedido, queda != .booleano(true)
             {
@@ -324,7 +324,7 @@ struct InformeDeFirmaView: View
         return VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .firstTextBaseline, spacing: 12) {
                 Image(systemName: bien ? "checkmark.circle.fill" : "xmark.octagon.fill")
-                    .foregroundColor(bien ? .green : EstadoDeFirma.color(.falla))
+                    .foregroundColor(EstadoDeFirma.color(bien ? .bien : .falla))
                     .accessibilityLabel(Text(bien ? "Fine" : "Fails"))
                 Text((p.ruta as NSString).lastPathComponent)
                     .font(.system(size: 17, weight: .semibold))
@@ -332,7 +332,7 @@ struct InformeDeFirmaView: View
                 Spacer()
                 Text(que)
                     .font(.system(size: 15))
-                    .foregroundColor(Color.white.opacity(0.75))
+                    .foregroundColor(Color.white.opacity(0.85))
             }
             ForEach((p.revisiones ?? []).filter { !$0.bien }, id: \.que) { r in
                 Text(r.detalle)
