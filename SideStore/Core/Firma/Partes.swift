@@ -24,7 +24,7 @@ extension Firma
         
         init(_ codigo: String, parte: String = "", clave: String = "", detalle: String = "")
         {
-            let e = Contrato.errores[codigo] ?? Fallo(gravedad: "aviso", usuario: codigo, tecnica: "", componente: "", recomendacion: "", motor: "", origen: "")
+            let e = Contrato.errores[codigo] ?? Fallo(gravedad: "aviso", usuario: codigo, tecnica: "", componente: "", recomendacion: "", motor: "", origen: "", bloquea: false, clase: "", enParte: "", quien: "motor")
             self.codigo = codigo
             self.gravedad = e.gravedad
             self.usuario = e.usuario

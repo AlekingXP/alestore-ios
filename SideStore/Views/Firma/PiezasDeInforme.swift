@@ -52,39 +52,39 @@ struct RayaDeFirma: View
 /// Un estado se dice con palabras y con su icono, no solo con el color.
 struct EstadoDeFirma: View
 {
-    let estado: Firma.Informe.Estado
-    
-    static func icono(_ estado: Firma.Informe.Estado) -> String
+    let estado: Firma.Resumen
+
+    static func icono(_ estado: Firma.Resumen) -> String
     {
         switch estado
         {
-        case .bien: return "checkmark.circle.fill"
-        case .sinVerificar: return "questionmark.circle.fill"
-        case .avisos: return "exclamationmark.triangle.fill"
-        case .falla: return "xmark.octagon.fill"
+        case .verificado: return "checkmark.circle.fill"
+        case .pendiente: return "questionmark.circle.fill"
+        case .advertencias: return "exclamationmark.triangle.fill"
+        case .bloqueado: return "xmark.octagon.fill"
         }
     }
-    
-    static func texto(_ estado: Firma.Informe.Estado) -> LocalizedStringKey
+
+    static func texto(_ estado: Firma.Resumen) -> LocalizedStringKey
     {
         switch estado
         {
-        case .bien: return "Everything the app asked for is in its signature"
-        case .sinVerificar: return "Signed, but the app doesn't say what it needs"
-        case .avisos: return "Signed, with something to know"
-        case .falla: return "Something didn't come out right"
+        case .verificado: return "Verified"
+        case .pendiente: return "Pending verification"
+        case .advertencias: return "Verified with warnings"
+        case .bloqueado: return "Blocked"
         }
     }
-    
+
     /// Más claros que los del sistema: sobre la tarjeta morada del modo claro, los de siempre no se leían (menos de 4,5 a 1).
-    static func color(_ estado: Firma.Informe.Estado) -> Color
+    static func color(_ estado: Firma.Resumen) -> Color
     {
         switch estado
         {
-        case .bien: return Color(red: 0.67, green: 0.96, blue: 0.75)
-        case .sinVerificar: return Color.white.opacity(0.85)
-        case .avisos: return Color(red: 1, green: 0.91, blue: 0.51)
-        case .falla: return Color(red: 1, green: 0.86, blue: 0.84)
+        case .verificado: return Color(red: 0.67, green: 0.96, blue: 0.75)
+        case .pendiente: return Color.white.opacity(0.85)
+        case .advertencias: return Color(red: 1, green: 0.91, blue: 0.51)
+        case .bloqueado: return Color(red: 1, green: 0.86, blue: 0.84)
         }
     }
     

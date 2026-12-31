@@ -132,27 +132,7 @@ struct BackupError: ALTLocalizedError {
     }
 }
 
-final class CopyProgressTracker: @unchecked Sendable {
-    var copiedBytes: Int64 = 0
-    let totalBytes: Int64
-    let progressHandler: (@Sendable (Int64, Int64) -> Void)?
-
-    init(totalBytes: Int64, progressHandler: (@Sendable (Int64, Int64) -> Void)?) {
-        self.totalBytes = totalBytes
-        self.progressHandler = progressHandler
-        self.progressHandler?(0, totalBytes)
-    }
-
-    func add(bytes: Int64) {
-        self.copiedBytes += bytes
-        self.progressHandler?(self.copiedBytes, self.totalBytes)
-    }
-    
-    func complete() {
-        self.progressHandler?(self.totalBytes, self.totalBytes)
-    }
-}
-
+/// Pone en marcha `Respaldo` con lo que sabe este ayudante: a qué app sustituye, qué grupos lleva en su firma y dónde guarda AleStore los respaldos.
 final class BackupEngine: NSObject, Sendable {
     static let shared = BackupEngine()
     private let operationQueue: OperationQueue = {
@@ -161,346 +141,93 @@ final class BackupEngine: NSObject, Sendable {
         return queue
     }()
     
+    private struct Lugares: Sendable {
+        let app: String
+        let respaldos: URL
+        let propias: [(ruta: String, carpeta: URL)]
+        let taller: URL
+        /// Los de la app. El de AleStore solo está para dejar aquí el respaldo.
+        let grupos: [String]
+    }
+    
     private override init() {
         super.init()
     }
     
-    func performBackup(skipNonCopyable: Bool = false, progressHandler: (@Sendable (_ copiedBytes: Int64, _ totalBytes: Int64) -> Void)? = nil) async throws {
-        let logger = try ConsoleLog.getConsoleLog()
-        guard let bundleIdentifier = Bundle.main.bundleIdentifier else {
-            throw BackupError(.invalidBundleID, context: .createBackup)
-        }
-        
+    /// Dónde guarda AleStore los respaldos, si este ayudante lleva su grupo en la firma.
+    static func carpetaDeRespaldos(context: BackupError.Context = .accessBackup) throws -> URL {
         guard
             let altstoreAppGroup = Bundle.main.altstoreAppGroup,
             let sharedDirectoryURL = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: altstoreAppGroup)
         else {
-            throw BackupError(.appGroupNotFound(nil), context: .createBackup)
+            throw BackupError(.appGroupNotFound(nil), context: context)
         }
-        
-        let backupsDirectory = sharedDirectoryURL.appendingPathComponent("Backups")
-        
-        // Use temporary directory to prevent messing up successful backup with incomplete one.
-        let temporaryAppBackupDirectory = backupsDirectory.appendingPathComponent("Temp", isDirectory: true)
-                                                          .appendingPathComponent(UUID().uuidString)
-        let appBackupDirectory = backupsDirectory.appendingPathComponent(bundleIdentifier)
-        
-        let writingIntent = NSFileAccessIntent.writingIntent(with: temporaryAppBackupDirectory, options: [])
-        let replacementIntent = NSFileAccessIntent.writingIntent(with: appBackupDirectory, options: [.forReplacing])
-        
-        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-            let fileCoordinator = NSFileCoordinator(filePresenter: nil)
-            fileCoordinator.coordinate(with: [writingIntent, replacementIntent], queue: self.operationQueue) { error in
-                if let error = error {
-                    continuation.resume(throwing: error)
-                    return
-                }
-                
-                do {
-                    try self.performBackupCoordinated(temporaryAppBackupDirectory: temporaryAppBackupDirectory, appBackupDirectory: appBackupDirectory, altstoreAppGroup: altstoreAppGroup, skipNonCopyable: skipNonCopyable, progressHandler: progressHandler, logger: logger)
-                    continuation.resume(returning: ())
-                } catch {
-                    continuation.resume(throwing: error)
-                }
-            }
-        }
+        return sharedDirectoryURL.appendingPathComponent("Backups")
     }
     
-    func restoreBackup(skipNonCopyable: Bool = false, progressHandler: (@Sendable (_ copiedBytes: Int64, _ totalBytes: Int64) -> Void)? = nil) async throws {
-        let logger = try ConsoleLog.getConsoleLog()
+    private func lugares(context: BackupError.Context) throws -> Lugares {
         guard let bundleIdentifier = Bundle.main.bundleIdentifier else {
-            throw BackupError(.invalidBundleID, context: .accessBackup)
+            throw BackupError(.invalidBundleID, context: context)
         }
-        
-        guard
-            let altstoreAppGroup = Bundle.main.altstoreAppGroup,
-            let sharedDirectoryURL = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: altstoreAppGroup)
-        else {
-            throw BackupError(.appGroupNotFound(nil), context: .accessBackup)
-        }
-        
-        let backupsDirectory = sharedDirectoryURL.appendingPathComponent("Backups")
-        let appBackupDirectory = backupsDirectory.appendingPathComponent(bundleIdentifier)
-        
-        let readingIntent = NSFileAccessIntent.readingIntent(with: appBackupDirectory, options: [])
-        
-        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-            let fileCoordinator = NSFileCoordinator(filePresenter: nil)
-            fileCoordinator.coordinate(with: [readingIntent], queue: self.operationQueue) { error in
-                if let error = error {
-                    continuation.resume(throwing: error)
-                    return
-                }
-                
-                do {
-                    try self.restoreBackupCoordinated(appBackupDirectory: appBackupDirectory, altstoreAppGroup: altstoreAppGroup, skipNonCopyable: skipNonCopyable, progressHandler: progressHandler, logger: logger)
-                    continuation.resume(returning: ())
-                } catch {
-                    continuation.resume(throwing: error)
-                }
-            }
-        }
-    }
-    
-    private func performBackupCoordinated(temporaryAppBackupDirectory: URL, appBackupDirectory: URL, altstoreAppGroup: String, skipNonCopyable: Bool, progressHandler: (@Sendable (Int64, Int64) -> Void)?, logger: ConsoleLog) throws {
-        do {
-            let mainGroupBackupDirectory = temporaryAppBackupDirectory.appendingPathComponent(GruposDeRespaldo.deLaApp)
-            try FileManager.default.createDirectory(at: mainGroupBackupDirectory, withIntermediateDirectories: true, attributes: nil)
-            
-            let documentsDirectory = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-            let libraryDirectory = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask)[0]
-            
-            var totalBytes: Int64 = FileManager.default.directorySize(at: documentsDirectory) + FileManager.default.directorySize(at: libraryDirectory)
-            for appGroup in Bundle.main.appGroups where appGroup != altstoreAppGroup {
-                if let appGroupURL = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroup) {
-                    totalBytes += FileManager.default.directorySize(at: appGroupURL)
-                }
-            }
-            
-            let tracker = CopyProgressTracker(totalBytes: totalBytes, progressHandler: progressHandler)
-            
-            let backupDocumentsDirectory = mainGroupBackupDirectory.appendingPathComponent(documentsDirectory.lastPathComponent)
-            if FileManager.default.fileExists(atPath: backupDocumentsDirectory.path) {
-                try FileManager.default.removeItem(at: backupDocumentsDirectory)
-            }
-            if FileManager.default.fileExists(atPath: documentsDirectory.path) {
-                try FileManager.default.copyDirectoryContents(at: documentsDirectory, to: backupDocumentsDirectory, options: [.skipsHiddenFiles], skipNonCopyable: skipNonCopyable, tracker: tracker, logger: logger)
-            }
-            debugLog(logger, "[SideBackup] Copied Documents directory from \(documentsDirectory) to \(backupDocumentsDirectory)")
-            
-            let backupLibraryDirectory = mainGroupBackupDirectory.appendingPathComponent(libraryDirectory.lastPathComponent)
-            if FileManager.default.fileExists(atPath: backupLibraryDirectory.path) {
-                try FileManager.default.removeItem(at: backupLibraryDirectory)
-            }
-            if FileManager.default.fileExists(atPath: libraryDirectory.path) {
-                try FileManager.default.copyDirectoryContents(at: libraryDirectory, to: backupLibraryDirectory, options: [.skipsHiddenFiles], skipNonCopyable: skipNonCopyable, tracker: tracker, logger: logger)
-            }
-            debugLog(logger, "[SideBackup] Copied Library directory from \(libraryDirectory) to \(backupLibraryDirectory)")
-            
-            for appGroup in Bundle.main.appGroups where appGroup != altstoreAppGroup {
-                guard let appGroupURL = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroup) else {
-                    throw BackupError(.appGroupNotFound(appGroup), context: .createGroupBackup)
-                }
-                
-                let backupAppGroupURL = temporaryAppBackupDirectory.appendingPathComponent(appGroup)
-                try FileManager.default.copyDirectoryContents(at: appGroupURL, to: backupAppGroupURL, options: [.skipsHiddenFiles], skipNonCopyable: skipNonCopyable, tracker: tracker, logger: logger)
-            }
-            
-            // Replace previous backup with new backup.
-            _ = try FileManager.default.replaceItemAt(appBackupDirectory, withItemAt: temporaryAppBackupDirectory)
-            tracker.complete()
-            
-            debugLog(logger, "[SideBackup] Replaced previous backup with new backup: \(temporaryAppBackupDirectory)")
-        } catch {
-            do {
-                try FileManager.default.removeItem(at: temporaryAppBackupDirectory)
-            } catch {
-                debugLog(logger, "[SideBackup] Failed to remove temporary directory. \(error)")
-            }
-            throw error
-        }
-    }
-    
-    private func restoreBackupCoordinated(appBackupDirectory: URL, altstoreAppGroup: String, skipNonCopyable: Bool, progressHandler: (@Sendable (Int64, Int64) -> Void)?, logger: ConsoleLog) throws {
-        let mainGroupBackupDirectory = appBackupDirectory.appendingPathComponent(GruposDeRespaldo.deLaApp)
-        // decir que se restauró sin haber encontrado nada hacía que AleStore borrara el respaldo
-        guard FileManager.default.fileExists(atPath: mainGroupBackupDirectory.path) else { throw BackupError(.backupNotFound, context: .accessBackup) }
-        let groupBackups = GruposDeRespaldo.reparto(Bundle.main.appGroups.filter { $0 != altstoreAppGroup }, try FileManager.default.contentsOfDirectory(atPath: appBackupDirectory.path))
-        
+        let respaldos = try Self.carpetaDeRespaldos(context: context)
         let documentsDirectory = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-        let backupDocumentsDirectory = mainGroupBackupDirectory.appendingPathComponent(documentsDirectory.lastPathComponent)
-        
         let libraryDirectory = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask)[0]
-        let backupLibraryDirectory = mainGroupBackupDirectory.appendingPathComponent(libraryDirectory.lastPathComponent)
-        
-        var totalBytes: Int64 = FileManager.default.directorySize(at: backupDocumentsDirectory) + FileManager.default.directorySize(at: backupLibraryDirectory)
-        for backup in groupBackups.values {
-            totalBytes += FileManager.default.directorySize(at: appBackupDirectory.appendingPathComponent(backup))
-        }
-        
-        let tracker = CopyProgressTracker(totalBytes: totalBytes, progressHandler: progressHandler)
-        
-        try FileManager.default.copyDirectoryContents(at: backupDocumentsDirectory, to: documentsDirectory, options: [], skipNonCopyable: skipNonCopyable, tracker: tracker, logger: logger)
-        try FileManager.default.copyDirectoryContents(at: backupLibraryDirectory, to: libraryDirectory, options: [], skipNonCopyable: skipNonCopyable, tracker: tracker, logger: logger)
-        
-        for (appGroup, backup) in groupBackups {
-            guard let appGroupURL = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroup) else {
-                throw BackupError(.appGroupNotFound(appGroup), context: .readGroupBackup)
-            }
-            
-            let backupAppGroupURL = appBackupDirectory.appendingPathComponent(backup)
-            try FileManager.default.copyDirectoryContents(at: backupAppGroupURL, to: appGroupURL, options: [], skipNonCopyable: skipNonCopyable, tracker: tracker, logger: logger)
-        }
-        tracker.complete()
+        let propias = [documentsDirectory, libraryDirectory].map { (ruta: GruposDeRespaldo.deLaApp + "/" + $0.lastPathComponent, carpeta: $0) }
+        return Lugares(app: bundleIdentifier, respaldos: respaldos, propias: propias, taller: libraryDirectory.appendingPathComponent(Respaldo.carpetaDeTrabajo),
+                       grupos: Bundle.main.appGroups.filter { $0 != Bundle.main.altstoreAppGroup })
     }
-}
-
-private extension FileManager {
-    func directorySize(at url: URL) -> Int64 {
-        guard self.fileExists(atPath: url.path) else { return 0 }
-        let resourceKeys: [URLResourceKey] = [.isRegularFileKey, .fileSizeKey]
-        guard let enumerator = self.enumerator(
-            at: url,
-            includingPropertiesForKeys: resourceKeys,
-            options: [.skipsHiddenFiles]
-        ) else { return 0 }
-        
-        var total: Int64 = 0
-        for case let fileURL as URL in enumerator {
-            guard let values = try? fileURL.resourceValues(forKeys: Set(resourceKeys)),
-                  values.isRegularFile ?? false,
-                  let size = values.fileSize else { continue }
-            total += Int64(size)
+    
+    private func carpeta(delGrupo grupo: String, context: BackupError.Context) throws -> URL {
+        guard let carpeta = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: grupo) else {
+            throw BackupError(.appGroupNotFound(grupo), context: context)
         }
-        return total
+        return carpeta
     }
-
-    func copyDirectoryContents(
-        at sourceDirectoryURL: URL,
-        to destinationDirectoryURL: URL,
-        options: FileManager.DirectoryEnumerationOptions = [],
-        skipNonCopyable: Bool = false,
-        tracker: CopyProgressTracker?,
-        logger: ConsoleLog
-    ) throws {
-        guard self.fileExists(atPath: sourceDirectoryURL.path) else { return }
+    
+    /// Con `skipNonCopyable`, la persona acepta guardar uno al que le falte algo si no hay otro mejor. Consta en su manifiesto que no está entero.
+    @discardableResult
+    func performBackup(skipNonCopyable: Bool = false, progressHandler: Respaldo.Avance? = nil) async throws -> [Respaldo.Omitido] {
+        let logger = try ConsoleLog.getConsoleLog()
+        let x = try self.lugares(context: .createBackup)
+        let raices = try x.propias + x.grupos.map { (ruta: $0, carpeta: try self.carpeta(delGrupo: $0, context: .createGroupBackup)) }
         
-        if !self.fileExists(atPath: destinationDirectoryURL.path) {
-            try self.createDirectory(at: destinationDirectoryURL, withIntermediateDirectories: true, attributes: nil)
+        return try await self.coordinar(.writingIntent(with: Respaldo.lugar(x.respaldos, x.app), options: [.forReplacing])) {
+            // si una restauración se cortó, lo que hay ahora está a medias: primero vuelve a estar como antes de ella
+            Respaldo.deshacer(x.taller, Dictionary(raices.map { ($0.ruta, $0.carpeta) }) { a, _ in a })
+            let m = try Respaldo.respaldar(app: x.app, raices: raices, en: x.respaldos, tolera: skipNonCopyable, avance: progressHandler)
+            debugLog(logger, "[SideBackup] Respaldo hecho y comprobado: \(m.fichas.count) elementos, \(m.bytes) bytes, \(m.omitidos.count) omitidos.")
+            self.apuntar(m.omitidos, logger)
+            return m.omitidos
         }
-        
-        let contents = try self.contentsOfDirectory(at: sourceDirectoryURL, includingPropertiesForKeys: [.isDirectoryKey, .fileSizeKey], options: options)
-        var successCount = 0
-        var failureCount = 0
-        
-        for fileURL in contents {
-            let resValues = try? fileURL.resourceValues(forKeys: [.isDirectoryKey, .fileSizeKey])
-            let isDirectory = resValues?.isDirectory ?? false
-            let fileSize = Int64(resValues?.fileSize ?? 0)
-            let lastComponent = fileURL.lastPathComponent
-            let destinationURL = destinationDirectoryURL.appendingPathComponent(lastComponent)
-            
-            if self.fileExists(atPath: destinationURL.path) {
-                do {
-                    let merged = try removeItemRetrying(at: destinationURL, isDirectory: isDirectory, fallbackMerge: {
-                        try self.copyDirectoryContents(at: fileURL, to: destinationURL, options: options, skipNonCopyable: skipNonCopyable, tracker: tracker, logger: logger)
-                    }, logger: logger)
-                    if merged {
-                        successCount += 1
-                        continue
-                    }
-                } catch let removeError where isLockingError(removeError) {
-                    // Destination item exists and is locked (e.g. a Snapshot dir held open by a live app).
-                    // The existing copy is already in place — warn and skip rather than abort the whole backup.
-                    failureCount += 1
-                    debugLog(logger, "[SideBackup] Backup: Skipping '\(lastComponent)' — destination is locked and cannot be cleared: \(removeError.localizedDescription)")
-                    continue
-                } catch let removeError where isFileExistsError(removeError) {
-                    // NSFileWriteFileExistsError — item already exists and we couldn't remove it; skip safely.
-                    failureCount += 1
-                    debugLog(logger, "[SideBackup] Backup: Skipping '\(lastComponent)' — destination already exists and remove failed (516): \(removeError.localizedDescription)")
-                    continue
-                }
-            }
-            
-            do {
-                if isDirectory {
-                    try self.copyDirectoryContents(at: fileURL, to: destinationURL, options: options, skipNonCopyable: skipNonCopyable, tracker: tracker, logger: logger)
-                } else {
-                    try copyItemRetrying(from: fileURL, to: destinationURL, skipNonCopyable: skipNonCopyable, logger: logger)
-                    tracker?.add(bytes: fileSize)
-                }
-                successCount += 1
-            } catch let copyError where isLockingError(copyError) {
-                // Destination got re-created between our remove and copy (race with a live app).
-                // Warn and skip — the existing item remains in the destination.
-                failureCount += 1
-                debugLog(logger, "[SideBackup] Backup: Skipping '\(lastComponent)' — copy failed due to locking: \(copyError.localizedDescription)")
-                continue
-            } catch let copyError where isFileExistsError(copyError) {
-                // Item re-appeared at destination — skip it, existing copy is fine.
-                failureCount += 1
-                debugLog(logger, "[SideBackup] Backup: Skipping '\(lastComponent)' — destination re-appeared during copy (516): \(copyError.localizedDescription)")
-                continue
-            } catch {
-                // Ignore errors for /Documents/Inbox
-                guard !(fileURL.lastPathComponent == "Inbox" && fileURL.deletingLastPathComponent().lastPathComponent == "Documents") else {
-                    debugLog(logger, "[SideBackup] Failed to copy Inbox directory: \(error)")
-                    continue
-                }
-                if skipNonCopyable {
-                    failureCount += 1
-                    debugLog(logger, "[SideBackup] Backup: Skipping non-copyable '\(lastComponent)' — \(error.localizedDescription)")
-                    continue
-                }
-                failureCount += 1
-                throw error
-            }
-        }
-        
-        debugLog(logger, "[SideBackup] Copied '\(sourceDirectoryURL.lastPathComponent)' directory — \(successCount) succeeded, \(failureCount) failed/skipped, \(contents.count) total.")
     }
     
     @discardableResult
-    func removeItemRetrying(at url: URL, isDirectory: Bool, fallbackMerge: (() throws -> Void)? = nil, maxAttempts: Int = 3, logger: ConsoleLog) throws -> Bool {
-        for attempt in 1...maxAttempts {
-            do {
-                try self.removeItem(at: url)
-                return false
-            } catch let error where isDirectory && (isLockingError(error) || (error as NSError).code == CocoaError.fileWriteNoPermission.rawValue) {
-                // Cannot delete the directory itself — merge its contents recursively instead
-                try fallbackMerge?()
-                return true
-            } catch let error where isLockingError(error) {
-                debugLog(logger, "[SideBackup] Backup: Remove attempt \(attempt)/\(maxAttempts) for '\(url.lastPathComponent)' failed — \(error.localizedDescription)")
-                if attempt < maxAttempts { Thread.sleep(forTimeInterval: 0.2) }
-                else { throw error }
+    func restoreBackup(skipNonCopyable: Bool = false, progressHandler: Respaldo.Avance? = nil) async throws -> [Respaldo.Omitido] {
+        let logger = try ConsoleLog.getConsoleLog()
+        let x = try self.lugares(context: .accessBackup)
+        
+        return try await self.coordinar(.readingIntent(with: Respaldo.lugar(x.respaldos, x.app), options: [])) {
+            Respaldo.recuperar(x.respaldos, app: x.app)
+            // decir que se restauró sin haber encontrado nada hacía que AleStore borrara el respaldo
+            guard let carpetas = try? FileManager.default.contentsOfDirectory(atPath: Respaldo.lugar(x.respaldos, x.app).path) else { throw Respaldo.Falla(motivo: .noHay) }
+            let grupos = try GruposDeRespaldo.reparto(x.grupos, carpetas).sorted { $0.key < $1.key }.map { (ruta: $0.value, carpeta: try self.carpeta(delGrupo: $0.key, context: .readGroupBackup)) }
+            let (m, omitidos) = try Respaldo.restaurar(app: x.app, de: x.respaldos, a: x.propias + grupos, taller: x.taller, tolera: skipNonCopyable, avance: progressHandler)
+            debugLog(logger, "[SideBackup] Restauración hecha y comprobada: \(m.fichas.count) elementos, \(m.bytes) bytes, \(omitidos.count) omitidos.")
+            self.apuntar(omitidos, logger)
+            return omitidos
+        }
+    }
+    
+    /// Uno por uno, y con su porqué: es lo que no está en el respaldo o no volvió a la app.
+    private func apuntar(_ omitidos: [Respaldo.Omitido], _ logger: ConsoleLog) {
+        for o in omitidos { debugLog(logger, "[SideBackup] \(o.necesario ? "FALTA" : "Sin copiar, no hace falta"): \(o.ruta). \(o.porque)") }
+    }
+    
+    private func coordinar<T: Sendable>(_ intent: NSFileAccessIntent, _ hacer: @escaping @Sendable () throws -> T) async throws -> T {
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<T, Error>) in
+            NSFileCoordinator(filePresenter: nil).coordinate(with: [intent], queue: self.operationQueue) { error in
+                continuation.resume(with: Result { if let error { throw error } else { return try hacer() } })
             }
         }
-        return false
-    }
-    
-    func copyItemRetrying(from sourceURL: URL, to destinationURL: URL, skipNonCopyable: Bool = false, maxAttempts: Int = 3, logger: ConsoleLog) throws {
-        for attempt in 1...maxAttempts {
-            do {
-                try self.copyItem(at: sourceURL, to: destinationURL)
-                verboseLog(logger, "[SideBackup] Copied item from \(sourceURL) to \(destinationURL)")
-                return
-            } catch let error where isLockingError(error) {
-                verboseLog(logger, "[SideBackup] Backup: Copy attempt \(attempt)/\(maxAttempts) for '\(sourceURL.lastPathComponent)' failed — \(error.localizedDescription)")
-                if attempt < maxAttempts { Thread.sleep(forTimeInterval: 0.2) }
-                else if skipNonCopyable {
-                    debugLog(logger, "[SideBackup] Backup: Skipping non-copyable '\(sourceURL.lastPathComponent)' after \(maxAttempts) attempts — \(error.localizedDescription)")
-                    return
-                }
-                else { throw error }
-            } catch let error where isFileExistsError(error) {
-                verboseLog(logger, "[SideBackup] Backup: Destination already exists during copy for '\(destinationURL.lastPathComponent)'. Attempting to remove existing item and retry...")
-                do {
-                    try self.removeItem(at: destinationURL)
-                } catch {
-                    verboseLog(logger, "[SideBackup] Backup: Failed to remove conflicting item at \(destinationURL) on attempt \(attempt): \(error.localizedDescription)")
-                }
-            }
-        }
-    }
-    
-    // Returns 'true' if the error is a transient OS-level locking error (item in use by SpringBoard, kernel, etc.).
-    func isLockingError(_ error: Error) -> Bool {
-        let nsError = error as NSError
-        if nsError.domain == NSCocoaErrorDomain {
-            return nsError.code == CocoaError.fileWriteNoPermission.rawValue || nsError.code == CocoaError.fileReadNoPermission.rawValue
-        }
-        if nsError.domain == NSPOSIXErrorDomain {
-            return nsError.code == Int(POSIXError.EPERM.rawValue) ||
-                   nsError.code == Int(POSIXError.EACCES.rawValue) ||
-                   nsError.code == Int(POSIXError.EBUSY.rawValue)
-        }
-        return false
-    }
-    
-    func isFileExistsError(_ error: Error) -> Bool {
-        let nsError = error as NSError
-        return nsError.domain == NSCocoaErrorDomain && nsError.code == CocoaError.fileWriteFileExists.rawValue
     }
 }

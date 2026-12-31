@@ -222,7 +222,7 @@ final class ResignAppOperation: BasePipelineOperation<InstallAppOperationContext
         } else {
             informe = Firma.informeSinRevision(carpeta, ids: ids, context: self.context, equipo: team)
         }
-        self.debugLog("[ResignAppOperation] Firma revisada: \(informe.partes.count) partes, \(informe.estado.rawValue). \(informe.hallazgos.map { "\($0.codigo) \($0.parte)" })")
+        self.debugLog("[ResignAppOperation] Firma revisada: \(informe.partes.count) partes, \(informe.resumen.rawValue). \(informe.hallazgos.map { "\($0.codigo) \($0.parte)" })")
         if !self.context.firmaElRespaldo {
             self.context.informeDeFirma = informe
             try? Firma.informes.guardar(informe)

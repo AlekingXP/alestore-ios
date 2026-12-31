@@ -24,6 +24,8 @@ extension Firma
         var valor: Valor?
         var juicio: Juicio
         var perdidos: [String] = []
+        /// Los que traían un hueco sin rellenar (`$(…)`). No son permisos: ni se firman ni se le piden a Apple.
+        var marcados: [String] = []
         var nota = ""
     }
     
@@ -72,15 +74,40 @@ extension Firma
         return prefijo + x[punto...]
     }
     
-    /// Para cada grupo que el perfil no autoriza, el autorizado que es el mismo con otro nombre. Si se sabe con cuál se registró (`sabidos`), es ese.
-    /// Si no, el que le añade un sufijo (`group.x` → `group.x.ABCDE12345`). Un autorizado es de un solo pedido, el que más se le parece: entre
-    /// `group.x` y `group.x.Datos`, `group.x.Datos.ABCDE12345` es del segundo.
-    static func renombres(_ perdidos: [String], pedidos: [String], da: Valor?, sabidos: [String: String] = [:]) -> [Renombre]
+    /// El almacén de ajustes de iCloud. Como el llavero, va detrás del prefijo del equipo.
+    private static let ajustesDeICloud = "com.apple.developer.ubiquity-kvstore-identifier"
+    
+    /// `$(AppIdentifierPrefix)com.x` solo puede querer decir una cosa: el prefijo de quien firma. Devuelve lo de detrás.
+    private static func trasElPrefijo(_ x: String) -> String?
+    {
+        let marca = ["$(AppIdentifierPrefix)", "$(TeamIdentifierPrefix)", "${AppIdentifierPrefix}", "${TeamIdentifierPrefix}"].first(where: x.hasPrefix)
+        return marca.map { String(x.dropFirst($0.count)) }.flatMap { $0.isEmpty || Self.marcador($0) ? nil : $0 }
+    }
+    
+    /// El nombre de un grupo sin el sufijo que le puso una cuenta gratuita: la que firma (`equipo`) o la que firmó la app que llegó (`origen`).
+    static func sinSufijo(_ x: String, _ equipo: String, _ origen: String = "") -> String
+    {
+        var x = Array(x.utf8)
+        let colas = [equipo, origen].filter { !$0.isEmpty }.map { Array(("." + $0).utf8) }
+        while let cola = colas.first(where: { x.count >= $0.count && x.suffix($0.count).elementsEqual($0) }) { x.removeLast(cola.count) }
+        return String(decoding: x, as: UTF8.self)
+    }
+    
+    /// Para cada grupo que el perfil no autoriza, el autorizado que es el mismo con otro nombre. Si se sabe con cuál se registró (`sabidos`), es ese. Si no,
+    /// el que lleva detrás el equipo que firma (`group.x` → `group.x.ABCDE12345`). Uno que solo empieza igual es de otra app: ponerlo le abriría sus datos.
+    /// Un autorizado es de un solo pedido, el que más se le parece: entre `group.x` y `group.x.Datos`, `group.x.Datos.ABCDE12345` es del segundo.
+    static func renombres(_ perdidos: [String], pedidos: [String], da: Valor?, equipo: String, origen: String = "", sabidos: [String: String] = [:]) -> [Renombre]
     {
         let autorizados = (da?.textos ?? []).filter { !$0.hasSuffix("*") }
         let mismo = { (y: String, x: String) in y.utf8.elementsEqual(x.utf8) }
-        let saleDe = { (y: String, x: String) in mismo(y, x) || (y.utf8.starts(with: (x + ".").utf8) && y.utf8.count > x.utf8.count + 1) }
-        let pedidoDe = { (y: String) in pedidos.filter { saleDe(y, $0) }.max { $0.utf8.count < $1.utf8.count } }
+        let esSuyo = { (y: String, x: String) in mismo(y, x) || mismo(Self.sinSufijo(y, equipo), Self.sinSufijo(x, equipo, origen)) }
+        // con dos igual de parecidos, el último: los dos motores tienen que elegir el mismo
+        let pedidoDe = { (y: String) in
+            pedidos.filter { esSuyo(y, $0) }.reduce(nil as String?) { mejor, x in
+                guard let mejor else { return x }
+                return (mismo(y, x) ? 1 : 0, x.utf8.count) >= (mismo(y, mejor) ? 1 : 0, mejor.utf8.count) ? x : mejor
+            }
+        }
         return perdidos.compactMap { x in
             let sabido = sabidos[x].flatMap { autorizados.contains($0) ? $0 : nil }
             let suyo = sabido ?? autorizados.filter { y in !mismo(y, x) && pedidoDe(y).map { mismo($0, x) } == true }.min { $0.utf8.count < $1.utf8.count }
@@ -91,15 +118,22 @@ extension Firma
     /// Lo que puede quedar de un permiso pedido según lo que el perfil autoriza. `prefijo` es el del equipo que firma.
     static func resolver(_ clave: String, pide: Valor, da: Valor?, prefijo: String) -> Resuelta
     {
+        let conPrefijo = clave == Self.llavero || clave == Self.ajustesDeICloud
+        let todos = pide.textos ?? []
+        let marcados = todos.filter { Self.marcador($0, grupo: clave == Self.grupos) && !(conPrefijo && Self.trasElPrefijo($0) != nil) }
+        let xs = todos.filter { !marcados.contains($0) }
+        let hueco = marcados.isEmpty ? "" : "Trae un hueco que nadie rellenó: \(marcados.joined(separator: ", "))."
+        if !marcados.isEmpty, xs.isEmpty { return Resuelta(juicio: .fuera, marcados: marcados, nota: hueco) }
+        
         guard let da else
         {
-            return Resuelta(juicio: .fuera, nota: Self.reservada(clave) ? "Apple se la reserva: ningún perfil de desarrollador la trae." : "El perfil no la trae.")
+            return Resuelta(juicio: .fuera, marcados: marcados, nota: Self.reservada(clave) ? "Apple se la reserva: ningún perfil de desarrollador la trae." : "El perfil no la trae.")
         }
-        guard let xs = pide.textos, let ys = da.textos else
+        guard pide.textos != nil, let ys = da.textos else
         {
             return pide == .booleano(false) || pide == da
                 ? Resuelta(valor: pide, juicio: .queda)
-                : Resuelta(juicio: .fuera, nota: "El perfil la trae con otro valor.")
+                : Resuelta(juicio: .fuera, marcados: marcados, nota: "El perfil la trae con otro valor.")
         }
         // en estos el valor lo fija el perfil: con otro, iOS no instala la app
         if ["aps-environment", "com.apple.developer.aps-environment"].contains(clave), xs.count == 1, ys.count == 1, !Self.pasa(xs[0], ys[0])
@@ -107,26 +141,40 @@ extension Firma
             return Resuelta(valor: da, juicio: .ajustada, nota: "La app pedía «\(xs[0])» y el perfil solo da «\(ys[0])»: queda el del perfil.")
         }
         
-        var (quedan, perdidos, pasados): ([String], [String], Int) = ([], [], 0)
+        let cabe = { (x: String) in ys.contains { Self.pasa(x, $0) } }
+        var (quedan, viejos, perdidos, pasados, rellenos): ([String], [String], [String], Int, Int) = ([], [], [], 0, 0)
         for x in xs
         {
-            if ys.contains(where: { Self.pasa(x, $0) }) { quedan.append(x) }
-            else if let n = Self.alEquipo(x, prefijo) ?? (clave == Self.llavero ? Self.alLlavero(x, prefijo) : nil), ys.contains(where: { Self.pasa(n, $0) })
+            if conPrefijo, let resto = Self.trasElPrefijo(x)
+            {
+                let n = prefijo + "." + resto
+                guard cabe(n) else { perdidos.append(x); continue }
+                // las versiones viejas cortaban por el primer punto: quien ya tenía la app así firmada guardó sus claves con ese otro nombre
+                if clave == Self.llavero, let v = Self.alLlavero(x, prefijo), v != n, cabe(v) { viejos.append(v) }
+                quedan.append(n)
+                rellenos += 1
+            }
+            else if cabe(x) { quedan.append(x) }
+            else if let n = Self.alEquipo(x, prefijo) ?? (clave == Self.llavero ? Self.alLlavero(x, prefijo) : nil), cabe(n)
             {
                 quedan.append(n)
                 pasados += 1
             }
             else { perdidos.append(x) }
         }
+        for v in viejos where !quedan.contains(v) { quedan.append(v) }
         
+        let falta = !perdidos.isEmpty || !marcados.isEmpty
         let valor: Valor?
         if case .texto = pide { valor = quedan.first.map(Valor.texto) }
-        else { valor = quedan.isEmpty && !perdidos.isEmpty ? nil : .textos(quedan) }
+        else { valor = quedan.isEmpty && falta ? nil : .textos(quedan) }
         
-        if !perdidos.isEmpty
+        if falta
         {
-            return Resuelta(valor: valor, juicio: quedan.isEmpty ? .fuera : .parcial, perdidos: perdidos, nota: "El perfil no autoriza: \(perdidos.joined(separator: ", ")).")
+            let no = perdidos.isEmpty ? "" : "El perfil no autoriza: \(perdidos.joined(separator: ", "))."
+            return Resuelta(valor: valor, juicio: quedan.isEmpty ? .fuera : .parcial, perdidos: perdidos, marcados: marcados, nota: [no, hueco].filter { !$0.isEmpty }.joined(separator: " "))
         }
+        if rellenos > 0 { return Resuelta(valor: valor, juicio: .ajustada, nota: "Traía el equipo sin rellenar: se puso el que firma.") }
         return pasados > 0
             ? Resuelta(valor: valor, juicio: .ajustada, nota: "Llevaba el prefijo de otro equipo: pasa al del equipo que firma.")
             : Resuelta(valor: valor, juicio: .queda)
@@ -184,10 +232,18 @@ extension Firma
         var renombres: [Renombre]
     }
     
-    /// Los permisos con que se firma una parte: lo que pide, ajustado a lo que su perfil autoriza. Lo que no cabe sale en `filas` y en
-    /// `hallazgos`; no se quita nada sin decirlo. `faltas` dice por qué el perfil no trae un permiso, y `nombres` con cuál se registró cada
-    /// grupo en la cuenta, cuando ya se sabe.
-    static func componer(ruta: String, id: String, pide: [String: Valor], perfil: Perfil, faltas: [String: Falta] = [:], nombres: [String: String] = [:]) -> Compuesta
+    /// Por qué el perfil no trae un permiso que la app pide: Apple se lo reserva, la cuenta no lo admite, el perfil es para muchas apps, o no lo trae y ya.
+    static func porQueNo(_ clave: String, _ perfil: Perfil) -> String
+    {
+        if Self.reservada(clave) { return "ENT-004" }
+        if clave == Self.grupos { return perfil.idApp.hasSuffix("*") ? "GROUP-013" : "GROUP-002" }
+        return perfil.gratuito && !Contrato.sinDato.contains(clave) && Contrato.capacidad(de: clave)?.gratis == false ? "ENT-010" : "ENT-002"
+    }
+    
+    /// Los permisos con que se firma una parte: lo que pide, ajustado a lo que su perfil autoriza. Lo que no cabe sale en `filas` y en `hallazgos`; no se
+    /// quita nada sin decirlo. `faltas` dice por qué el perfil no trae un permiso (o un grupo, por su nombre); `nombres`, con cuál se registró cada grupo en
+    /// la cuenta, cuando ya se sabe; `origen`, el equipo que firmó la app que llegó.
+    static func componer(ruta: String, id: String, pide: [String: Valor], perfil: Perfil, origen: String = "", faltas: [String: Falta] = [:], nombres: [String: String] = [:]) -> Compuesta
     {
         let da = perfil.permisos
         let patron = da["application-identifier"]?.comoTexto ?? ""
@@ -198,34 +254,53 @@ extension Firma
         {
             var r = Self.resolver(clave, pide: v, da: da[clave], prefijo: prefijo)
             // la cuenta registró el mismo grupo con otro nombre: va el que el perfil autoriza, nunca uno inventado
-            let renombres = clave == Self.grupos ? Self.renombres(r.perdidos, pedidos: v.textos ?? [], da: da[clave], sabidos: nombres) : []
+            let renombres = clave == Self.grupos ? Self.renombres(r.perdidos, pedidos: v.textos ?? [], da: da[clave], equipo: perfil.equipo, origen: origen, sabidos: nombres) : []
+            // cada cosa por su nombre: lo que está con otro, lo que no es ni un permiso y lo que no se autoriza
+            var dice: [(codigo: String, nota: String)] = []
             if !renombres.isEmpty
             {
                 var van = r.valor?.textos ?? []
                 for x in renombres where !van.contains(x.autorizado) { van.append(x.autorizado) }
                 r.valor = .textos(van)
                 r.perdidos.removeAll { x in renombres.contains { $0.pedido == x } }
-                r.juicio = r.perdidos.isEmpty ? .ajustada : .parcial
-                r.nota = "En la cuenta, \(renombres.map { "«\($0.pedido)» se llama «\($0.autorizado)»" }.joined(separator: "; "))."
-                if !r.perdidos.isEmpty { r.nota += " El perfil no autoriza: \(r.perdidos.joined(separator: ", "))." }
+                r.juicio = r.perdidos.isEmpty && r.marcados.isEmpty ? .ajustada : .parcial
+                dice.append(("GROUP-006", "En la cuenta, \(renombres.map { "«\($0.pedido)» se llama «\($0.autorizado)»" }.joined(separator: "; "))."))
                 sale.renombres += renombres
             }
-            
-            let (autorizada, resultado, codigo): (String, String, String?)
-            switch r.juicio
+            if !r.marcados.isEmpty { dice.append(("ENT-012", "Trae un hueco que nadie rellenó: \(r.marcados.joined(separator: ", ")).")) }
+            if clave == Self.grupos, !r.perdidos.isEmpty
             {
-            case .queda: (autorizada, resultado, codigo) = ("si", "compatible", nil)
-            case .ajustada: (autorizada, resultado, codigo) = ("si", "advertencia", renombres.isEmpty ? "ENT-005" : "GROUP-006")
-            case .parcial: (autorizada, resultado, codigo) = ("parcial", "incompatible", clave == Self.grupos ? "GROUP-002" : "ENT-002")
-            case .fuera:
-                (autorizada, resultado, codigo) = ("no", "incompatible", Self.reservada(clave) ? "ENT-004" : faltas[clave]?.codigo ?? (clave == Self.grupos ? "GROUP-002" : "ENT-002"))
-                if let x = faltas[clave], !x.detalle.isEmpty { r.nota = x.detalle }
+                for (codigo, suyos) in Dictionary(grouping: r.perdidos, by: { faltas[$0]?.codigo ?? faltas[clave]?.codigo ?? Self.porQueNo(clave, perfil) }).sorted(by: { $0.key < $1.key })
+                {
+                    let detalles = suyos.compactMap { faltas[$0]?.detalle }.filter { !$0.isEmpty }
+                    dice.append((codigo, detalles.isEmpty ? "El perfil no autoriza: \(suyos.joined(separator: ", "))." : detalles.joined(separator: " ")))
+                }
             }
-            if let codigo { sale.hallazgos.append(Hallazgo(codigo, parte: ruta, clave: clave, detalle: r.nota)) }
+            else if !r.perdidos.isEmpty { dice.append((Self.porQueNo(clave, perfil), "El perfil no autoriza: \(r.perdidos.joined(separator: ", ")).")) }
+            else if renombres.isEmpty, r.marcados.isEmpty
+            {
+                if r.juicio == .ajustada { dice.append(("ENT-005", r.nota)) }
+                else if r.juicio != .queda
+                {
+                    let falta = Self.reservada(clave) ? nil : faltas[clave] ?? (v.textos ?? []).lazy.compactMap { faltas[$0] }.first
+                    dice.append((falta?.codigo ?? Self.porQueNo(clave, perfil), falta.map(\.detalle).flatMap { $0.isEmpty ? nil : $0 } ?? r.nota))
+                }
+            }
             
+            let (autorizada, resultado) = switch r.juicio
+            {
+            case .queda: ("si", "compatible")
+            case .ajustada: ("si", "advertencia")
+            case .parcial: ("parcial", "incompatible")
+            case .fuera: ("no", "incompatible")
+            }
+            for x in dice { sale.hallazgos.append(Hallazgo(x.codigo, parte: ruta, clave: clave, detalle: x.nota)) }
+            
+            // la fila lleva lo más serio: lo que se pierde antes que lo que cambia de nombre
             let capacidad = Contrato.capacidad(de: clave)
             sale.filas.append(Fila(parte: ruta, id: capacidad?.id ?? clave, nombre: capacidad?.nombre ?? clave, clave: clave, pedido: v, autorizada: autorizada, autorizado: da[clave],
-                                   queda: r.valor, resultado: resultado, codigo: codigo, nota: r.nota, sinElla: capacidad?.sinElla, renombres: renombres.isEmpty ? nil : renombres))
+                                   queda: r.valor, resultado: resultado, codigo: dice.last?.codigo, nota: dice.reversed().map(\.nota).joined(separator: " "), sinElla: capacidad?.sinElla,
+                                   renombres: renombres.isEmpty ? nil : renombres))
             if let x = r.valor { sale.permisos[clave] = x }
         }
         
@@ -290,25 +365,26 @@ extension Firma
     
     /// Un grupo es de quien lo registró primero en Apple. Por eso SideStore le añade el sufijo del equipo a todos; para iOS ese ya es otro grupo.
     ///
-    /// El orden importa. Primero, lo que ya lleva la app instalada: cambiarle el nombre al renovar la dejaría sin abrir, y al actualizar, sin los
-    /// datos que comparte con su widget. Después, el nombre original si ya está en la cuenta. Y si no, el sufijo. Registrar el original solo
-    /// se intenta si la persona dijo que la app es suya (`quiereOriginal`): hacerlo con la de otro le quita el nombre a su autor.
-    static func nombreDeGrupo(_ pedido: String, equipo: String, instalados: [String], registrados: [String], renueva: Bool, quiereOriginal: Bool = false, propio: Bool = false) -> NombreDeGrupo
+    /// El orden importa. Primero, lo que ya lleva la app instalada: cambiarle el nombre al renovar la dejaría sin abrir, y al actualizar, sin los datos que
+    /// comparte con su widget. Después, el nombre original si ya está en la cuenta. Y si no, el sufijo. Registrar el original solo se intenta si la persona
+    /// dijo que la app es suya (`quiereOriginal`): hacerlo con la de otro le quita el nombre a su autor. Si la app llegó firmada por otra cuenta (`origen`),
+    /// el sufijo de esa cuenta no es parte del nombre: se cambia, no se encadena.
+    static func nombreDeGrupo(_ pedido: String, equipo: String, origen: String = "", instalados: [String], registrados: [String], renueva: Bool, quiereOriginal: Bool = false, propio: Bool = false) -> NombreDeGrupo
     {
         let sufijo = "." + equipo
         // ya lo trae: añadirlo otra vez crea un grupo nuevo y vacío en cada firma
         if pedido.hasSuffix(sufijo) { return NombreDeGrupo(nombre: pedido) }
         
-        let original = NombreDeGrupo(nombre: pedido, codigo: "GROUP-007")
-        if instalados.contains(pedido) { return original }
-        let suyo = instalados.first { x in
-            guard x.hasPrefix(pedido + sufijo) else { return false }
-            return x.dropFirst(pedido.count).replacingOccurrences(of: sufijo, with: "").isEmpty
-        }
-        var conSufijo = NombreDeGrupo(nombre: suyo ?? pedido + sufijo, codigo: "GROUP-006")
+        let base = origen == equipo ? pedido : Self.sinSufijo(pedido, origen)
+        if let x = [pedido, base].first(where: instalados.contains) { return NombreDeGrupo(nombre: x, codigo: "GROUP-007") }
+        // sin distinguir mayúsculas: hay una corrección que las cambia por las del identificador de la app, y ese es el que tiene instalado
+        let suyo = [pedido, base].lazy.compactMap { nombre in
+            instalados.first { x in x.lowercased() != nombre.lowercased() && Self.sinSufijo(x, equipo).lowercased() == nombre.lowercased() }
+        }.first
+        var conSufijo = NombreDeGrupo(nombre: suyo ?? base + sufijo, codigo: "GROUP-006")
         // al renovar no se firma, y los grupos de AleStore llevan siempre el sufijo: así los encuentra ella misma
         if renueva || propio { return conSufijo }
-        if registrados.contains(pedido), quiereOriginal || suyo == nil { return original }
+        if registrados.contains(base), quiereOriginal || suyo == nil { return NombreDeGrupo(nombre: base, codigo: "GROUP-007") }
         conSufijo.intentaOriginal = quiereOriginal
         return conSufijo
     }

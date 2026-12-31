@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# Lo que las pruebas del respaldo imitan, con un disco que se llena de verdad y un archivo que de verdad no se deja leer.
+# Hace falta ser root: monta un disco en memoria y corre como otro usuario. Uso: ./disco-de-verdad.sh <carpeta de trabajo de correr.sh>
+set -euo pipefail
+T="$(cd "$1" && pwd)"
+CORTE="$(ls "$T"/paquete/.build/debug/corte)"
+[ "$(id -u)" = 0 ] || { echo "hace falta ser root"; exit 2; }
+M="$(mktemp -d)"; B="$(mktemp -d)"
+trap 'umount "$M"; rmdir "$M"; rm "$B/corte"; rmdir "$B"' EXIT
+mount -t tmpfs -o size=14m,mode=755 tmpfs "$M"
+APP=com.ejemplo.d
+falla() { echo "MAL: $1"; exit 1; }
+huella() { (cd "$M/r/$APP" && find . -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum); }
+
+cp "$CORTE" "$B/corte"; chmod 755 "$B" "$B/corte"
+mkdir -p "$M"/d/Documents "$M"/d/Library "$M"/r
+head -c 1500000 /dev/urandom > "$M/d/Documents/a.bin"
+head -c 1500000 /dev/urandom > "$M/d/Documents/b.bin"
+SIN_MIRAR_EL_SITIO=1 "$B/corte" respaldar $APP "$M/d" "$M/r" 0 > /dev/null || falla "el primer respaldo no salió"
+antes="$(huella)"
+
+echo "== el disco se llena a mitad de la copia"
+echo nuevo > "$M/d/Documents/a.bin"
+libre=$(df --output=avail -k "$M" | tail -1)
+head -c $((libre * 1024 - 700000)) /dev/zero > "$M/relleno"
+sale="$(SIN_MIRAR_EL_SITIO=1 "$B/corte" respaldar $APP "$M/d" "$M/r" 0 2>&1)" && falla "dio por bueno un respaldo sin sitio"
+echo "   $sale"
+grep -q 'BACKUP-003' <<< "$sale" || falla "no dice que falta espacio"
+[ "$(huella)" = "$antes" ] || falla "tocó el respaldo anterior"
+[ -z "$(ls -A "$M/r/.en-curso")" ] || falla "dejó restos"
+rm "$M/relleno"
+
+echo "== un archivo que el sistema no deja leer"
+chown -R 65534:65534 "$M/d" "$M/r"
+chown 0:0 "$M/d/Documents/b.bin"; chmod 000 "$M/d/Documents/b.bin"
+sale="$(SIN_MIRAR_EL_SITIO=1 setpriv --reuid=65534 --regid=65534 --clear-groups "$B/corte" respaldar $APP "$M/d" "$M/r" 0 2>&1)" && falla "dio por bueno un respaldo sin un archivo"
+echo "   $sale"
+grep -q 'BACKUP-001' <<< "$sale" && grep -q 'b.bin' <<< "$sale" || falla "no dice qué archivo falta"
+[ "$(huella)" = "$antes" ] || falla "tocó el respaldo anterior"
+
+echo "== y con todo en su sitio, sale"
+chmod 600 "$M/d/Documents/b.bin"; chown 65534:65534 "$M/d/Documents/b.bin"
+SIN_MIRAR_EL_SITIO=1 setpriv --reuid=65534 --regid=65534 --clear-groups "$B/corte" respaldar $APP "$M/d" "$M/r" 0 > /dev/null || falla "no salió"
+[ "$(huella)" != "$antes" ] || falla "no guardó lo nuevo"
+echo "BIEN: tres de tres"

@@ -17,7 +17,7 @@ if [ ! -d sidesign ]; then
 fi
 
 rm -rf paquete/Sources paquete/Tests
-mkdir -p paquete/Sources/{SideSign,SideBackup,SideStore} paquete/Tests/Flujo
+mkdir -p paquete/Sources/{SideSign,SideBackup,SideStore,corte} paquete/Tests/Flujo
 for x in Models/{Account,AppBundle,AppGroup,AppID,Device,Entitlement,Errors,Feature,InfoPlistParser,KeyStore,ProvisioningProfile,Team,X509Certificate} \
          Certificates/{CertificateParser,PKCS12Parser} CodeSigning/CodeSignerAPI Constants; do
   cp "sidesign/Sources/$x.swift" paquete/Sources/SideSign/
@@ -26,9 +26,11 @@ patch -s paquete/Sources/SideSign/Constants.swift "$AQUI/../heredado/Constants.l
 cp "$AQUI/Relleno/SideSign.swift" paquete/Sources/SideSign/Relleno.swift
 
 # El ayudante de respaldos. A su Bundle.main y a sus carpetas les contesta el iPhone de mentira.
-for x in "$APP"/Shared/Errors/{ALTLocalizedError,UserInfoValue}.swift "$APP"/Shared/Extensions/GruposDeRespaldo.swift "$AQUI"/Relleno/{Ayudante,Archivos}.swift; do
-  [ ! -f "$x" ] || cp "$x" paquete/Sources/SideBackup/
+for x in "$APP"/Shared/Errors/{ALTLocalizedError,UserInfoValue}.swift "$APP"/Shared/Extensions/GruposDeRespaldo.swift "$APP"/Shared/Respaldo/Respaldo.swift "$AQUI"/Relleno/{Ayudante,Archivos}.swift; do
+  [ ! -f "$x" ] || sed 's/^import CryptoKit$/import Crypto/' "$x" > "paquete/Sources/SideBackup/$(basename "$x")"
 done
+# el que se apaga de golpe a mitad de un respaldo
+cp "$AQUI/Corte/main.swift" paquete/Sources/corte/
 sed 's/Bundle\.main\.bundleIdentifier/Optional(Ayudante.abierta.id)/; s/FileManager\.default\.replaceItemAt/FileManager.default.reemplazar/
      s/FileManager\.default\.urls(for: \.documentDirectory, in: \.userDomainMask)\[0\]/Ayudante.abierta.datos.appendingPathComponent("Documents")/
      s/FileManager\.default\.urls(for: \.libraryDirectory, in: \.userDomainMask)\[0\]/Ayudante.abierta.datos.appendingPathComponent("Library")/' \
@@ -41,7 +43,7 @@ for x in "$APP"/SideStore/Core/Firma/*.swift \
          "$APP"/$O/PipelineOperations/{CacheApp,CacheResignedMetadata,FetchProvisioningProfiles,PatchInfoPlist,PerformBackupRestore,PrepareAppExtensionBundleIDs,RefreshApp}Operation.swift \
          "$APP"/$O/PipelineOperations/{RemoveAppExtensions,RemoveBackupData,ResignApp,StageApp,StageBackupApp,UpdateAppCertificate}Operation.swift \
          "$APP"/$O/StandaloneOperations/ClearAppCacheOperation.swift "$APP"/Shared/Errors/{ALTLocalizedError,UserInfoValue}.swift \
-         "$APP"/Shared/Extensions/{FileManager+SharedDirectories,GruposDeRespaldo}.swift "$APP"/AltStore/Core/Extensions/FileManager+Backups.swift \
+         "$APP"/Shared/Extensions/{FileManager+SharedDirectories,GruposDeRespaldo}.swift "$APP"/Shared/Respaldo/Respaldo.swift "$APP"/AltStore/Core/Extensions/FileManager+Backups.swift \
          "$APP"/SideStore/Core/Logging/{OperationLogging,SideStoreLogging}.swift \
          "$APP"/SideStore/Utils/{iostreams/AbstractClassError,concurrency/TaskChainCoalescer,common/AppBundleFingerprint}.swift \
          "$APP"/AltStore/Core/{Types/AsyncManaged,Protocols/AppProtocol}.swift \
@@ -75,9 +77,10 @@ let package = Package(
     ],
     targets: [
         .target(name: "SideSign", dependencies: [kit]),
-        .target(name: "SideBackup"),
+        .target(name: "SideBackup", dependencies: [.product(name: "Crypto", package: "swift-crypto")]),
+        .executableTarget(name: "corte", dependencies: ["SideBackup"]),
         .target(name: "SideStore", dependencies: ["SideSign", "SideBackup", kit, .product(name: "Crypto", package: "swift-crypto"), .product(name: "CryptoExtras", package: "swift-crypto")], resources: [.copy("Muestras")]),
-        .testTarget(name: "Flujo", dependencies: ["SideStore"]),
+        .testTarget(name: "Flujo", dependencies: ["SideStore", "corte"]),
     ],
     swiftLanguageModes: [.v5]
 )

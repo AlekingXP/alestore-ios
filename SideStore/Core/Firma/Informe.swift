@@ -53,16 +53,8 @@ extension Firma
         
         var id: String { self.app.identificadorFirmado }
         
-        /// `sinVerificar`: se firmó entera, pero la app no dice qué necesita. Es lo corriente en un paquete sin firma.
-        enum Estado: String, Sendable { case bien, sinVerificar, avisos, falla }
-        
-        var estado: Estado
-        {
-            if self.bien == false || self.rechazo != nil || self.hallazgos.contains(where: { $0.gravedad == "grave" }) { return .falla }
-            let avisos = self.hallazgos.filter { $0.gravedad == "aviso" }
-            if avisos.isEmpty { return .bien }
-            return avisos.allSatisfy { $0.codigo == "ENT-001" } ? .sinVerificar : .avisos
-        }
+        /// El estado de la firma, con la misma regla que la tienda. No dice nada de si la app se instaló, abre o funciona.
+        var resumen: Resumen { Firma.resumen(bien: self.bien, rechazada: self.rechazo != nil, codigos: self.hallazgos.map(\.codigo)) }
         
         mutating func anotar(rechazo mensaje: String)
         {

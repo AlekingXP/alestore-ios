@@ -78,10 +78,10 @@ struct MotorDeFirmaView: View
     private func fila(_ x: Firma.Informe) -> some View
     {
         HStack(spacing: 12) {
-            Image(systemName: EstadoDeFirma.icono(x.estado))
-                .foregroundColor(EstadoDeFirma.color(x.estado))
+            Image(systemName: EstadoDeFirma.icono(x.resumen))
+                .foregroundColor(EstadoDeFirma.color(x.resumen))
                 .frame(width: 24)
-                .accessibilityLabel(Text(EstadoDeFirma.texto(x.estado)))
+                .accessibilityLabel(Text(EstadoDeFirma.texto(x.resumen)))
             VStack(alignment: .leading, spacing: 2) {
                 Text(x.app.nombre)
                     .font(.system(size: 17, weight: .bold))

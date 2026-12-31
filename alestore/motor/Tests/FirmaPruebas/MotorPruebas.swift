@@ -53,7 +53,7 @@ private func fallas(_ r: Firma.Resultado, _ ruta: String) -> [String] { r.partes
         #expect(a.inesperados.isEmpty && a.programasFirmados == 2 && a.infoEditado.map(\.claves) == [[Firma.claveDeGrupos], [Firma.claveDeGrupos]])
         #expect(c.cuenta["con_codigo_cambiado"] == 0 && c.cuenta["firmadas"] == 2)
         // los avisos los pide la app y una cuenta gratuita no los da: tiene que constar
-        #expect(r.filas.contains { $0.clave == "aps-environment" && $0.resultado == "incompatible" && $0.codigo == "ENT-002" })
+        #expect(r.filas.contains { $0.clave == "aps-environment" && $0.resultado == "incompatible" && $0.codigo == "ENT-010" })
         #expect(c.partes[0].permisos.contains { $0.clave == "aps-environment" && $0.clase == "quitada" })
     }
     
@@ -110,7 +110,7 @@ private func fallas(_ r: Firma.Resultado, _ ruta: String) -> [String] { r.partes
         #expect(r.bien && r.partes.allSatisfy { $0.permisos?[Firma.grupos] == .textos(["group.de.tienda.ABCDE12345"]) })
         #expect(r.hallazgos.filter { $0.codigo == "GROUP-006" }.map(\.parte) == ["", widget])
         // un nombre que el perfil no trae no vale, se haya registrado o no
-        #expect(Firma.renombres(["group.x"], pedidos: ["group.x"], da: .textos(["group.otro"]), sabidos: ["group.x": "group.y"]).isEmpty)
+        #expect(Firma.renombres(["group.x"], pedidos: ["group.x"], da: .textos(["group.otro"]), equipo: "ABCDE12345", sabidos: ["group.x": "group.y"]).isEmpty)
     }
     
     /// Sin su grupo, AleStore no abre: antes que instalarla así, no se firma ni se toca.
@@ -506,15 +506,15 @@ private func fallas(_ r: Firma.Resultado, _ ruta: String) -> [String] { r.partes
     {
         let t = try Taller(); defer { t.limpiar() }
         var x = try uno(t)
-        #expect(x.estado == .falla) // pide avisos y esta cuenta no los da
+        #expect(x.resumen == .advertencias) // pide avisos y esta cuenta no los da: la firma está bien, y hay que decirlo
         x.hallazgos = []
-        #expect(x.estado == .bien)
+        #expect(x.resumen == .verificado)
         x.hallazgos = [.init("ENT-001"), .init("PROFILE-007")]
-        #expect(x.estado == .sinVerificar)
+        #expect(x.resumen == .pendiente)
         x.hallazgos.append(.init("GROUP-009"))
-        #expect(x.estado == .avisos)
+        #expect(x.resumen == .advertencias)
         x.anotar(rechazo: "ApplicationVerificationFailed: 0xe8008015 (A valid provisioning profile for this executable was not found.)")
-        #expect(x.rechazo?.codigo == "PROFILE-001" && x.estado == .falla && x.instalada == false)
+        #expect(x.rechazo?.codigo == "PROFILE-001" && x.resumen == .bloqueado && x.instalada == false)
     }
     
     @Test func losGruposEscritosEnElPrograma() throws

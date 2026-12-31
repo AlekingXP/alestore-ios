@@ -184,7 +184,7 @@ extension InstallAppOperationContext
         if let error { x.anotar(rechazo: "\(error)") } else { x.instalada = true }
         self.informeDeFirma = x
         try? Firma.informes.guardar(x)
-        if error == nil, [.avisos, .falla].contains(x.estado) { Firma.avisar(x.id) }
+        if error == nil, [.advertencias, .bloqueado].contains(x.resumen) { Firma.avisar(x.id) }
     }
     
     /// El perfil que la persona puso a mano no pasa por el portal. Antes de renovar con él, lo mismo que con los de Apple: que sirva para lo instalado.

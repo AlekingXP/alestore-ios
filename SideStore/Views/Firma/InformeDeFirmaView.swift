@@ -95,7 +95,7 @@ struct InformeDeFirmaView: View
             Text("\(informe.app.version), \(informe.cuando.formatted(date: .abbreviated, time: .shortened))")
                 .font(.system(size: 15))
                 .foregroundColor(Color.white.opacity(0.75))
-            EstadoDeFirma(estado: informe.estado)
+            EstadoDeFirma(estado: informe.resumen)
             if informe.firmoCon == "anterior"
             {
                 Text("Signed with the previous engine")

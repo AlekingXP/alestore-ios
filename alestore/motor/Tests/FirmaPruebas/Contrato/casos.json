@@ -1,11 +1,11 @@
 {
  "que_es": "Los casos que corren los dos motores de firma: el de la tienda (nucleo/tests/contrato.rs) y el de la app de iPhone (alestore/motor/Tests, en alestore-ios). Si uno decide distinto, su prueba falla.",
- "contrato": 2,
+ "contrato": 3,
  "resolver": [
   { "que": "lo que el perfil trae igual, queda", "clave": "com.apple.security.application-groups", "pide": ["group.com.x"], "da": ["group.com.x"], "espera": { "juicio": "queda", "valor": ["group.com.x"], "perdidos": [] } },
   { "que": "un comodín del perfil no reemplaza el valor de la app", "clave": "com.apple.developer.associated-domains", "pide": ["applinks:ejemplo.com"], "da": "*", "espera": { "juicio": "queda", "valor": ["applinks:ejemplo.com"], "perdidos": [] } },
   { "que": "el grupo de claves pasa al equipo que firma", "clave": "keychain-access-groups", "pide": ["ZZZZZ99999.com.x"], "da": ["ABCDE12345.*"], "espera": { "juicio": "ajustada", "valor": ["ABCDE12345.com.x"], "perdidos": [] } },
-  { "que": "un prefijo sin resolver en el llavero se cambia hasta el primer punto", "clave": "keychain-access-groups", "pide": ["$(AppIdentifierPrefix)com.x", "TEAMID.com.x"], "da": ["ABCDE12345.*"], "espera": { "juicio": "ajustada", "valor": ["ABCDE12345.x", "ABCDE12345.com.x"], "perdidos": [] } },
+  { "que": "el prefijo del equipo sin rellenar en el llavero: se pone el que firma, y detrás el nombre que ponían las versiones viejas", "clave": "keychain-access-groups", "pide": ["$(AppIdentifierPrefix)com.x"], "da": ["ABCDE12345.*"], "espera": { "juicio": "ajustada", "valor": ["ABCDE12345.com.x", "ABCDE12345.x"], "perdidos": [] } },
   { "que": "los grupos de llavero que son de Apple no se tocan", "clave": "keychain-access-groups", "pide": ["ABCDE12345.com.x", "com.apple.token"], "da": ["ABCDE12345.*"], "espera": { "juicio": "parcial", "valor": ["ABCDE12345.com.x"], "perdidos": ["com.apple.token"] } },
   { "que": "fuera del llavero, un prefijo que no es de un equipo no se cambia", "clave": "com.apple.developer.ubiquity-kvstore-identifier", "pide": "TEAMID.com.x", "da": "ABCDE12345.*", "espera": { "juicio": "fuera", "valor": null, "perdidos": ["TEAMID.com.x"] } },
   { "que": "un grupo con el sufijo del equipo no es el que se pidió", "clave": "com.apple.security.application-groups", "pide": ["group.com.x"], "da": ["group.com.x.ABCDE12345"], "espera": { "juicio": "fuera", "valor": null, "perdidos": ["group.com.x"] } },
@@ -16,7 +16,15 @@
   { "que": "un sí no cabe donde el perfil dice no", "clave": "com.apple.developer.healthkit", "pide": true, "da": false, "espera": { "juicio": "fuera", "valor": null, "perdidos": [] } },
   { "que": "una lista vacía queda vacía", "clave": "com.apple.developer.healthkit.access", "pide": [], "da": ["health-records"], "espera": { "juicio": "queda", "valor": [], "perdidos": [] } },
   { "que": "un permiso de texto sigue siendo texto", "clave": "com.apple.developer.default-data-protection", "pide": "NSFileProtectionComplete", "da": "NSFileProtectionComplete", "espera": { "juicio": "queda", "valor": "NSFileProtectionComplete", "perdidos": [] } },
-  { "que": "un prefijo de 10 letras que no es de un equipo no se toca", "clave": "com.apple.security.application-groups", "pide": ["group.algo"], "da": ["ABCDE12345.algo"], "espera": { "juicio": "fuera", "valor": null, "perdidos": ["group.algo"] } }
+  { "que": "un prefijo de 10 letras que no es de un equipo no se toca", "clave": "com.apple.security.application-groups", "pide": ["group.algo"], "da": ["ABCDE12345.algo"], "espera": { "juicio": "fuera", "valor": null, "perdidos": ["group.algo"] } },
+  { "que": "con un solo trozo no hay nombre viejo que guardar", "clave": "keychain-access-groups", "pide": ["$(AppIdentifierPrefix)x", "TEAMID.com.y"], "da": ["ABCDE12345.*"], "espera": { "juicio": "ajustada", "valor": ["ABCDE12345.x", "ABCDE12345.com.y"], "perdidos": [] } },
+  { "que": "el prefijo del equipo sin rellenar en iCloud", "clave": "com.apple.developer.ubiquity-kvstore-identifier", "pide": "$(TeamIdentifierPrefix)com.x", "da": "ABCDE12345.*", "espera": { "juicio": "ajustada", "valor": "ABCDE12345.com.x", "perdidos": [] } },
+  { "que": "el prefijo se sabe, y lo de detrás no", "clave": "keychain-access-groups", "pide": ["$(AppIdentifierPrefix)$(CFBundleIdentifier)"], "da": ["ABCDE12345.*"], "espera": { "juicio": "fuera", "valor": null, "perdidos": [], "marcados": ["$(AppIdentifierPrefix)$(CFBundleIdentifier)"] } },
+  { "que": "un hueco sin rellenar no se firma aunque el perfil dé cualquier cosa", "clave": "com.apple.developer.associated-domains", "pide": ["applinks:$(DOMINIO)"], "da": "*", "espera": { "juicio": "fuera", "valor": null, "perdidos": [], "marcados": ["applinks:$(DOMINIO)"] } },
+  { "que": "los demás se quedan", "clave": "com.apple.developer.associated-domains", "pide": ["applinks:$(DOMINIO)", "applinks:ejemplo.com"], "da": "*", "espera": { "juicio": "parcial", "valor": ["applinks:ejemplo.com"], "perdidos": [], "marcados": ["applinks:$(DOMINIO)"] } },
+  { "que": "un grupo con el equipo de ejemplo", "clave": "com.apple.security.application-groups", "pide": ["group.TEAMID.com.x"], "da": ["group.TEAMID.com.x"], "espera": { "juicio": "fuera", "valor": null, "perdidos": [], "marcados": ["group.TEAMID.com.x"] } },
+  { "que": "el hueco se dice aunque el perfil no traiga nada", "clave": "com.apple.security.application-groups", "pide": ["group.$(APP_GROUP_IDENTIFIER)"], "da": null, "espera": { "juicio": "fuera", "valor": null, "perdidos": [], "marcados": ["group.$(APP_GROUP_IDENTIFIER)"] } },
+  { "que": "uno con hueco, otro que el perfil no da y otro bueno", "clave": "com.apple.security.application-groups", "pide": ["group.${X}", "group.otro", "group.com.x"], "da": ["group.com.x"], "espera": { "juicio": "parcial", "valor": ["group.com.x"], "perdidos": ["group.otro"], "marcados": ["group.${X}"] } }
  ],
  "renombres": [
   { "pedidos": ["group.com.x"], "perdidos": ["group.com.x"], "da": ["group.com.x.ABCDE12345"], "espera": [["group.com.x", "group.com.x.ABCDE12345"]] },
@@ -26,7 +34,14 @@
   { "pedidos": ["group.a.b", "group.c.d"], "perdidos": ["group.a.b", "group.c.d"], "da": ["group.c.d.ABCDE12345"], "espera": [["group.c.d", "group.c.d.ABCDE12345"]] },
   { "que": "un nombre que empieza como el otro: a cada pedido el suyo, venga en el orden que venga", "pedidos": ["group.x", "group.x.Datos"], "perdidos": ["group.x", "group.x.Datos"], "da": ["group.x.Datos.ABCDE12345", "group.x.ABCDE12345"], "espera": [["group.x", "group.x.ABCDE12345"], ["group.x.Datos", "group.x.Datos.ABCDE12345"]] },
   { "que": "si solo está el del segundo, el primero se perdió", "pedidos": ["group.x", "group.x.Datos"], "perdidos": ["group.x", "group.x.Datos"], "da": ["group.x.Datos.ABCDE12345"], "espera": [["group.x.Datos", "group.x.Datos.ABCDE12345"]] },
-  { "que": "el autorizado que ya es otro de los pedidos no sirve para este", "pedidos": ["group.x", "group.x.Datos"], "perdidos": ["group.x"], "da": ["group.x.Datos"], "espera": [] }
+  { "que": "el autorizado que ya es otro de los pedidos no sirve para este", "pedidos": ["group.x", "group.x.Datos"], "perdidos": ["group.x"], "da": ["group.x.Datos"], "espera": [] },
+  { "que": "otro grupo que empieza igual no es el mismo con otro nombre", "pedidos": ["group.com.x"], "perdidos": ["group.com.x"], "da": ["group.com.x.otra"], "espera": [] },
+  { "que": "entre uno parecido y el que lleva el equipo, el del equipo", "pedidos": ["group.com.x"], "perdidos": ["group.com.x"], "da": ["group.com.x.chat", "group.com.x.ABCDE12345"], "espera": [["group.com.x", "group.com.x.ABCDE12345"]] },
+  { "que": "el sufijo puesto dos veces por una versión vieja sigue siendo el suyo", "pedidos": ["group.com.x"], "perdidos": ["group.com.x"], "da": ["group.com.x.ABCDE12345.ABCDE12345"], "espera": [["group.com.x", "group.com.x.ABCDE12345.ABCDE12345"]] },
+  { "que": "con el sufijo de otro equipo es el grupo de otro", "pedidos": ["group.com.x"], "perdidos": ["group.com.x"], "da": ["group.com.x.ZZZZZ99999"], "espera": [] },
+  { "que": "la app venía firmada por otra cuenta: su sufijo no es parte del nombre", "pedidos": ["group.com.x.ZZZZZ99999"], "perdidos": ["group.com.x.ZZZZZ99999"], "da": ["group.com.x.ABCDE12345"], "origen": "ZZZZZ99999", "espera": [["group.com.x.ZZZZZ99999", "group.com.x.ABCDE12345"]] },
+  { "que": "y el nombre original también es el suyo", "pedidos": ["group.com.x.ZZZZZ99999"], "perdidos": ["group.com.x.ZZZZZ99999"], "da": ["group.com.x"], "origen": "ZZZZZ99999", "espera": [["group.com.x.ZZZZZ99999", "group.com.x"]] },
+  { "que": "sin saber quién la firmó, diez mayúsculas al final pueden ser parte del nombre", "pedidos": ["group.com.x.PRODUCTION"], "perdidos": ["group.com.x.PRODUCTION"], "da": ["group.com.x.ABCDE12345"], "espera": [] }
  ],
  "autoriza": [
   { "firmado": ["ABCDE12345.com.x"], "da": ["ABCDE12345.*"], "espera": true },
@@ -88,7 +103,68 @@
    { "que": "una app que ya quedó con el sufijo dos veces conserva sus datos", "pedido": "group.com.x", "instalados": ["group.com.x.ABCDE12345.ABCDE12345"], "registrados": ["group.com.x.ABCDE12345"], "renueva": true, "quiere_original": false, "propio": false, "espera": { "nombre": "group.com.x.ABCDE12345.ABCDE12345", "codigo": "GROUP-006", "intenta_original": false } },
    { "que": "otro grupo que empieza igual no es el suyo", "pedido": "group.com.x", "instalados": ["group.com.x.widget.ABCDE12345"], "registrados": [], "renueva": true, "quiere_original": false, "propio": false, "espera": { "nombre": "group.com.x.ABCDE12345", "codigo": "GROUP-006", "intenta_original": false } },
    { "que": "renovar sin saber qué hay instalado: como siempre", "pedido": "group.com.x", "instalados": [], "registrados": ["group.com.x"], "renueva": true, "quiere_original": false, "propio": false, "espera": { "nombre": "group.com.x.ABCDE12345", "codigo": "GROUP-006", "intenta_original": false } },
-   { "que": "el grupo de la propia AleStore lleva siempre el sufijo", "pedido": "group.net.ale-king-xp.alestore", "instalados": [], "registrados": ["group.net.ale-king-xp.alestore"], "renueva": false, "quiere_original": false, "propio": true, "espera": { "nombre": "group.net.ale-king-xp.alestore.ABCDE12345", "codigo": "GROUP-006", "intenta_original": false } }
+   { "que": "el grupo de la propia AleStore lleva siempre el sufijo", "pedido": "group.net.ale-king-xp.alestore", "instalados": [], "registrados": ["group.net.ale-king-xp.alestore"], "renueva": false, "quiere_original": false, "propio": true, "espera": { "nombre": "group.net.ale-king-xp.alestore.ABCDE12345", "codigo": "GROUP-006", "intenta_original": false } },
+   { "que": "la app venía firmada por otra cuenta: se cambia su sufijo, no se encadena otro", "pedido": "group.com.x.ZZZZZ99999", "instalados": [], "registrados": [], "renueva": false, "quiere_original": false, "propio": false, "origen": "ZZZZZ99999", "espera": { "nombre": "group.com.x.ABCDE12345", "codigo": "GROUP-006", "intenta_original": false } },
+   { "que": "si la instalada ya lleva el encadenado, se conserva", "pedido": "group.com.x.ZZZZZ99999", "instalados": ["group.com.x.ZZZZZ99999.ABCDE12345"], "registrados": [], "renueva": false, "quiere_original": false, "propio": false, "origen": "ZZZZZ99999", "espera": { "nombre": "group.com.x.ZZZZZ99999.ABCDE12345", "codigo": "GROUP-006", "intenta_original": false } },
+   { "que": "diez mayúsculas al final no son un equipo si no es el que la firmó", "pedido": "group.com.x.PRODUCTION", "instalados": [], "registrados": [], "renueva": false, "quiere_original": false, "propio": false, "origen": "ZZZZZ99999", "espera": { "nombre": "group.com.x.PRODUCTION.ABCDE12345", "codigo": "GROUP-006", "intenta_original": false } },
+   { "que": "es suya y venía de otra cuenta: el nombre original es el de antes del sufijo", "pedido": "group.com.x.ZZZZZ99999", "instalados": [], "registrados": [], "renueva": false, "quiere_original": true, "propio": false, "origen": "ZZZZZ99999", "espera": { "nombre": "group.com.x.ABCDE12345", "codigo": "GROUP-006", "intenta_original": true } },
+   { "que": "el que se puso con las mayúsculas del identificador es el suyo", "pedido": "group.com.ejemplo.d", "instalados": ["group.com.Ejemplo.D.ABCDE12345"], "registrados": ["group.com.ejemplo.d"], "renueva": false, "quiere_original": false, "propio": false, "espera": { "nombre": "group.com.Ejemplo.D.ABCDE12345", "codigo": "GROUP-006", "intenta_original": false } },
+   { "que": "AleStore instalada con el nombre sin sufijo se queda con él", "pedido": "group.net.ale-king-xp.alestore", "instalados": ["group.net.ale-king-xp.alestore"], "registrados": [], "renueva": true, "quiere_original": false, "propio": true, "espera": { "nombre": "group.net.ale-king-xp.alestore", "codigo": "GROUP-007", "intenta_original": false } }
   ]
- }
+ },
+ "clasificar": [
+  { "que": "sin nada que decir, es compatible", "hallazgos": [], "espera": "compatible" },
+  { "que": "los datos sueltos no cuentan", "hallazgos": [["GROUP-001", "", "com.apple.security.application-groups"], ["PROFILE-007", "", ""], ["VERIFY-002", "", ""]], "espera": "compatible" },
+  { "que": "el prefijo del llavero cambia siempre que firma otro equipo", "hallazgos": [["ENT-005", "", "keychain-access-groups"]], "espera": "compatible" },
+  { "que": "otro valor ajustado sí se corrige", "hallazgos": [["ENT-005", "", "aps-environment"]], "espera": "corregible" },
+  { "que": "un grupo con otro nombre solo se sabe probándolo", "hallazgos": [["GROUP-006", "", "com.apple.security.application-groups"]], "espera": "pendiente" },
+  { "que": "perder algo pesa más que tener algo que corregir", "hallazgos": [["PROFILE-003", "", ""], ["ENT-002", "", "com.apple.developer.siri"]], "espera": "parcial" },
+  { "que": "una extensión dañada se puede quitar", "hallazgos": [["IPA-006", "PlugIns/W.appex", ""]], "espera": "parcial" },
+  { "que": "una biblioteca de una extensión se va con ella", "hallazgos": [["IPA-007", "PlugIns/W.appex/Frameworks/F.framework", ""]], "espera": "parcial" },
+  { "que": "la app de reloj también se puede quitar", "hallazgos": [["IPA-011", "Watch/R.app", ""]], "espera": "parcial" },
+  { "que": "una biblioteca de la app no se puede quitar", "hallazgos": [["IPA-006", "Frameworks/F.framework", ""]], "espera": "incompatible" },
+  { "que": "lo incompatible gana a todo", "hallazgos": [["ENT-002", "", "x"], ["IPA-007", "", ""], ["ENT-001", "", ""]], "espera": "incompatible" },
+  { "que": "el perfil de la app se cambia por otro; sin el de una extensión se firma sin ella", "hallazgos": [["PROFILE-001", "", ""]], "espera": "corregible" },
+  { "que": "una extensión sin perfil", "hallazgos": [["PROFILE-001", "PlugIns/W.appex", ""]], "espera": "parcial" }
+ ],
+ "estado": [
+  { "que": "pasó entera y no hay nada que avisar", "bien": true, "rechazada": false, "codigos": ["GROUP-001", "VERIFY-002"], "espera": "verificado" },
+  { "que": "pasó y hay algo que saber", "bien": true, "rechazada": false, "codigos": ["GROUP-006"], "espera": "advertencias" },
+  { "que": "algo grave que no es de la firma no la bloquea", "bien": true, "rechazada": false, "codigos": ["ENT-011"], "espera": "advertencias" },
+  { "que": "no dice qué necesita", "bien": true, "rechazada": false, "codigos": ["ENT-001", "ENT-001"], "espera": "pendiente" },
+  { "que": "no dice qué necesita, y además hay un aviso", "bien": true, "rechazada": false, "codigos": ["ENT-001", "IPA-004"], "espera": "advertencias" },
+  { "que": "nadie la revisó", "bien": null, "rechazada": false, "codigos": [], "espera": "pendiente" },
+  { "que": "quedaron partes sin revisar", "bien": true, "rechazada": false, "codigos": ["VERIFY-008"], "espera": "pendiente" },
+  { "que": "la revisión falló", "bien": false, "rechazada": false, "codigos": [], "espera": "bloqueado" },
+  { "que": "un código que detiene, aunque la revisión no lo viera", "bien": true, "rechazada": false, "codigos": ["GROUP-015"], "espera": "bloqueado" },
+  { "que": "el iPhone no la quiso", "bien": true, "rechazada": true, "codigos": [], "espera": "bloqueado" },
+  { "que": "nadie la revisó y ya se sabe que está mal", "bien": null, "rechazada": false, "codigos": ["PROFILE-001"], "espera": "bloqueado" }
+ ],
+ "marcador": [
+  { "valor": "group.$(APP_GROUP_IDENTIFIER)", "grupo": true, "espera": true },
+  { "valor": "group.${BUNDLE_ID}", "grupo": true, "espera": true },
+  { "valor": "group.TEAMID.com.x", "grupo": true, "espera": true },
+  { "valor": "applinks:$(DOMINIO)", "grupo": false, "espera": true },
+  { "valor": "TEAMID.com.x", "grupo": false, "espera": false },
+  { "valor": "group.com.x.$dinero", "grupo": true, "espera": false },
+  { "valor": "group.com.teamid.x", "grupo": true, "espera": false },
+  { "valor": "", "grupo": true, "espera": false }
+ ],
+ "componer": [
+  { "que": "lo que el perfil autoriza queda tal cual", "pide": { "com.apple.security.application-groups": ["group.com.x"], "com.apple.developer.healthkit": true }, "perfil": { "com.apple.security.application-groups": ["group.com.x"], "com.apple.developer.healthkit": true }, "espera": { "queda": { "com.apple.security.application-groups": ["group.com.x"], "com.apple.developer.healthkit": true }, "dice": [] } },
+  { "que": "el grupo con el nombre que le puso la cuenta", "pide": { "com.apple.security.application-groups": ["group.com.x"] }, "perfil": { "com.apple.security.application-groups": ["group.com.x.ABCDE12345"] }, "espera": { "queda": { "com.apple.security.application-groups": ["group.com.x.ABCDE12345"] }, "dice": [["GROUP-006", "com.apple.security.application-groups"]] } },
+  { "que": "el perfil de la app no trae el grupo", "pide": { "com.apple.security.application-groups": ["group.com.x"] }, "perfil": {}, "espera": { "queda": {}, "dice": [["GROUP-002", "com.apple.security.application-groups"]] } },
+  { "que": "un perfil para muchas apps no trae el grupo de esta", "pide": { "com.apple.security.application-groups": ["group.com.x"] }, "perfil": { "application-identifier": "ABCDE12345.*" }, "espera": { "queda": {}, "dice": [["GROUP-013", "com.apple.security.application-groups"]] } },
+  { "que": "uno está con otro nombre y el otro no está", "pide": { "com.apple.security.application-groups": ["group.a.b", "group.c.d"] }, "perfil": { "com.apple.security.application-groups": ["group.a.b.ABCDE12345"] }, "espera": { "queda": { "com.apple.security.application-groups": ["group.a.b.ABCDE12345"] }, "dice": [["GROUP-002", "com.apple.security.application-groups"], ["GROUP-006", "com.apple.security.application-groups"]] } },
+  { "que": "otro grupo de la cuenta que empieza igual no se pone", "pide": { "com.apple.security.application-groups": ["group.com.x"] }, "perfil": { "com.apple.security.application-groups": ["group.com.x.otraapp"] }, "espera": { "queda": {}, "dice": [["GROUP-002", "com.apple.security.application-groups"]] } },
+  { "que": "un hueco sin rellenar no se lleva a los demás", "pide": { "com.apple.security.application-groups": ["group.$(APP_GROUP_IDENTIFIER)", "group.com.x"] }, "perfil": { "com.apple.security.application-groups": ["group.com.x"] }, "espera": { "queda": { "com.apple.security.application-groups": ["group.com.x"] }, "dice": [["ENT-012", "com.apple.security.application-groups"]] } },
+  { "que": "un hueco, uno que falta y uno con otro nombre: los tres se dicen", "pide": { "com.apple.security.application-groups": ["group.${X}", "group.falta", "group.com.x"] }, "perfil": { "com.apple.security.application-groups": ["group.com.x.ABCDE12345"] }, "espera": { "queda": { "com.apple.security.application-groups": ["group.com.x.ABCDE12345"] }, "dice": [["ENT-012", "com.apple.security.application-groups"], ["GROUP-002", "com.apple.security.application-groups"], ["GROUP-006", "com.apple.security.application-groups"]] } },
+  { "que": "la app venía firmada por otra cuenta", "pide": { "com.apple.security.application-groups": ["group.com.x.ZZZZZ99999"] }, "perfil": { "com.apple.security.application-groups": ["group.com.x.ABCDE12345"] }, "origen": "ZZZZZ99999", "espera": { "queda": { "com.apple.security.application-groups": ["group.com.x.ABCDE12345"] }, "dice": [["GROUP-006", "com.apple.security.application-groups"]] } },
+  { "que": "Apple se la reserva", "pide": { "com.apple.private.security.no-sandbox": true }, "perfil": {}, "espera": { "queda": {}, "dice": [["ENT-004", "com.apple.private.security.no-sandbox"]] } },
+  { "que": "una cuenta gratuita no puede dar avisos", "pide": { "aps-environment": "production" }, "perfil": {}, "gratuita": true, "espera": { "queda": {}, "dice": [["ENT-010", "aps-environment"]] } },
+  { "que": "lo que sí puede dar y no vino es cosa del perfil", "pide": { "com.apple.developer.healthkit": true }, "perfil": {}, "gratuita": true, "espera": { "queda": {}, "dice": [["ENT-002", "com.apple.developer.healthkit"]] } },
+  { "que": "con una de pago, falta activarla", "pide": { "aps-environment": "production" }, "perfil": {}, "espera": { "queda": {}, "dice": [["ENT-002", "aps-environment"]] } },
+  { "que": "el entorno de los avisos lo fija el perfil", "pide": { "aps-environment": "production" }, "perfil": { "aps-environment": "development" }, "espera": { "queda": { "aps-environment": "development" }, "dice": [["ENT-005", "aps-environment"]] } },
+  { "que": "el llavero pasa al equipo que firma", "pide": { "keychain-access-groups": ["ZZZZZ99999.com.x"] }, "perfil": { "keychain-access-groups": ["ABCDE12345.*"] }, "espera": { "queda": { "keychain-access-groups": ["ABCDE12345.com.x"] }, "dice": [["ENT-005", "keychain-access-groups"]] } }
+ ]
 }

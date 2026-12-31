@@ -13,6 +13,7 @@ let package = Package(
     ],
     targets: [
         .target(name: "Firma", dependencies: [.product(name: "CodeSignKit", package: "CodeSignKit"), .product(name: "Crypto", package: "swift-crypto"), .product(name: "CryptoExtras", package: "swift-crypto")]),
+        .executableTarget(name: "medir", dependencies: ["Firma"]), // solo para medir: no va en la app
         .testTarget(name: "FirmaPruebas", dependencies: ["Firma"], resources: [.copy("Contrato"), .copy("Muestras")]),
     ]
 )

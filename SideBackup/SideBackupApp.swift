@@ -27,8 +27,14 @@ class AppDelegate: NSObject, UIApplicationDelegate {
     fileprivate static let operationResultKey = "result"
     fileprivate static let skipNonCopyableKey = "skipNonCopyable"
     
-    private var currentBackupReturnURL: URL?
-    
+    /// Lo que AleStore pidió y todavía no tiene respuesta.
+    private struct Pedido {
+        let orden: String
+        let vuelta: URL
+        let numero: String
+    }
+    private var pedido: Pedido?
+
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
         NotificationCenter.default.addObserver(self, selector: #selector(AppDelegate.operationDidFinish(_:)), name: AppDelegate.operationDidFinishNotification, object: nil)
         return true
@@ -52,45 +58,49 @@ class AppDelegate: NSObject, UIApplicationDelegate {
             return value.lowercased() == "true" || value == "1"
         }()
         let userInfo: [String: Any] = [AppDelegate.skipNonCopyableKey: skipNonCopyable]
-        
-        switch command {
-        case "backup":
-            guard let returnString = components.queryItems?.first(where: { $0.name == "returnURL" })?.value, let returnURL = URL(string: returnString) else { return false }
-            self.currentBackupReturnURL = returnURL
-            NotificationCenter.default.post(name: AppDelegate.startBackupNotification, object: nil, userInfo: userInfo)
+
+        guard ["backup", "restore"].contains(command) else { return false }
+        guard let returnString = components.queryItems?.first(where: { $0.name == "returnURL" })?.value, let returnURL = URL(string: returnString) else { return false }
+        let nuevo = Pedido(orden: command, vuelta: returnURL, numero: components.queryItems?.first(where: { $0.name == "pedido" })?.value ?? "")
+        if let ya = self.pedido {
+            // el mismo enlace puede llegar dos veces, o AleStore repetirlo porque tardaba: se le contesta al último, sin empezar de nuevo
+            guard ya.orden == command else { return false }
+            self.pedido = nuevo
             return true
-            
-        case "restore":
-            guard let returnString = components.queryItems?.first(where: { $0.name == "returnURL" })?.value, let returnURL = URL(string: returnString) else { return false }
-            self.currentBackupReturnURL = returnURL
-            NotificationCenter.default.post(name: AppDelegate.startRestoreNotification, object: nil, userInfo: userInfo)
-            return true
-            
-        default:
-            return false
         }
+        self.pedido = nuevo
+        NotificationCenter.default.post(name: command == "backup" ? AppDelegate.startBackupNotification : AppDelegate.startRestoreNotification, object: nil, userInfo: userInfo)
+        return true
     }
-    
+
+    /// Lo deja escrito donde AleStore lo ve. El enlace de vuelta se pierde si la persona cambió de app mientras tanto.
+    private func apuntar(_ result: Result<[Respaldo.Omitido], Error>, de pedido: Pedido) {
+        guard let app = Bundle.main.bundleIdentifier, let respaldos = try? BackupEngine.carpetaDeRespaldos() else { return }
+        let resultado: Respaldo.Resultado
+        switch result {
+        case .success(let omitidos):
+            resultado = Respaldo.Resultado(pedido: pedido.numero, omitidos: omitidos)
+        case .failure(let error):
+            let falla = error as? Respaldo.Falla
+            resultado = Respaldo.Resultado(pedido: pedido.numero, codigo: falla?.codigo ?? "BACKUP-004", mensaje: error.localizedDescription, omitidos: falla?.omitidos ?? [])
+        }
+        Respaldo.dejar(resultado, respaldos, app: app)
+    }
+
     @objc func operationDidFinish(_ notification: Notification) {
         defer {
-            self.currentBackupReturnURL = nil
+            self.pedido = nil
         }
-        
-        // TODO: @mahee96: This doesn't account cases where backup is too long and user switched to other apps
-        //                 The check for self.currentBackupReturnURL when backup/restore was still in progress but app switched
-        //                 between FG/BG is improper, since it will ignore(eat up) the response(success/failure) to parent
-        //
-        //                 This leaves the backup/restore to show dummy animation forever
-        //
-        //                 This is bad (Needs fixing - never eat up response like this unless there is no context to post response to!)
+
         guard
-            let returnURL = self.currentBackupReturnURL,
-            let result = notification.userInfo?[AppDelegate.operationResultKey] as? Result<Void, Error>
+            let pedido = self.pedido,
+            let result = notification.userInfo?[AppDelegate.operationResultKey] as? Result<[Respaldo.Omitido], Error>
         else {
             return
         }
-                
-        guard var components = URLComponents(url: returnURL, resolvingAgainstBaseURL: false) else {
+        self.apuntar(result, de: pedido)
+
+        guard var components = URLComponents(url: pedido.vuelta, resolvingAgainstBaseURL: false) else {
             return      // This is ASSERTION Failure, ie RETURN URL needs to be valid. So ignoring (eating up) response is not the solution
         }
         
@@ -171,7 +181,8 @@ enum BackupOperation {
 @MainActor
 class AppState: ObservableObject {
     @Published var currentOperation: BackupOperation? = nil
-    @Published var bootCheckError: Error? = nil
+    /// Por qué no se pudo, para quien esté mirando la pantalla.
+    @Published var failure: Error? = nil
     @Published var progressFraction: Double = 0.0
     @Published var progressText: String = ""
     
@@ -186,7 +197,7 @@ class AppState: ObservableObject {
     init() {
         if let error = ConsoleLog.bootCheckError {
             NSLog("[SideBackup] Boot Check ERROR: %@", error.localizedDescription)
-            self.bootCheckError = error
+            self.failure = error
         }
         NotificationCenter.default.publisher(for: AppDelegate.startBackupNotification)
             .receive(on: DispatchQueue.main)
@@ -194,28 +205,19 @@ class AppState: ObservableObject {
                 guard let self = self else { return }
                 let skipNonCopyable = notification.userInfo?[AppDelegate.skipNonCopyableKey] as? Bool ?? false
                 Task {
-                    await self.backup(skipNonCopyable: skipNonCopyable)
+                    await self.work(.backup, skipNonCopyable: skipNonCopyable)
                 }
             }
             .store(in: &cancellables)
-            
+
         NotificationCenter.default.publisher(for: AppDelegate.startRestoreNotification)
             .receive(on: DispatchQueue.main)
             .sink { [weak self] notification in
                 guard let self = self else { return }
                 let skipNonCopyable = notification.userInfo?[AppDelegate.skipNonCopyableKey] as? Bool ?? false
                 Task {
-                    await self.restore(skipNonCopyable: skipNonCopyable)
+                    await self.work(.restore, skipNonCopyable: skipNonCopyable)
                 }
-            }
-            .store(in: &cancellables)
-            
-        NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in
-                self?.currentOperation = nil
-                self?.progressFraction = 0.0
-                self?.progressText = ""
             }
             .store(in: &cancellables)
     }
@@ -229,65 +231,47 @@ class AppState: ObservableObject {
             self.progressText = "\(copiedStr) / \(totalStr) (\(percent)%)"
         } else {
             self.progressFraction = 0.0
-            self.progressText = "Processing…"
+            self.progressText = NSLocalizedString("Processing…", comment: "")
         }
     }
 
-    private func backup(skipNonCopyable: Bool = false) async {
-        if let error = self.bootCheckError ?? ConsoleLog.bootCheckError {
-            let appName = Bundle.main.appName ?? NSLocalizedString("App", comment: "")
-            let title = String(format: NSLocalizedString("%@ could not be backed up.", comment: ""), appName)
-            self.process(.failure(error), errorTitle: title)
+    private func work(_ operation: BackupOperation, skipNonCopyable: Bool) async {
+        if let error = ConsoleLog.bootCheckError {
+            self.process(.failure(error))
             return
         }
-        self.currentOperation = .backup
+        self.failure = nil
+        self.currentOperation = operation
         self.progressFraction = 0.0
-        self.progressText = "Calculating size…"
-        
-        let appName = Bundle.main.appName ?? NSLocalizedString("App", comment: "")
-        
-        do {
-            try await BackupEngine.shared.performBackup(skipNonCopyable: skipNonCopyable) { [weak self] copied, total in
-                Task { @MainActor in
-                    self?.updateProgress(copied: copied, total: total)
-                }
+        self.progressText = NSLocalizedString("Calculating size…", comment: "")
+
+        // con la pantalla bloqueada iOS para la copia y cierra los archivos protegidos
+        UIApplication.shared.isIdleTimerDisabled = true
+        let tiempo = UIApplication.shared.beginBackgroundTask(withName: "respaldo")
+        defer {
+            UIApplication.shared.isIdleTimerDisabled = false
+            if tiempo != .invalid { UIApplication.shared.endBackgroundTask(tiempo) }
+        }
+
+        let avance: Respaldo.Avance = { [weak self] copied, total in
+            Task { @MainActor in
+                self?.updateProgress(copied: copied, total: total)
             }
-            self.process(.success(()), errorTitle: "")
+        }
+        do {
+            switch operation {
+            case .backup: self.process(.success(try await BackupEngine.shared.performBackup(skipNonCopyable: skipNonCopyable, progressHandler: avance)))
+            case .restore: self.process(.success(try await BackupEngine.shared.restoreBackup(skipNonCopyable: skipNonCopyable, progressHandler: avance)))
+            }
         } catch {
-            let title = String(format: NSLocalizedString("%@ could not be backed up.", comment: ""), appName)
-            self.process(.failure(error), errorTitle: title)
+            self.process(.failure(error))
         }
     }
-    
-    private func restore(skipNonCopyable: Bool = false) async {
-        if let error = self.bootCheckError ?? ConsoleLog.bootCheckError {
-            let appName = Bundle.main.appName ?? NSLocalizedString("App", comment: "")
-            let title = String(format: NSLocalizedString("%@ could not be restored.", comment: ""), appName)
-            self.process(.failure(error), errorTitle: title)
-            return
-        }
-        self.currentOperation = .restore
-        self.progressFraction = 0.0
-        self.progressText = "Calculating size…"
-        
-        let appName = Bundle.main.appName ?? NSLocalizedString("App", comment: "")
-        
-        do {
-            try await BackupEngine.shared.restoreBackup(skipNonCopyable: skipNonCopyable) { [weak self] copied, total in
-                Task { @MainActor in
-                    self?.updateProgress(copied: copied, total: total)
-                }
-            }
-            self.process(.success(()), errorTitle: "")
-        } catch {
-            let title = String(format: NSLocalizedString("%@ could not be restored.", comment: ""), appName)
-            self.process(.failure(error), errorTitle: title)
-        }
-    }
-    
-    private func process(_ result: Result<Void, Error>, errorTitle: String) {
+
+    private func process(_ result: Result<[Respaldo.Omitido], Error>) {
+        self.currentOperation = nil
         if case .failure(let error) = result {
-            self.bootCheckError = error
+            self.failure = error
         }
         NotificationCenter.default.post(
             name: AppDelegate.operationDidFinishNotification,

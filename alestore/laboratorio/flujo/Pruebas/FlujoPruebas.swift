@@ -236,7 +236,7 @@ private let salud = "com.apple.developer.healthkit", casa = "com.apple.developer
         #expect(m.telefono.grupos(app.resignedBundleIdentifier) == [["group.com.prueba.indicios.ABCDE12345"]])
         UserDefaults.standard.usaMotorAnterior = true
         let c = try await m.hacer(.resign(app))
-        #expect(m.telefono.grupos(app.resignedBundleIdentifier) == [[]] && [.avisos, .falla].contains(c.informeDeFirma!.estado))
+        #expect(m.telefono.grupos(app.resignedBundleIdentifier) == [[]] && [.advertencias, .bloqueado].contains(c.informeDeFirma!.resumen))
         #expect(c.informeDeFirma!.hallazgos.contains { $0.clave == Firma.grupos }, "\(codigos(c))")
     }
     

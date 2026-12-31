@@ -1,0 +1,24 @@
+/* El ayudante de respaldos ocupa un momento el lugar de la app: quien lo ve está esperando a que termine. */
+
+"App" = "La app";
+"this app" = "la app";
+"Backing up app data…" = "Guardando los datos de la app…";
+"Restoring app data…" = "Devolviendo los datos a la app…";
+"Calculating size…" = "Mirando cuánto hay que copiar…";
+"Processing…" = "Trabajando…";
+"SideBackup could not start" = "El respaldo no terminó";
+"%@ is inactive." = "%@ está desactivada.";
+"Resign (or) Active %@ in AleStore to continue using it." = "Para volver a usarla, actívala o vuelve a firmarla en AleStore.";
+"%@ could not be backed up." = "No se pudieron guardar los datos de %@.";
+"%@ could not be restored." = "No se pudieron devolver los datos a %@.";
+"Keep this screen open until it finishes." = "Deja esta pantalla abierta hasta que termine.";
+"Your data has not been changed. Go back to AleStore." = "Tus datos no han cambiado. Vuelve a AleStore.";
+
+"Backup Error" = "Error del respaldo";
+"Unable to create backup directory." = "No se pudo crear la carpeta del respaldo.";
+"Unable to create app group backup directory." = "No se pudo guardar lo que la app comparte con sus extensiones.";
+"Unable to access backup." = "No se puede abrir el respaldo.";
+"Unable to read app group backup." = "No se puede devolver lo que la app compartía con sus extensiones.";
+"The bundle identifier is invalid." = "El identificador de la app no es válido.";
+"The app group “%@” could not be found." = "iOS no abre la carpeta del grupo «%@».";
+"The AltStore app group could not be found." = "iOS no abre la carpeta donde AleStore guarda los respaldos.";

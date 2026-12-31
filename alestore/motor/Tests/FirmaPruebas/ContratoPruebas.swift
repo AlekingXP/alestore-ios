@@ -18,6 +18,8 @@ private extension Firma.Valor
     var si: Bool { self == .booleano(true) }
 }
 
+private typealias Valor = Firma.Valor
+
 private func cada(_ que: String, en raiz: [String: Firma.Valor] = casos) -> [Firma.Valor]
 {
     let x = raiz[que]?.elementos ?? []
@@ -42,7 +44,7 @@ private func cada(_ que: String, en raiz: [String: Firma.Valor] = casos) -> [Fir
         for archivo in try FileManager.default.subpathsOfDirectory(atPath: raiz.appendingPathComponent(carpeta).path) where archivo.hasSuffix(".swift") && archivo != "Contrato.swift"
         {
             let texto = try String(contentsOf: raiz.appendingPathComponent(carpeta).appendingPathComponent(archivo), encoding: .utf8)
-            usa.formUnion(texto.matches(of: #/"((?:ENT|GROUP|PROFILE|ACCOUNT|CERT|IPA|DEVICE|VERIFY)-[0-9]{3})"/#).map { String($0.1) })
+            usa.formUnion(texto.matches(of: #/"((?:ENT|GROUP|PROFILE|ACCOUNT|CERT|IPA|DEVICE|VERIFY|SIGN|BACKUP)-[0-9]{3})"/#).map { String($0.1) })
         }
     }
     #expect(usa.count > 20)
@@ -58,6 +60,7 @@ private func cada(_ que: String, en raiz: [String: Firma.Valor] = casos) -> [Fir
         #expect(r.juicio.rawValue == c["espera"]?["juicio"]?.comoTexto, que)
         #expect(r.valor == c["espera"]?["valor"], que)
         #expect(r.perdidos == c["espera"]?["perdidos"]?.textos, que)
+        #expect(r.marcados == c["espera"]?["marcados"]?.textos ?? [], que)
     }
     for c in cada("autoriza") { #expect(Firma.autoriza(c["firmado"]!, da: c["da"]) == c["espera"]!.si, "\(c)") }
     for c in cada("reservada") { #expect(Firma.reservada(c["clave"]!.comoTexto!) == c["espera"]!.si, "\(c)") }
@@ -65,9 +68,24 @@ private func cada(_ que: String, en raiz: [String: Firma.Valor] = casos) -> [Fir
 
 @Test func losGruposYLosIdentificadores()
 {
-    for c in cada("renombres") { #expect(Firma.renombres(c["perdidos"]!.textos!, pedidos: c["pedidos"]!.textos!, da: c["da"]).map { [$0.pedido, $0.autorizado] } == c["espera"]!.elementos.map { $0.textos! }, "\(c)") }
+    for c in cada("renombres") { #expect(Firma.renombres(c["perdidos"]!.textos!, pedidos: c["pedidos"]!.textos!, da: c["da"], equipo: "ABCDE12345", origen: c["origen"]?.comoTexto ?? "").map { [$0.pedido, $0.autorizado] } == c["espera"]!.elementos.map { $0.textos! }, "\(c)") }
     for c in cada("cubre") { #expect(Firma.cubre(c["patron"]!.comoTexto!, c["id"]!.comoTexto!) == c["espera"]!.si, "\(c)") }
     for c in cada("es_de") { #expect(Firma.esDe(c["id"]!.comoTexto!, app: c["app"]!.comoTexto!) == c["espera"]!.si, "\(c)") }
+}
+
+/// Con qué permisos quedaría una app entera y qué se diría de ellos.
+@Test func laComposicionEntera() throws
+{
+    for c in cada("componer")
+    {
+        let que = Comment(rawValue: c["que"]!.comoTexto!)
+        guard case .grupo(var permisos)? = c["perfil"], case .grupo(let pide)? = c["pide"], case .grupo(let queda)? = c["espera"]?["queda"] else { Issue.record(que); continue }
+        if permisos["application-identifier"] == nil { permisos["application-identifier"] = .texto("ABCDE12345.com.x.app") }
+        let bytes = Data(try Valor.xml(["Entitlements": .grupo(permisos), "TeamIdentifier": .textos(["ABCDE12345"]), "ProvisionedDevices": .textos(["00008110-000A"]), "LocalProvision": .booleano(c["gratuita"]?.si == true)]).utf8)
+        let r = Firma.componer(ruta: "", id: "com.x.app", pide: pide, perfil: try #require(Firma.Perfil(bytes)), origen: c["origen"]?.comoTexto ?? "")
+        #expect(r.permisos.filter { pide[$0.key] != nil } == queda, que)
+        #expect(Set(r.hallazgos.map { [$0.codigo, $0.clave] }) == Set(c["espera"]!["dice"]!.elementos.map { $0.textos! }), que)
+    }
 }
 
 @Test func loQueDiceElIPhoneYLosPermisosEnDER()
@@ -89,7 +107,7 @@ private func cada(_ que: String, en raiz: [String: Firma.Valor] = casos) -> [Fir
     guard case .grupo(let g)? = casos["nombre_de_grupo"] else { Issue.record("faltan los casos"); return }
     for c in cada("casos", en: g)
     {
-        let r = Firma.nombreDeGrupo(c["pedido"]!.comoTexto!, equipo: "ABCDE12345", instalados: c["instalados"]!.textos!, registrados: c["registrados"]!.textos!, renueva: c["renueva"]!.si, quiereOriginal: c["quiere_original"]!.si, propio: c["propio"]!.si)
+        let r = Firma.nombreDeGrupo(c["pedido"]!.comoTexto!, equipo: "ABCDE12345", origen: c["origen"]?.comoTexto ?? "", instalados: c["instalados"]!.textos!, registrados: c["registrados"]!.textos!, renueva: c["renueva"]!.si, quiereOriginal: c["quiere_original"]!.si, propio: c["propio"]!.si)
         #expect(r == Firma.NombreDeGrupo(nombre: c["espera"]!["nombre"]!.comoTexto!, codigo: c["espera"]!["codigo"]?.comoTexto, intentaOriginal: c["espera"]!["intenta_original"]!.si), Comment(rawValue: c["que"]!.comoTexto!))
     }
 }
@@ -108,7 +126,7 @@ private func cada(_ que: String, en raiz: [String: Firma.Valor] = casos) -> [Fir
             let r = Firma.resolver(c["clave"]!.comoTexto!, pide: a, da: b, prefijo: "ABCDE12345")
             return .lista([.texto(r.juicio.rawValue), r.valor ?? .texto("nada"), .textos(r.perdidos)])
         case "autoriza": return .booleano(Firma.autoriza(a, da: b))
-        case "renombres": return .lista(Firma.renombres(a.textos!, pedidos: c["pedidos"]!.textos!, da: b).map { .textos([$0.pedido, $0.autorizado]) })
+        case "renombres": return .lista(Firma.renombres(a.textos!, pedidos: c["pedidos"]!.textos!, da: b, equipo: "ABCDE12345", origen: c["origen"]!.comoTexto!).map { .textos([$0.pedido, $0.autorizado]) })
         case "cubre": return .booleano(Firma.cubre(b!.comoTexto!, a.comoTexto!))
         case "es_de": return .booleano(Firma.esDe(a.comoTexto!, app: b!.comoTexto!))
         case "reservada": return .booleano(Firma.reservada(a.comoTexto!))
@@ -128,4 +146,22 @@ private func cada(_ que: String, en raiz: [String: Firma.Valor] = casos) -> [Fir
     var nombre = "group.com.x"
     for _ in 0 ..< 10 { nombre = Firma.nombreDeGrupo(nombre, equipo: "ABCDE12345", instalados: [], registrados: [], renueva: false).nombre }
     #expect(nombre == "group.com.x.ABCDE12345")
+}
+
+/// Qué detiene, qué se puede esperar de una app y con qué palabra se resume su firma: lo mismo en los dos motores.
+@Test func laClasificacionYElEstado()
+{
+    for c in cada("clasificar")
+    {
+        let hay = c["hallazgos"]!.elementos.map { x in Firma.Hallazgo(x.elementos[0].comoTexto!, parte: x.elementos[1].comoTexto!, clave: x.elementos[2].comoTexto!) }
+        #expect(Firma.clasificar(hay).rawValue == c["espera"]!.comoTexto!, Comment(rawValue: c["que"]!.comoTexto!))
+    }
+    for c in cada("estado")
+    {
+        let bien: Bool? = if case .booleano(let x)? = c["bien"] { x } else { nil }
+        #expect(Firma.resumen(bien: bien, rechazada: c["rechazada"]!.si, codigos: c["codigos"]!.textos!).rawValue == c["espera"]!.comoTexto!, Comment(rawValue: c["que"]!.comoTexto!))
+    }
+    for c in cada("marcador") { #expect(Firma.marcador(c["valor"]!.comoTexto!, grupo: c["grupo"]!.si) == c["espera"]!.si, "\(c)") }
+    #expect(Firma.Clasificacion.allCases.map(\.rawValue) == Firma.Contrato.clasificaciones.map(\.id))
+    #expect(Firma.Resumen.allCases.map(\.rawValue) == Firma.Contrato.estados.map(\.id))
 }

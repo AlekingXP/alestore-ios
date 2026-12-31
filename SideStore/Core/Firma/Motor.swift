@@ -35,6 +35,8 @@ extension Firma
         /// Por qué el perfil no trae algo que se pidió, y con qué nombre se registró cada grupo en la cuenta, si ya se sabe.
         var faltas: [String: Falta] = [:]
         var nombres: [String: String] = [:]
+        /// El equipo de quien firmó la app que llegó. Una cuenta gratuita deja su sufijo en los grupos, y ese sufijo no es parte del nombre.
+        var origen = ""
         /// Cómo se llama, sin el sufijo de la cuenta, un grupo sin el que la app no abre. Es el caso de la propia AleStore, que busca el suyo por ese
         /// comienzo. Si su perfil no trae ninguno así, no se firma: instalarla sería dejar a la persona sin ella.
         var imprescindible: String?
@@ -72,7 +74,7 @@ extension Firma
                 // con otra cuenta llega con el sufijo de la anterior: vale el que autoriza este perfil
                 for x in e.pedidos[ruta]?[Self.grupos]?.textos ?? [] where x.hasPrefix(g) && nombres[x] == nil { nombres[x] = suyo }
             }
-            let c = Self.componer(ruta: ruta, id: id, pide: e.pedidos[ruta] ?? [:], perfil: perfil, faltas: e.faltas, nombres: nombres)
+            let c = Self.componer(ruta: ruta, id: id, pide: e.pedidos[ruta] ?? [:], perfil: perfil, origen: e.origen, faltas: e.faltas, nombres: nombres)
             infos[ruta] = Data(bytes)
             permisos[ruta] = c.permisos
             if e.sinDeclarar.contains(ruta) { hallazgos.append(Hallazgo("ENT-001", parte: ruta, detalle: "Llegó sin permisos en su firma.")) }
