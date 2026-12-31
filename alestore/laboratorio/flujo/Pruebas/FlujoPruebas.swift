@@ -347,6 +347,23 @@ private let salud = "com.apple.developer.healthkit", casa = "com.apple.developer
         }
     }
     
+    /// En «Editar Info.plist» la persona puede cambiarle el identificador. Entonces sí es otra app, y la primera se queda como estaba.
+    @Test func conUnIdentificadorNuevoAlVolverAFirmarSonDos() async throws
+    {
+        let m = try Mundo()
+        try await m.hacer(.install(conWidget(m)))
+        let app = m.instaladas[0], id = app.resignedBundleIdentifier
+        try m.telefono.escribir(5, desde: id)
+        let guardado = app.directoryURL.appendingPathComponent("Info.plist/\(id).plist")
+        var info = try PropertyListSerialization.propertyList(from: Data(contentsOf: guardado), options: [], format: nil) as! [String: Any]
+        info["CFBundleIdentifier"] = "com.mia.copia"
+        try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0).write(to: guardado)
+        try await m.hacer(.resign(app))
+        #expect(Set(m.telefono.apps.keys) == [id, "com.mia.copia.ABCDE12345"] && m.instaladas.count == 2)
+        for x in m.telefono.apps.keys { try m.telefono.abrir(x) }
+        #expect(m.telefono.leen(id) == [5])
+    }
+    
     /// Una app firmada con un certificado que dura meses, cuando su perfil ya no está guardado: no hay nada que renovar, ni que estropear.
     @Test func conUnCertificadoDeFueraSoloSeAvisaSiEstaPorVencer() async throws
     {

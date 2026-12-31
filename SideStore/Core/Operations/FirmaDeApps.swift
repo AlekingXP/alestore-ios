@@ -86,14 +86,16 @@ extension InstallAppOperationContext
     
     private func carpeta(de app: String) -> URL { InstalledApp.appsDirectoryURL.appendingPathComponent(app) }
     
-    /// La app de esta operación tal como quedó apuntada: su identificador ya firmado, delante de los de sus extensiones, y la cuenta con que se instaló.
-    private func instalada() async -> (partes: [String], cuenta: String?)?
+    /// La app de esta operación tal como quedó apuntada: su identificador ya firmado, delante de los de sus extensiones; los demás nombres que tuvo, y la
+    /// cuenta con que se instaló.
+    private func instalada() async -> (partes: [String], nombres: Set<String>, cuenta: String?)?
     {
         guard let objeto = self.installedApp?.objectID else { return nil }
         let db = self.dbBackgroundContext
         return await db.perform {
             guard let app = try? db.existingObject(with: objeto) as? InstalledApp, !app.resignedBundleIdentifier.isEmpty else { return nil }
-            return ([app.resignedBundleIdentifier] + app.appExtensions.map(\.resignedBundleIdentifier).sorted(), app.team?.identifier)
+            let nombres = [app.resignedBundleIdentifier, app.bundleIdentifier, app.customBundleIdentifier ?? ""]
+            return (nombres.prefix(1) + app.appExtensions.map(\.resignedBundleIdentifier).sorted(), Set(nombres), app.team?.identifier)
         }
     }
     
@@ -112,12 +114,14 @@ extension InstallAppOperationContext
         return suyos["com.apple.developer.team-identifier"]?.comoTexto ?? suyos["application-identifier"]?.comoTexto?.split(separator: ".").first.map(String.init)
     }
     
-    /// Con qué identificador hay que seguir, si la app ya está instalada y es de esta cuenta. Al renovarla, y mientras el ayudante de respaldos ocupa su
-    /// lugar, no puede ser otro: Apple daría un perfil para una app que no es ninguna, la renovación se daría por buena y la app dejaría de abrir.
+    /// Con qué identificador hay que seguir, si se trabaja con una app ya instalada y es de esta cuenta. Al renovarla, y mientras el ayudante de respaldos
+    /// ocupa su lugar, no puede ser otro: Apple daría un perfil para una app que no es ninguna, la renovación se daría por buena y la app dejaría de abrir.
+    /// Al volver a firmarla sí, si la persona le puso uno nuevo.
     func identificadorInstalado(equipo: String) async throws -> String?
     {
-        guard let x = await self.instalada() else { return nil }
+        guard !self.pipelineSteps.contains(where: { $0.step == .downloadApp }), let x = await self.instalada() else { return nil }
         let id = x.partes[0], quien = self.equipo(de: id) ?? x.cuenta, tieneQueSerEse = self.soloRenueva || self.firmaElRespaldo
+        guard tieneQueSerEse || x.nombres.contains(self.targetBundleIdentifier) else { return nil }
         if quien == equipo || (quien == nil && (tieneQueSerEse || id.contains(equipo))) { return id }
         if tieneQueSerEse { throw Firma.NoSePudo(codigo: "ACCOUNT-003", detalle: "La firmó el equipo \(quien ?? ""), y la cuenta que está dentro es del \(equipo).") }
         return nil
