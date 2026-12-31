@@ -311,6 +311,26 @@ private func fallas(_ r: Firma.Resultado, _ ruta: String) -> [String] { r.partes
         }, "App", "permisos_en_der", "VERIFY-004"))
     }
     
+    /// En la propia firma, las páginas del programa siguen cuadrando: lo que ya no cuadra es quién la firmó y sobre qué.
+    @Test func unByteDeLaFirmaSeNota() throws
+    {
+        // el identificador, dentro del directorio de código; el equipo, dentro del certificado; y el último byte del sello
+        let sitios: [(String, (Data) throws -> Int)] = [
+            ("directorio", { b in try #require(b.range(of: Data("com.prueba.app\0".utf8), options: .backwards)).lowerBound }),
+            ("certificado", { b in try #require(b.range(of: Data("ABCDE12345".utf8), options: .backwards)).lowerBound }),
+            ("sello", { b in b.count - 1 - b.reversed().prefix { $0 == 0 }.count })
+        ]
+        for (que, donde) in sitios
+        {
+            let r = try dañada { a, _ in
+                var b = try Data(contentsOf: a.appendingPathComponent("App"))
+                b[try donde(b)] ^= 1
+                try escribe(a, "App", b)
+            }
+            #expect(!r.bien && r.partes.first { $0.ruta == "App" }?.estado == "falla", "\(que)")
+        }
+    }
+    
     @Test func unPerfilQueNoSirve() throws
     {
         for (que, revision) in [("vencido", "perfil"), ("otro certificado", "perfil"), ("otro identificador", "identidad"), ("falta", "perfil")]
