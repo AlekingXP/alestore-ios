@@ -7,7 +7,7 @@ import Foundation
 
 extension Firma
 {
-    /// Lo que pasó al firmar una app: qué pidió, qué dio Apple, qué quedó y qué dijo el iPhone. Se guarda uno por app, el último.
+    /// Lo que pasó al firmar una app: qué pidió, qué dio Apple, qué quedó y qué dijo el iPhone. Se guarda uno por app: el de la que está instalada.
     struct Informe: Codable, Sendable, Identifiable
     {
         struct App: Codable, Sendable
@@ -24,6 +24,23 @@ extension Firma
             var mensaje: String
             var codigo: String?
             var significa: String?
+            /// Quién lo dijo: `iphone`, `conexion`, `cancelada` o `sin_saber`. Los informes de antes no lo traen, y ahí se daba por hecho que era el iPhone.
+            var quien: String?
+        }
+        
+        /// El camino de un grupo desde que la app lo pide hasta que queda en su firma. El primer «no» es donde se perdió. Nada: no se sabe.
+        struct RutaDeGrupo: Codable, Equatable, Sendable
+        {
+            var parte: String
+            var pedido: String
+            /// Cómo se llama en la cuenta.
+            var nombre: String?
+            var enLaCuenta: Bool?
+            var asignado: Bool?
+            var enElPerfil: Bool?
+            var enLaFirma: Bool?
+            var enElInfo: Bool?
+            var codigo: String?
         }
         
         var contrato = Contrato.version
@@ -51,10 +68,28 @@ extension Firma
         var instalada: Bool?
         var rechazo: Rechazo?
         
+        // Lo de abajo no está en los informes de antes de la 0.1.8. Un campo nuevo tiene que poder faltar: si no, los guardados dejan de leerse sin avisar.
+        
+        /// Lo que se podía esperar de la app antes de firmarla.
+        var clasificacion: Clasificacion?
+        /// Hasta cuándo abre: el vencimiento del perfil que caduca primero.
+        var expira: Date?
+        /// La última vez que se renovó sin volver a firmarla.
+        var renovada: Date?
+        var grupos: [RutaDeGrupo]?
+        
         var id: String { self.app.identificadorFirmado }
         
         /// El estado de la firma, con la misma regla que la tienda. No dice nada de si la app se instaló, abre o funciona.
         var resumen: Resumen { Firma.resumen(bien: self.bien, rechazada: self.rechazo != nil, codigos: self.hallazgos.map(\.codigo)) }
+        
+        /// Las etapas del contrato, cada una por su cuenta. Nada: nadie lo ha comprobado todavía.
+        var etapas: [(id: String, si: Bool?)]
+        {
+            // si la rechazó el iPhone, el código que se anota es suyo: la firma sigue valiendo lo que dijo la revisión
+            let firmada = self.rechazo == nil && self.hallazgos.contains { Firma.bloquea($0.codigo) } ? false : self.bien
+            return [("recibida", true), ("analizada", true), ("firmada", firmada), ("instalada", self.instalada), ("abre", nil), ("funciona", nil)]
+        }
         
         mutating func anotar(rechazo mensaje: String)
         {
@@ -124,6 +159,9 @@ extension Firma
         
         func hay(_ id: String) -> Bool { FileManager.default.fileExists(atPath: self.sitio(id).path) }
         func borrar(_ id: String) { try? FileManager.default.removeItem(at: self.sitio(id)) }
+        
+        /// El último intento de cada app que no llegó a instalarse. Aparte: el informe de una app tiene que ser el de la que está en el teléfono.
+        var intentos: Archivador { Archivador(carpeta: self.carpeta.appendingPathComponent("intentos", isDirectory: true)) }
     }
     
     /// Lo que se va sabiendo mientras se prepara una app. Sus extensiones se preparan a la vez, por eso el candado.
