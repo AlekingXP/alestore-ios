@@ -29,7 +29,7 @@ La lista exacta es `git diff a6cb0e7`.
 
 ## Compilar
 
-En una Mac con Xcode 27.2: `git clone --recurse-submodules`, luego `git -C Dependencies/SideSign apply "$PWD/alestore/parches/SideSign.patch"` y `make build fakesign ipa`. En GitHub: Actions › AleStore para iPhone › Run workflow.
+En una Mac con Xcode 27.2: `git clone --recurse-submodules`, luego `alestore/parches/aplicar.sh` y `make build fakesign ipa`. En GitHub: Actions › AleStore para iPhone › Run workflow.
 
 Al traer cambios de SideStore: `git merge` de su rama `develop`, `python3 alestore/marca.py` y revisar el diff.
 

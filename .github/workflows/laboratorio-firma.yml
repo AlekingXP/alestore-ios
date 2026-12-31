@@ -77,7 +77,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with: { submodules: recursive }
-      - run: git -C Dependencies/SideSign apply "$PWD/alestore/parches/SideSign.patch"
+      - run: alestore/parches/aplicar.sh
       - name: Compilar la app
         run: |
           ls -d /Applications/Xcode*.app; xcodebuild -version

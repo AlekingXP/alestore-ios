@@ -13,8 +13,11 @@ if [ ! -d sidesign ]; then
   git init -q sidesign
   git -C sidesign fetch -q --depth 1 https://github.com/SideStore/SideSign 752d1ef602aa792a432ffa1e71646dc1ecf7363c
   git -C sidesign checkout -q FETCH_HEAD
-  git -C sidesign apply "$APP/alestore/parches/SideSign.patch"
 fi
+# siempre desde limpio: los parches de la app cambian de una corrida a otra
+git -C sidesign checkout -q . && git -C sidesign clean -qfd
+mkdir -p submodulos && ln -sfn "$T/sidesign" submodulos/SideSign
+"$APP/alestore/parches/aplicar.sh" "$T/submodulos" SideSign > /dev/null
 
 rm -rf paquete/Sources paquete/Tests
 mkdir -p paquete/Sources/{SideSign,SideBackup,SideStore,corte} paquete/Tests/Flujo
