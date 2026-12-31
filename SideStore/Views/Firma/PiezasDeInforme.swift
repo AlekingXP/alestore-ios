@@ -59,6 +59,7 @@ struct EstadoDeFirma: View
         switch estado
         {
         case .bien: return "checkmark.circle.fill"
+        case .sinVerificar: return "questionmark.circle.fill"
         case .avisos: return "exclamationmark.triangle.fill"
         case .falla: return "xmark.octagon.fill"
         }
@@ -69,6 +70,7 @@ struct EstadoDeFirma: View
         switch estado
         {
         case .bien: return "Everything the app asked for is in its signature"
+        case .sinVerificar: return "Signed, but the app doesn't say what it needs"
         case .avisos: return "Signed, with something to know"
         case .falla: return "Something didn't come out right"
         }
@@ -79,6 +81,7 @@ struct EstadoDeFirma: View
         switch estado
         {
         case .bien: return .green
+        case .sinVerificar: return Color.white.opacity(0.85)
         case .avisos: return .yellow
         case .falla: return Color(red: 1, green: 0.62, blue: 0.6)
         }

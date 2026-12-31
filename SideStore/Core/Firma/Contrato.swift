@@ -43,13 +43,13 @@ extension Firma
     enum Contrato
     {
         static let version = 2
-        static let huella = "69958b20cdbe73bc76edd38504e307184ed558df31f09a19114ce9c18376efd8"
+        static let huella = "022cc2fc6161dd1b67cb3e01df42117fe8fe3c1a8370a2ce46a3042408054218"
         static let delSistema: Set<String> = ["application-identifier", "com.apple.developer.team-identifier", "get-task-allow"]
         /// Permisos de los que la tabla de Apple por tipo de cuenta no habla.
         static let sinDato: Set<String> = ["com.apple.developer.kernel.increased-memory-limit"]
         
         static let errores: [String: Fallo] = [
-            "ENT-001": Fallo(gravedad: "aviso", usuario: "No se pudieron leer las capacidades que esta parte necesita.", tecnica: "Llegó sin firma: su programa no trae entitlements, así que no declara qué pide. Solo se ven indicios en su código y en su Info.plist.", componente: "analizador", recomendacion: "Subir el paquete ya firmado por quien lo compila, o una compilación con firma local, para que sus permisos vengan dentro.", motor: "ambos", origen: "paquete"),
+            "ENT-001": Fallo(gravedad: "aviso", usuario: "No se pudieron leer las capacidades que esta parte necesita.", tecnica: "Llegó sin firma, o con una firma local que no trae entitlements, así que no declara qué pide. Una app firmada por Apple o por su autor siempre trae alguno. Solo se ven indicios en su código y en su Info.plist.", componente: "analizador", recomendacion: "Subir el paquete ya firmado por quien lo compila, o una compilación con firma local, para que sus permisos vengan dentro.", motor: "ambos", origen: "paquete"),
             "ENT-002": Fallo(gravedad: "grave", usuario: "El perfil elegido no autoriza todas las capacidades que la app pide.", tecnica: "Un entitlement pedido no está en el diccionario Entitlements del perfil, o su valor no cabe en el que el perfil trae.", componente: "perfil", recomendacion: "Activar la capacidad en el identificador de la app, generar otra vez el perfil y subirlo. O aceptar firmar sin ella.", motor: "ambos", origen: "apple"),
             "ENT-003": Fallo(gravedad: "grave", usuario: "Lo que quedó en la firma no es lo que se había previsto.", tecnica: "Los entitlements leídos del paquete firmado difieren del plan o no caben en el perfil que lleva dentro.", componente: "verificación", recomendacion: "No distribuir este resultado. Firmar otra vez; si se repite, es un error del motor de firma.", motor: "ambos", origen: "alestore"),
             "ENT-004": Fallo(gravedad: "grave", usuario: "La app pide una capacidad que Apple se reserva.", tecnica: "Es un entitlement privado de Apple. Ningún perfil de terceros lo trae, y iOS no instala una app que lo declare sin esa autorización.", componente: "perfil", recomendacion: "No tiene arreglo con un certificado de desarrollador: la app se firma sin esa capacidad y lo que dependa de ella no funciona.", motor: "ambos", origen: "apple"),

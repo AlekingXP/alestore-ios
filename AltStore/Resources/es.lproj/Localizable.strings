@@ -643,6 +643,7 @@
 "Use the previous engine" = "Usar el motor anterior";
 "SideStore's. It drops the permissions you add by hand and puts your signing key inside every app." = "El de SideStore. Pierde los permisos que añades a mano y mete tu llave de firma dentro de cada app.";
 "Everything the app asked for is in its signature" = "Todo lo que la app pidió está en su firma";
+"Signed, but the app doesn't say what it needs" = "Firmada, pero la app no dice qué necesita";
 "Signed, with something to know" = "Firmada, con algo que saber";
 "Something didn't come out right" = "Algo no salió bien";
 "Signed with the previous engine" = "Firmada con el motor anterior";

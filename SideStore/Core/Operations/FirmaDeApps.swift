@@ -101,7 +101,7 @@ extension InstallAppOperationContext
         if let error { x.anotar(rechazo: "\(error)") } else { x.instalada = true }
         self.informeDeFirma = x
         try? Firma.informes.guardar(x)
-        if error == nil, x.estado != .bien { Firma.avisar(x.id) }
+        if error == nil, [.avisos, .falla].contains(x.estado) { Firma.avisar(x.id) }
     }
     
     /// Al renovar solo cambia el perfil. Si el nuevo no autoriza algo que la app instalada ya lleva, dejará de abrir cuando venza el viejo.
@@ -169,7 +169,9 @@ extension Firma
             let perfil = leidos.filter { Self.cubre($0.idApp, id) }.min { !$0.idApp.hasSuffix("*") && $1.idApp.hasSuffix("*") } ?? (unoParaTodo ? leidos.first { !$0.idApp.hasSuffix("*") } : nil)
             guard let perfil else { throw NoSePudo(codigo: "PROFILE-001", detalle: "Ningún perfil sirve para \(id).") }
             e.perfiles[ruta] = perfil
-            e.pedidos[ruta] = context.pedido(id: ids[ruta] ?? id, declara: Valor.diccionario(nueva.entitlements), instalado: nil)
+            let declara = Valor.diccionario(nueva.entitlements)
+            if declara.isEmpty { e.sinDeclarar.insert(ruta) }
+            e.pedidos[ruta] = context.pedido(id: ids[ruta] ?? id, declara: declara, instalado: nil)
             if !ruta.isEmpty, !Self.cubre(perfil.idApp, id) { e.conPerfilDeLaApp = true }
         }
         

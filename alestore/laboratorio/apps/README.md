@@ -2,7 +2,7 @@
 
 Ocho apps de iPhone hechas con XcodeGen y una app Flutter. Son propias y sus datos son inventados. Sirven para comprobar el análisis de compatibilidad de firma de AleStore: qué pide cada app, qué autoriza el perfil y qué queda después de firmar.
 
-Nada de esto se compiló en la máquina donde se escribió: es Linux, no tiene Xcode y desde Linux no se compila para iOS. Los pasos son para una Mac. El detalle está en [Límites](#límites).
+Los pasos son para una Mac. Qué se ha compilado y probado, y qué no, está en [Límites](#límites).
 
 ## Escenarios
 
@@ -117,30 +117,32 @@ Con una cuenta gratuita, Apple no da avisos push ni iCloud. Es lo que recoge la 
 
 Por cada capacidad hay tres datos: si la app la pide (la firma del programa la trae), si el perfil la autoriza y el resultado.
 
-Con cualquier `X-sin-firma.ipa`, AleStore no puede saber qué pide la app. Tiene que decir «no verificado», y no «compatible». `A-sin-firma.ipa` y `C-sin-firma.ipa` no declaran nada ninguna de las dos, y solo la segunda necesita el grupo.
+Con cualquier `X-sin-firma.ipa`, AleStore no puede saber qué pide la app. Nunca puede decir «compatible»: dice «no verificado», o «requiere configuración» si ve un indicio. `A-sin-firma.ipa` y `C-sin-firma.ipa` no declaran nada ninguna de las dos, y solo la segunda necesita el grupo.
 
-Lo único que trae un paquete sin firma son indicios. En C, D y F, el nombre del grupo va escrito dentro de cada programa que lo usa. En E, el `Info.plist` declara `remote-notification`. H no deja ninguno, porque iCloud clave-valor no nombra un contenedor. AleStore puede enseñar esos indicios y apoyarse en ellos, pero un indicio no es una declaración: el resultado general sigue siendo «no verificado» hasta probarlo en el iPhone.
+Lo único que trae un paquete sin firma son indicios. En C, D y F, el nombre del grupo va escrito dentro de cada programa que lo usa. En E, el `Info.plist` declara `remote-notification`. H no deja ninguno, porque iCloud clave-valor no nombra un contenedor. AleStore puede enseñar esos indicios y apoyarse en ellos, pero un indicio no es una declaración: hasta probarlo en el iPhone no se sabe.
 
 Con los paquetes `X-firma-local.ipa`:
 
 | Paquete | Perfil | Capacidad | La pide | El perfil la autoriza | Resultado esperado |
 |---|---|---|---|---|---|
-| A | comodín | ninguna | no | no aplica | Compatible. |
-| B | comodín, para la app y para el widget | ninguna | no | no aplica | Compatible. El informe nombra el widget como una pieza aparte. |
+| A | comodín | ninguna | no | no aplica | Sin verificar (`ENT-001`): va firmada sin ningún permiso. |
+| B | comodín, para la app y para el widget | ninguna | no | no aplica | Sin verificar, por lo mismo. El informe nombra el widget como una pieza aparte. |
 | C | explícito de `PREFIJO.c` con el grupo | App Groups | sí | sí | Compatible. |
 | C | comodín | App Groups | sí | no | Incompatible: la app perdería App Groups. |
 | D | explícitos de la app y del widget, con el grupo | App Groups | sí, los dos | sí, los dos | Compatible. |
 | D | explícito con el grupo para la app, comodín para el widget | App Groups | sí, los dos | la app sí, el widget no | Incompatible en el widget. La app sola conservaría el grupo. |
 | E | explícito de `PREFIJO.e` sin push, o comodín | avisos push | sí | no | Incompatible. Es el caso que tiene que detectar antes de firmar. |
 | E | explícito de `PREFIJO.e` con push | avisos push | sí | sí, si el valor coincide | Compatible con un perfil de desarrollo, que dice `development` igual que la app. Un perfil ad hoc dice `production` y el valor ya no coincide. |
-| F | uno por pieza, con el grupo en la app, el widget y compartir | App Groups | sí en tres piezas, no en la de avisos | sí | Compatible, con el detalle de cada pieza. |
+| F | uno por pieza, con el grupo en la app, el widget y compartir | App Groups | sí en tres piezas, no en la de avisos | sí | Compatible en las tres que piden el grupo. Sin verificar en general, por la de avisos. |
 | F | falta el perfil de una extensión | cualquiera | sí | no hay perfil | No se puede firmar: ningún perfil cubre esa extensión. |
 | G | comodín | ninguna | no | no aplica | Compatible. |
 | H | explícito de `PREFIJO.h` con iCloud | iCloud clave-valor | sí | sí | Compatible si `EQUIPO` es el equipo del perfil. Si la app se compiló con otro equipo, el valor no coincide. |
 | H | comodín | iCloud clave-valor | sí | no | Incompatible. |
 | H | explícito de otra app | cualquiera | sí | no cubre el identificador | No se puede firmar con ese perfil. |
-| I | comodín | ninguna | no | no aplica | Compatible. |
-| I | explícito de `PREFIJO.i` | ninguna | no | no aplica | Compatible. |
+| I | comodín | ninguna | no | no aplica | Sin verificar, como A. |
+| I | explícito de `PREFIJO.i` | ninguna | no | no aplica | Sin verificar, como A. |
+
+`con-la-tienda.py` lo comprueba: pasa cada paquete por el motor con perfiles inventados, lo firma y lo revisa. Se corrió el 31 de diciembre de 2026 con las ocho apps compiladas por Xcode 27 y todas salieron como dice la tabla. **La tabla cambió ese día:** antes decía «Compatible» para A, B e I. Al medirlo salió «Sin verificar», y es lo correcto. Xcode deja en ellas una firma local sin ningún permiso, y eso no se distingue de una app a la que se los quitaron por el camino.
 
 Las filas de E con perfil ad hoc y de H con otro equipo son casos de valor: la clave está en el perfil, pero el valor que trae la app no es el que el perfil admite. AleStore puede ajustar el valor al del perfil y avisar, o marcarlo incompatible. Lo que no vale es firmar con el valor de la app sin decir nada.
 
@@ -184,17 +186,10 @@ En I, la sección del perfil debe decir «Identificador comodín».
 
 ## Límites
 
-- Ningún escenario se compiló en la máquina donde se escribió. No se ejecutó XcodeGen ni Xcode, y ningún compilador revisó el código Swift.
-- Lo que sí se comprobó ahí:
-  - La sintaxis de los dos guiones, con `bash -n`.
-  - El recorrido de `construir.sh` y de `G/crear.sh`, con programas falsos en lugar de `xcodegen`, `xcodebuild`, `flutter`, `codesign` y `plutil`.
-  - Que `project.yml` se lee y que existe cada fuente, archivo de permisos y dependencia que nombra.
-  - Que los archivos de `Permisos/` son plist válidos.
-  - `G/main.dart`, con `dart analyze` y el SDK de Dart de una copia de Flutter que había en esa máquina. No se compiló para iOS.
-- Para completar las pruebas faltan una Mac con Xcode, XcodeGen y Flutter, una cuenta de Apple Developer (de pago para avisos push e iCloud) y un iPhone registrado en ella.
-- No está confirmado que Xcode acepte la firma ad hoc para iOS con esos ajustes y con permisos que normalmente exigen un perfil. Por eso `construir.sh` tiene el segundo camino con `codesign`.
+- Los ocho escenarios de XcodeGen se compilaron en un Mac de GitHub con Xcode 27 el 31 de diciembre de 2026, en sus dos variantes. El G, de Flutter, sigue sin compilarse para iOS: solo se revisó con `dart analyze`.
+- Xcode acepta la firma ad hoc para iOS con estos ajustes, también con permisos que normalmente piden un perfil. El segundo camino de `construir.sh`, con `codesign`, no hizo falta.
+- Para completar las pruebas faltan un iPhone y una cuenta de Apple. Para avisos push e iCloud, de pago.
 - La comprobación de iCloud del escenario H usa `synchronize()`. La documentación de Apple dice que devuelve `false` cuando falta el permiso, pero eso no se probó en un iPhone.
-- Las comprobaciones en pantalla están pensadas para un iPhone de verdad. No se comprobó qué responden en el simulador.
+- En el simulador solo se comprobó PruebaD. Las demás comprobaciones en pantalla están pensadas para un iPhone de verdad.
 - Si tu `GRUPO` mide 15 caracteres o menos, Swift lo guarda de otra forma y puede no verse escrito en el programa. El de ejemplo es más largo.
 - Las apps no llevan icono. Salen con el icono en blanco del sistema.
-- Ningún paquete de estos pasó todavía por AleStore. La tabla de resultados esperados es el criterio, no una medición.

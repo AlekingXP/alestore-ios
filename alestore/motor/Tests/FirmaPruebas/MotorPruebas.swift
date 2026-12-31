@@ -86,6 +86,16 @@ private func fallas(_ r: Firma.Resultado, _ ruta: String) -> [String] { r.partes
         #expect(r.bien && r.partes[0].permisos?[Firma.grupos] == .textos(["group.com.prueba.indicios"]))
     }
     
+    /// Llegar sin permisos no es lo mismo que no necesitarlos. La tienda dice «sin verificar», y este motor no puede decir que todo salió bien.
+    @Test func laQueNoDeclaraNadaNoQuedaPorBuena() throws
+    {
+        let t = try Taller(); defer { t.limpiar() }
+        let e = Firma.Encargo(carpeta: try t.app("indicios", "B.app"), p12: Taller.buena.p12, perfiles: ["": try t.perfil("com.prueba.indicios")], pedidos: ["": [:]], sinDeclarar: [""])
+        let r = try Firma.firmar(e)
+        #expect(r.bien && r.hallazgos.map(\.codigo) == ["ENT-001"])
+        #expect(try !Firma.firmar(encargo(t)).hallazgos.contains { $0.codigo == "ENT-001" })
+    }
+    
     @Test func losPermisosVanSoloEnLaAppYSusExtensiones() throws
     {
         let t = try Taller(); defer { t.limpiar() }
@@ -356,6 +366,10 @@ private func fallas(_ r: Firma.Resultado, _ ruta: String) -> [String] { r.partes
         #expect(x.estado == .falla) // pide avisos y esta cuenta no los da
         x.hallazgos = []
         #expect(x.estado == .bien)
+        x.hallazgos = [.init("ENT-001"), .init("PROFILE-007")]
+        #expect(x.estado == .sinVerificar)
+        x.hallazgos.append(.init("GROUP-009"))
+        #expect(x.estado == .avisos)
         x.anotar(rechazo: "ApplicationVerificationFailed: 0xe8008015 (A valid provisioning profile for this executable was not found.)")
         #expect(x.rechazo?.codigo == "PROFILE-001" && x.estado == .falla && x.instalada == false)
     }
@@ -430,6 +444,7 @@ private func fallas(_ r: Firma.Resultado, _ ruta: String) -> [String] { r.partes
         for p in Firma.fichas(de: original, comprobar: false) where ["app", "extension"].contains(p.tipo) && !p.ruta.contains(".app/")
         {
             e.pedidos[p.paquete] = p.permisos ?? [:]
+            if p.permisos?.isEmpty ?? true { e.sinDeclarar.insert(p.paquete) }
             e.perfiles[p.paquete] = try t.perfil(p.identificador!, [Firma.grupos: (p.permisos?[Firma.grupos]?.textos ?? []).map { $0 + ".ABCDE12345" }])
         }
         let antes = Date()

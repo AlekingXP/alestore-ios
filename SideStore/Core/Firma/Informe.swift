@@ -53,12 +53,15 @@ extension Firma
         
         var id: String { self.app.identificadorFirmado }
         
-        enum Estado: String, Sendable { case bien, avisos, falla }
+        /// `sinVerificar`: se firmó entera, pero la app no dice qué necesita. Es lo corriente en un paquete sin firma.
+        enum Estado: String, Sendable { case bien, sinVerificar, avisos, falla }
         
         var estado: Estado
         {
             if self.bien == false || self.rechazo != nil || self.hallazgos.contains(where: { $0.gravedad == "grave" }) { return .falla }
-            return self.hallazgos.contains { $0.gravedad == "aviso" } ? .avisos : .bien
+            let avisos = self.hallazgos.filter { $0.gravedad == "aviso" }
+            if avisos.isEmpty { return .bien }
+            return avisos.allSatisfy { $0.codigo == "ENT-001" } ? .sinVerificar : .avisos
         }
         
         mutating func anotar(rechazo mensaje: String)

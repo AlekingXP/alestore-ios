@@ -27,6 +27,8 @@ extension Firma
         /// El perfil y lo que pide cada parte, por su carpeta dentro de la app. La app misma es "".
         var perfiles: [String: Perfil]
         var pedidos: [String: [String: Valor]]
+        /// Las partes que llegaron sin ningún permiso en su firma: no dicen qué necesitan, y eso no es lo mismo que no necesitar nada.
+        var sinDeclarar: Set<String> = []
         /// Por qué el perfil no trae algo que se pidió, si ya se sabe.
         var faltas: [String: Falta] = [:]
         var conPerfilDeLaApp = false
@@ -60,6 +62,7 @@ extension Firma
             }
             let c = Self.componer(ruta: ruta, id: id, pide: e.pedidos[ruta] ?? [:], perfil: perfil, faltas: e.faltas)
             permisos[ruta] = c.permisos
+            if e.sinDeclarar.contains(ruta) { hallazgos.append(Hallazgo("ENT-001", parte: ruta, detalle: "No trae entitlements.")) }
             filas += c.filas
             hallazgos += c.hallazgos
             try Self.anotarGrupos(c.permisos[Self.grupos]?.textos ?? [], en: info, bytes)

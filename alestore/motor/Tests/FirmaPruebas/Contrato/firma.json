@@ -547,7 +547,7 @@
    "motor": "ambos",
    "origen": "paquete",
    "recomendacion": "Subir el paquete ya firmado por quien lo compila, o una compilación con firma local, para que sus permisos vengan dentro.",
-   "tecnica": "Llegó sin firma: su programa no trae entitlements, así que no declara qué pide. Solo se ven indicios en su código y en su Info.plist.",
+   "tecnica": "Llegó sin firma, o con una firma local que no trae entitlements, así que no declara qué pide. Una app firmada por Apple o por su autor siempre trae alguno. Solo se ven indicios en su código y en su Info.plist.",
    "usuario": "No se pudieron leer las capacidades que esta parte necesita."
   },
   {

@@ -32,18 +32,19 @@ g, otro, comodin = {GRUPOS: [G]}, {GRUPOS: [f"{G}.{EQUIPO}"]}, lambda: perfil("*
 push, nube = {"aps-environment": "development"}, {"com.apple.developer.ubiquity-kvstore-identifier": f"{EQUIPO}.*"}
 partesF = lambda *sin: [perfil(f"{P}.f{x}", **(g if x != ".aviso" else {})) for x in ("", ".widget", ".compartir", ".aviso") if x not in sin]
 
-# paquete, qué perfiles, resultado general, código que tiene que salir
+# paquete, qué perfiles, resultado general, código que tiene que salir. A, B, I y la extensión de avisos de F no piden nada: Xcode las firma aquí sin
+# ningún permiso, y eso no se distingue de una app a la que se los quitaron. Por eso no se da por compatible, y se dice.
 CASOS = [
-    ("A", "comodín", [comodin], {}, "compatible", None), ("B", "comodín", [comodin], {}, "compatible", None),
+    ("A", "comodín", [comodin], {}, "no_verificado", "ENT-001"), ("B", "comodín", [comodin], {}, "no_verificado", "ENT-001"),
     ("C", "explícito con el grupo", [lambda: perfil(f"{P}.c", **g)], {}, "compatible", None), ("C", "comodín", [comodin], {}, "incompatible", "GROUP-002"),
     ("D", "los dos con el grupo", [lambda: perfil(f"{P}.d", **g), lambda: perfil(f"{P}.d.widget", **g)], {}, "compatible", None),
     ("D", "los dos con el grupo renombrado", [lambda: perfil(f"{P}.d", **otro), lambda: perfil(f"{P}.d.widget", **otro)], {}, "incompatible", "GROUP-005"),
     ("D", "el renombrado, confirmado", [lambda: perfil(f"{P}.d", **otro), lambda: perfil(f"{P}.d.widget", **otro)], {"grupos_del_perfil": True}, "advertencias", "GROUP-006"),
     ("D", "con el grupo la app, comodín el widget", [lambda: perfil(f"{P}.d", **g), comodin], {}, "incompatible", "GROUP-003"),
     ("E", "explícito sin avisos", [lambda: perfil(f"{P}.e")], {}, "incompatible", "ENT-002"), ("E", "explícito con avisos", [lambda: perfil(f"{P}.e", **push)], {}, "compatible", None),
-    ("F", "uno por pieza", [lambda: partesF()], {}, "compatible", None), ("F", "falta el de una extensión", [lambda: partesF(".compartir")], {}, "incompatible", "PROFILE-001"),
+    ("F", "uno por pieza", [lambda: partesF()], {}, "no_verificado", "ENT-001"), ("F", "falta el de una extensión", [lambda: partesF(".compartir")], {}, "incompatible", "PROFILE-001"),
     ("H", "explícito con iCloud", [lambda: perfil(f"{P}.h", **nube)], {}, ("compatible", "advertencias", "requiere_configuracion"), None), ("H", "comodín", [comodin], {}, "incompatible", "ENT-002"),
-    ("I", "comodín", [comodin], {}, "compatible", None), ("I", "explícito", [lambda: perfil(f"{P}.i")], {}, "compatible", None),
+    ("I", "comodín", [comodin], {}, "no_verificado", "ENT-001"), ("I", "explícito", [lambda: perfil(f"{P}.i")], {}, "no_verificado", "ENT-001"),
 ]
 mal = 0
 def dice(bien, *x):
@@ -65,7 +66,8 @@ for letra, que, hacen, opciones, espera, codigo in CASOS:
 for letra in sorted(hay):
     r = nucleo("compatibilidad", {"ipa": de(letra, "sin-firma"), "perfiles": [comodin()]})
     c = r.get("compatibilidad", {})
-    dice(c.get("general") == "no_verificado", f"{letra} sin firma, comodín: {c.get('general', r)}", [h["codigo"] for h in c.get("hallazgos", [])])
+    # con un indicio (el nombre de un grupo, un modo de avisos) dice qué habría que configurar. Lo que nunca puede decir es «compatible»
+    dice(c.get("general") in ("no_verificado", "requiere_configuracion"), f"{letra} sin firma, comodín: {c.get('general', r)}", [h["codigo"] for h in c.get("hallazgos", [])])
 subprocess.run(["rm", "-rf", D])
 print("todo como se esperaba" if not mal else f"{mal} no salieron como se esperaba")
 sys.exit(bool(mal))
