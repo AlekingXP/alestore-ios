@@ -49,14 +49,17 @@ final class WidgetEnInicio: XCTestCase {
     }
 
     private func ponerElWidget() {
-        // Mantener pulsado un hueco de la pantalla de inicio la pone en modo de edición.
-        inicio.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7)).press(forDuration: 2.5)
-        sleep(1)
-        foto("2 edición")
+        // Mantener pulsado un hueco de la pantalla de inicio la pone en modo de edición. Un Mac lento no siempre lo entiende a la primera.
         // Desde iOS 18 «Add Widget» está dentro de «Edit». Antes era el botón de más.
         let editar = inicio.buttons["Edit"].firstMatch
-        if editar.waitForExistence(timeout: 6) { editar.tap() }
-        toca(inicio.buttons.matching(NSPredicate(format: "label CONTAINS 'Add Widget'")).firstMatch, "el botón de añadir un widget")
+        let anadir = inicio.buttons.matching(NSPredicate(format: "label CONTAINS 'Add Widget'")).firstMatch
+        for alto in [0.7, 0.62, 0.7, 0.62] where !editar.exists && !anadir.exists {
+            inicio.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: alto)).press(forDuration: 3)
+            _ = editar.waitForExistence(timeout: 8)
+        }
+        foto("2 edición")
+        if editar.exists { editar.tap() }
+        toca(anadir, "el botón de añadir un widget")
         sleep(3)
         foto("3 galería")
 

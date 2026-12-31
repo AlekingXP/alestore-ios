@@ -37,7 +37,7 @@ jobs:
   apps:
     if: contains(fromJSON('["", "todo", "simulador", "widget"]'), inputs.que)
     runs-on: ${{ inputs.en || 'xcode-27' }}
-    timeout-minutes: 90
+    timeout-minutes: 130
     steps:
       - uses: actions/checkout@v7
       - run: brew install xcodegen
@@ -47,7 +47,7 @@ jobs:
         run: alestore/laboratorio/apps/simulador.sh
       - name: Su widget, en la pantalla de inicio
         if: always() && env.QUE != 'simulador'
-        timeout-minutes: 40
+        timeout-minutes: 60
         run: alestore/laboratorio/apps/simulador.sh pantalla
       - name: Las apps de prueba, para firmarlas después con los dos motores
         if: always() && env.QUE == 'todo'

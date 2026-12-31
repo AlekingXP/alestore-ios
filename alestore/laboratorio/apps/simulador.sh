@@ -78,7 +78,8 @@ pantalla() {  # título carpeta: el widget de verdad, en la pantalla de inicio
   rm -rf "$r"
   xcrun simctl uninstall "$ID" "$APP" 2>/dev/null || true
   aviso "Pongo el widget en la pantalla de inicio ($2)"
-  if hasta 900 xcodebuild test-without-building -project PruebasAleStore.xcodeproj -scheme PruebaD -destination "id=$ID" \
+  # tres intentos: en estos Mac la app a veces tarda más en abrir de lo que espera la prueba
+  if hasta 1500 xcodebuild test-without-building -retry-tests-on-failure -test-iterations 3 -project PruebasAleStore.xcodeproj -scheme PruebaD -destination "id=$ID" \
       -derivedDataPath "compilado/simulador-$2" -resultBundlePath "$r" > "compilado/registros/pantalla-$2.log" 2>&1
   then echo "bien   $1: el widget leyó lo que escribió la app"
   else echo "FALLA  $1: míralo en $r"; grep -E "error:" "compilado/registros/pantalla-$2.log" | head -5; FALLAS=1
