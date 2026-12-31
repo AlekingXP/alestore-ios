@@ -84,6 +84,7 @@ private func cada(_ que: String, en raiz: [String: Firma.Valor] = casos) -> [Fir
     let entra = try JSONDecoder().decode([Firma.Valor].self, from: Data(contentsOf: URL(fileURLWithPath: sitio)))
     let sale = entra.map { c -> Firma.Valor in
         let (a, b) = (c["a"] ?? .texto(""), c["b"])
+        let bytes = { Data(a.elementos.map { if case .entero(let n) = $0 { return UInt8(n) } else { return 0 } }) }
         switch c["f"]!.comoTexto!
         {
         case "resolver":
@@ -95,8 +96,9 @@ private func cada(_ que: String, en raiz: [String: Firma.Valor] = casos) -> [Fir
         case "es_de": return .booleano(Firma.esDe(a.comoTexto!, app: b!.comoTexto!))
         case "reservada": return .booleano(Firma.reservada(a.comoTexto!))
         case "mensaje": return .texto(Firma.Contrato.deMensaje(a.comoTexto!)?.codigo ?? "nada")
+        case "programa": return .lista([.texto(Firma.Programa.porQueNoSeFirma(bytes()) ?? "nada"), .booleano(Firma.Programa.esObjeto(bytes()))])
         default:
-            let r = Firma.permisos(der: Data(a.elementos.map { if case .entero(let n) = $0 { return UInt8(n) } else { return 0 } }))
+            let r = Firma.permisos(der: bytes())
             return r.map { .lista([.texto($0.formato), .grupo($0.permisos)]) } ?? .texto("nada")
         }
     }
