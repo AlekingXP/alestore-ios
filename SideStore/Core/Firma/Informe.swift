@@ -112,21 +112,6 @@ extension Firma
             x.dateDecodingStrategy = .iso8601
             return x
         }()
-        
-        /// El informe para enseñárselo a alguien: sin el equipo de la cuenta, sin el nombre del titular y sin rutas del teléfono.
-        func saneado() throws -> Data
-        {
-            var x = self
-            x.equipo = ""
-            var texto = String(decoding: try Self.codificador.encode(x), as: UTF8.self)
-            let titulares = Set(self.partes.compactMap(\.certificado?.nombre) + (self.comparacion?.partes ?? []).flatMap { [$0.antes?.certificado, $0.despues?.certificado] }.compactMap { $0 })
-            for t in titulares.sorted(by: { $0.count > $1.count }) where t.count > 3 { texto = texto.replacingOccurrences(of: t, with: "<titular>") }
-            var equipos = Set([self.equipo])
-            for p in self.partes { equipos.formUnion([p.firma?.equipo, p.perfil?.equipo].compactMap { $0 }) }
-            for p in self.comparacion?.partes ?? [] { equipos.formUnion([p.antes?.equipo, p.despues?.equipo].compactMap { $0 }) }
-            for t in equipos where t.count > 5 { texto = texto.replacingOccurrences(of: t, with: "<equipo>") }
-            return Data(texto.utf8)
-        }
     }
     
     /// Donde se guardan los informes: uno por app, por su identificador firmado.
