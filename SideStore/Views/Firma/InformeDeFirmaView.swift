@@ -59,11 +59,12 @@ struct InformeDeFirmaView: View
         .navigationBarTitleDisplayMode(.inline)
         #endif
         .toolbar {
+            // con su color puesto: iOS 27 no usa el de la barra y sobre el morado los pinta de negro
             ToolbarItem(placement: .navigationBarLeading) {
-                if let alCerrar { SwiftUI.Button("Done", action: alCerrar) }
+                if let alCerrar { SwiftUI.Button(action: alCerrar) { Text("Done").foregroundColor(.white) } }
             }
             ToolbarItem(placement: .navigationBarTrailing) {
-                SwiftUI.Button(action: compartir) { Image(systemName: "square.and.arrow.up") }
+                SwiftUI.Button(action: compartir) { Image(systemName: "square.and.arrow.up").foregroundColor(.white) }
                     .accessibilityLabel(Text("Share Report"))
             }
         }
