@@ -1,0 +1,88 @@
+#!/usr/bin/env bash
+# Recorre en Linux lo que hace la app al instalar, volver a firmar, renovar, respaldar y desactivar, con su propio código, contra un portal de Apple y
+# un iPhone de mentira (Relleno/). Ve lo que las pruebas del motor no ven: qué se le pide a Apple, qué se guarda y qué se conserva de una firma a otra.
+# Baja SideSign y CodeSignKit en los commits que usa la app. Hacen falta Swift 6, openssl y git.
+# Uso: ./correr.sh [carpeta de trabajo] [más argumentos para swift test]
+set -euo pipefail
+AQUI="$(cd "$(dirname "$0")" && pwd)"
+APP="$(cd "$AQUI/../../.." && pwd)"
+T="${1:-$(mktemp -d)}"; shift || true
+mkdir -p "$T"; cd "$T"; T="$PWD"
+
+if [ ! -d sidesign ]; then
+  git init -q sidesign
+  git -C sidesign fetch -q --depth 1 https://github.com/SideStore/SideSign 752d1ef602aa792a432ffa1e71646dc1ecf7363c
+  git -C sidesign checkout -q FETCH_HEAD
+  git -C sidesign apply "$APP/alestore/parches/SideSign.patch"
+fi
+
+rm -rf paquete/Sources paquete/Tests
+mkdir -p paquete/Sources/{SideSign,SideBackup,SideStore} paquete/Tests/Flujo
+for x in Models/{Account,AppBundle,AppGroup,AppID,Device,Entitlement,Errors,Feature,InfoPlistParser,KeyStore,ProvisioningProfile,Team,X509Certificate} \
+         Certificates/{CertificateParser,PKCS12Parser} CodeSigning/CodeSignerAPI Constants; do
+  cp "sidesign/Sources/$x.swift" paquete/Sources/SideSign/
+done
+patch -s paquete/Sources/SideSign/Constants.swift "$AQUI/../heredado/Constants.linux.patch"
+cp "$AQUI/Relleno/SideSign.swift" paquete/Sources/SideSign/Relleno.swift
+
+# El ayudante de respaldos. A su Bundle.main y a sus carpetas les contesta el iPhone de mentira.
+for x in "$APP"/Shared/Errors/{ALTLocalizedError,UserInfoValue}.swift "$APP"/Shared/Extensions/GruposDeRespaldo.swift "$AQUI"/Relleno/{Ayudante,Archivos}.swift; do
+  [ ! -f "$x" ] || cp "$x" paquete/Sources/SideBackup/
+done
+sed 's/Bundle\.main\.bundleIdentifier/Optional(Ayudante.abierta.id)/; s/FileManager\.default\.replaceItemAt/FileManager.default.reemplazar/
+     s/FileManager\.default\.urls(for: \.documentDirectory, in: \.userDomainMask)\[0\]/Ayudante.abierta.datos.appendingPathComponent("Documents")/
+     s/FileManager\.default\.urls(for: \.libraryDirectory, in: \.userDomainMask)\[0\]/Ayudante.abierta.datos.appendingPathComponent("Library")/' \
+  "$APP/SideBackup/BackupEngine.swift" > paquete/Sources/SideBackup/BackupEngine.swift
+
+# El código de la app, tal cual. Solo se le quitan los import de lo que en Linux no existe y una consulta a la base de datos.
+O=SideStore/Core/Operations
+for x in "$APP"/SideStore/Core/Firma/*.swift \
+         "$APP"/$O/{FirmaDeApps,OperationContexts,OperationStepDefinition,OperationStep,AsyncOperation,AppOperation,PipelineExecutionHandler,Errors/OperationError}.swift \
+         "$APP"/$O/PipelineOperations/{CacheApp,CacheResignedMetadata,FetchProvisioningProfiles,PatchInfoPlist,PerformBackupRestore,PrepareAppExtensionBundleIDs,RefreshApp}Operation.swift \
+         "$APP"/$O/PipelineOperations/{RemoveAppExtensions,RemoveBackupData,ResignApp,StageApp,StageBackupApp,UpdateAppCertificate}Operation.swift \
+         "$APP"/$O/StandaloneOperations/ClearAppCacheOperation.swift "$APP"/Shared/Errors/{ALTLocalizedError,UserInfoValue}.swift \
+         "$APP"/Shared/Extensions/{FileManager+SharedDirectories,GruposDeRespaldo}.swift "$APP"/AltStore/Core/Extensions/FileManager+Backups.swift \
+         "$APP"/SideStore/Core/Logging/{OperationLogging,SideStoreLogging}.swift \
+         "$APP"/SideStore/Utils/{iostreams/AbstractClassError,concurrency/TaskChainCoalescer,common/AppBundleFingerprint}.swift \
+         "$APP"/AltStore/Core/{Types/AsyncManaged,Protocols/AppProtocol}.swift \
+         "$APP"/alestore/motor/Tests/FirmaPruebas/Taller.swift; do
+  [ -f "$x" ] || { echo "no está $x"; continue; }
+  sed -E 's/^(@preconcurrency |@testable )?import (UIKit|CoreData|Network|Nuke|Firma)$/import Foundation/; s/^import CryptoKit$/import Crypto/' "$x" > "paquete/Sources/SideStore/$(basename "$x")"
+done
+# cómo se reconoce AleStore a sí misma
+{ echo 'import Foundation'; sed -n '/^public extension String {/,$p' "$APP/Shared/Extensions/Bundle+AltStore.swift"; } > paquete/Sources/SideStore/IdDeAleStore.swift
+grep -q isAltStoreAppID paquete/Sources/SideStore/IdDeAleStore.swift
+# aquí dentro están también las llaves inventadas: que solo vacíe lo de la app
+sed -i 's/FileManager\.default\.temporaryDirectory/Mundo.raiz.appendingPathComponent("tmp")/' paquete/Sources/SideStore/ClearAppCacheOperation.swift
+F=paquete/Sources/SideStore/FetchProvisioningProfilesOperation.swift
+awk '/private func getPreferredBundleID\(/ { print "    private func getPreferredBundleID(for x: ALTApplication, team: ALTTeam) async -> String? { Mundo.actual.identificadorDeAntes(self.context.targetBundleIdentifier) }\n"; salta = 1 }
+     /private func provisionAndFetchProfile\(/ { salta = 0 }
+     !salta' "$F" > f.swift && mv f.swift "$F"
+grep -q identificadorDeAntes "$F"
+cp "$AQUI"/Relleno/{App,Archivos,Sistema,Portal,Telefono,Mundo}.swift paquete/Sources/SideStore/
+cp -R "$APP/alestore/motor/Tests/FirmaPruebas/Muestras" paquete/Sources/SideStore/
+cp "$AQUI"/Pruebas/*.swift paquete/Tests/Flujo/
+
+cat > paquete/Package.swift <<'FINSWIFT'
+// swift-tools-version: 6.0
+import PackageDescription
+let kit: Target.Dependency = .product(name: "CodeSignKit", package: "CodeSignKit")
+let package = Package(
+    name: "flujo",
+    dependencies: [
+        .package(url: "https://github.com/mahee96/CodeSignKit", revision: "d0c67710fda9a2646b9e829cb2cf443892728371"),
+        .package(url: "https://github.com/apple/swift-crypto.git", exact: "4.3.1"),
+    ],
+    targets: [
+        .target(name: "SideSign", dependencies: [kit]),
+        .target(name: "SideBackup"),
+        .target(name: "SideStore", dependencies: ["SideSign", "SideBackup", kit, .product(name: "Crypto", package: "swift-crypto"), .product(name: "CryptoExtras", package: "swift-crypto")], resources: [.copy("Muestras")]),
+        .testTarget(name: "Flujo", dependencies: ["SideStore"]),
+    ],
+    swiftLanguageModes: [.v5]
+)
+FINSWIFT
+# Las cuentas, las llaves y los iPhone inventados se quedan en la carpeta de trabajo
+export TMPDIR="$T/inventado"
+rm -rf "$TMPDIR"; mkdir -p "$TMPDIR"
+swift test --package-path paquete "$@"

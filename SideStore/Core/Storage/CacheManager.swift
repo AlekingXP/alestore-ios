@@ -90,7 +90,7 @@ public final class CacheManager {
             
             // Get installed app bundle IDs
             let context = DatabaseManager.shared.viewContext
-            let installedAppBundleIDs = Set(InstalledApp.all(in: context).map { $0.bundleIdentifier })
+            let installedAppBundleIDs = InstalledApp.nombresDeRespaldos(in: context)
             
             for backupDirectory in fileURLs {
                 if let resourceValues = try? backupDirectory.resourceValues(forKeys: [.isDirectoryKey, .nameKey]),

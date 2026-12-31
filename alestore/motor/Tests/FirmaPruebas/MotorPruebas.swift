@@ -352,8 +352,56 @@ private func fallas(_ r: Firma.Resultado, _ ruta: String) -> [String] { r.partes
     @Test func siNoCabenTodosSeQuedanFueraBibliotecas()
     {
         let r = (0 ..< 9).map { "Frameworks/L\($0).framework/L\($0)" } + ["PlugIns/W.appex/Frameworks/Z.framework/Z", "PlugIns/W.appex/W", "Zeta"]
-        #expect(Firma.lasQueCaben(r, tope: 4) == ["Frameworks/L0.framework/L0", "Frameworks/L1.framework/L1", "PlugIns/W.appex/W", "Zeta"])
-        #expect(Firma.lasQueCaben(r) == r)
+        #expect(Firma.lasQueCaben(r, tope: 4) { $0 }.map(\.ruta) == ["Frameworks/L0.framework/L0", "Frameworks/L1.framework/L1", "PlugIns/W.appex/W", "Zeta"])
+        #expect(Firma.lasQueCaben(r) { $0 }.map(\.ruta) == r)
+    }
+    
+    /// Un .class de Java empieza igual que un programa. Una app con cientos no puede dejar sin revisar una biblioteca que no quedó firmada.
+    @Test func losClassDeJavaNoGastanElTope() throws
+    {
+        let t = try Taller(); defer { t.limpiar() }
+        let e = try encargo(t)
+        let clase = Data([0xca, 0xfe, 0xba, 0xbe, 0, 0, 0, 0x34, 0, 0x10, 7, 0, 2, 1, 0, 1])
+        let suelta = try Data(contentsOf: e.carpeta.appendingPathComponent(widget + "/W"))
+        for donde in [e.carpeta, try #require(e.original)]
+        {
+            for i in 0 ..< 450 { try escribe(donde, "Clases/C\(i).class", clase) }
+            try escribe(donde, "zz/suelta.dylib", suelta)
+        }
+        let r = try Firma.firmar(e)
+        #expect(r.bien && r.partes.map(\.ruta) == ["App", widget + "/W", "zz/suelta.dylib"])
+    }
+    
+    /// Un .o de los que traen las apps para programar es un dato: ni se firma ni impide firmar la app.
+    @Test func unObjetoNoEsUnPrograma() throws
+    {
+        let t = try Taller(); defer { t.limpiar() }
+        let e = try encargo(t)
+        var objeto = try Data(contentsOf: e.carpeta.appendingPathComponent("App"))
+        objeto[12] = 1
+        for donde in [e.carpeta, try #require(e.original)] { try escribe(donde, "lib/crt1.o", objeto) }
+        let r = try Firma.firmar(e)
+        #expect(r.bien && !r.partes.contains { $0.ruta == "lib/crt1.o" })
+        #expect(try Data(contentsOf: e.carpeta.appendingPathComponent("lib/crt1.o")) == objeto)
+    }
+    
+    /// Un programa sin firma y sin hueco en la cabecera: ponérsela escribiría encima de su código.
+    @Test func sinSitioEnLaCabeceraNoSeFirma() throws
+    {
+        let t = try Taller(); defer { t.limpiar() }
+        let e = try encargo(t)
+        let programa = e.carpeta.appendingPathComponent("App")
+        var d = try Data(contentsOf: programa)
+        // la muestra ya viene firmada: su orden de firma pasa a ser otra del mismo largo
+        d[try #require(d.range(of: Data([0x1d, 0, 0, 0, 0x10, 0, 0, 0]))).lowerBound] = 0x2b
+        let marca = Data("__text".utf8), aqui = try #require(d.range(of: marca)).lowerBound
+        #expect(Firma.Programa.porQueNoSeFirma(d) == nil)
+        // el código, pegado a la cabecera
+        let ocupan = d[d.startIndex + 20 ..< d.startIndex + 24].reversed().reduce(0) { $0 << 8 | UInt32($1) }
+        d.replaceSubrange(aqui + 48 ..< aqui + 52, with: withUnsafeBytes(of: (32 + ocupan + 8).littleEndian) { Data($0) })
+        #expect(Firma.Programa.porQueNoSeFirma(d) == "en su cabecera no queda sitio para la firma")
+        try d.write(to: programa)
+        #expect { try Firma.firmar(e) } throws: { ($0 as? Firma.NoSePudo)?.codigo == "IPA-006" }
     }
     
     /// La comparación va por trozos de un mega: el cambio puede estar en el borde de uno, o en el largo.
@@ -525,6 +573,136 @@ private func fallas(_ r: Firma.Resultado, _ ruta: String) -> [String] { r.partes
             #expect(a.firma?.cdhash == b.firma?.cdhash && a.firma?.equipo == b.firma?.equipo && a.firma?.derFormato == b.firma?.derFormato && a.firma?.version == b.firma?.version)
             #expect(a.revisiones == b.revisiones, "\(a.ruta): \(a.revisiones ?? []) / \(b.revisiones ?? [])")
         }
+    }
+}
+
+/// Firmas estropeadas al azar, ALESTORE_ESTROPEA=cuántas. Los dos motores leen la firma con código distinto: donde uno la dé por buena y el otro no, uno
+/// de los dos se salta algo que iOS sí mira.
+@Suite(.enabled(if: ProcessInfo.processInfo.environment["ALESTORE_ESTROPEA"] != nil && ProcessInfo.processInfo.environment["ALESTORE_NUCLEO"] != nil)) struct Estropeadas
+{
+    private struct Azar: RandomNumberGenerator
+    {
+        var x: UInt64
+        mutating func next() -> UInt64
+        {
+            x &+= 0x9E37_79B9_7F4A_7C15
+            var z = x
+            z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
+            z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
+            return z ^ (z >> 31)
+        }
+    }
+    
+    @Test func losDosNotanLoMismo() throws
+    {
+        let base = try Taller(); defer { base.limpiar() }
+        let e = try encargo(base)
+        let marcoInfo = try PropertyListSerialization.data(fromPropertyList: ["CFBundleIdentifier": "com.prueba.b", "CFBundleExecutable": "B", "CFBundlePackageType": "FMWK"], format: .binary, options: 0)
+        for app in [e.original!, e.carpeta]
+        {
+            for (ruta, x) in [("datos.bin", 300), ("es.lproj/Localizable.strings", 40), ("PlugIns/W.appex/imagen.png", 90)] { try escribe(app, ruta, Data((0 ..< x).map { UInt8(truncatingIfNeeded: $0) })) }
+            // una biblioteca, con el mismo programa del widget
+            let marco = app.appendingPathComponent("Frameworks/B.framework")
+            try FileManager.default.createDirectory(at: marco, withIntermediateDirectories: true)
+            try FileManager.default.copyItem(at: Taller.muestras.appendingPathComponent("capacidades/PlugIns/W.appex/W"), to: marco.appendingPathComponent("B"))
+            try marcoInfo.write(to: marco.appendingPathComponent("Info.plist"))
+        }
+        let buena = try Firma.firmar(e)
+        #expect(buena.bien, "\(buena.hallazgos)")
+        let programas = ["App", "PlugIns/W.appex/W", "Frameworks/B.framework/B"], archivos = Firma.archivos(de: e.carpeta)
+        
+        var azar = Azar(x: UInt64(ProcessInfo.processInfo.environment["ALESTORE_SEMILLA"] ?? "1")!), cuenta: [String: Int] = [:]
+        for n in 0 ..< Int(ProcessInfo.processInfo.environment["ALESTORE_ESTROPEA"]!)!
+        {
+            let t = try Taller(); defer { t.limpiar() }
+            var suya = e
+            suya.carpeta = t.sitio.appendingPathComponent("A.app")
+            try FileManager.default.copyItem(at: e.carpeta, to: suya.carpeta)
+            var hecho: [String] = []
+            for _ in 0 ..< Int.random(in: 1 ... 3, using: &azar)
+            {
+                let ruta = Bool.random(using: &azar) ? programas.randomElement(using: &azar)! : archivos.randomElement(using: &azar)!
+                let sitio = suya.carpeta.appendingPathComponent(ruta)
+                guard var d = try? Data(contentsOf: sitio), !d.isEmpty else { continue }
+                // en un programa, la firma está al final: la mitad de las veces se toca ahí
+                let i = programas.contains(ruta) && Bool.random(using: &azar) ? Int.random(in: d.count - min(d.count, 9000) ..< d.count, using: &azar) : Int.random(in: 0 ..< d.count, using: &azar)
+                let que = ["cambia", "cambia", "cambia", "cambia", "corta", "sobra", "borra", "añade", "copia"].randomElement(using: &azar)!
+                switch que
+                {
+                case "cambia": d[i] ^= UInt8.random(in: 1 ... 255, using: &azar)
+                case "corta": d = d.prefix(i)
+                case "sobra": d.append(contentsOf: [1, 2, 3])
+                case "borra": try FileManager.default.removeItem(at: sitio)
+                case "añade": try escribe(suya.carpeta, ["nuevo.txt", "PlugIns/W.appex/nuevo.txt", "Frameworks/suelto.dylib"].randomElement(using: &azar)!, d)
+                default: d = try Data(contentsOf: e.carpeta.appendingPathComponent(archivos.randomElement(using: &azar)!))
+                }
+                if !["borra", "añade"].contains(que) { try d.write(to: sitio) }
+                hecho.append("\(que) \(ruta) \(i)")
+            }
+            let mia = Firma.comprobar(suya)
+            // la tienda no acepta un paquete que no puede ni leer: también es un no
+            guard let otra = try? Cruzada().verifica(suya, t) else
+            {
+                #expect(!mia.bien, "\(n): \(hecho). La tienda no lo pudo leer")
+                cuenta["sin leer en la tienda", default: 0] += 1
+                continue
+            }
+            let dice = { (p: Firma.Parte) in "\(p.ruta): \(p.estado ?? "")" }
+            #expect(mia.bien == otra.bien, "\(n): \(hecho). App: \(mia.bien) \(mia.partes.map(dice)). Tienda: \(otra.bien) \(otra.partes.map(dice))")
+            cuenta[mia.bien ? "bien" : "mal", default: 0] += 1
+            // con una parte rota, de cuál es la culpa puede variar: lo demás se compara con ella
+            if mia.partes.map(dice) != otra.partes.map(dice) { cuenta["mal, con distinta culpable", default: 0] += 1 }
+        }
+        print("Firmas estropeadas al azar: \(cuenta)")
+    }
+}
+
+/// Cambia uno por uno los bytes de un programa firmado y anota cuáles no se notan: ALESTORE_PROGRAMA=ruta. El de la tienda es `cada_byte.rs`.
+@Suite(.enabled(if: ProcessInfo.processInfo.environment["ALESTORE_PROGRAMA"] != nil)) struct CadaByte
+{
+    @Test func queBytesNoSeNotan() throws
+    {
+        let ruta = ProcessInfo.processInfo.environment["ALESTORE_PROGRAMA"]!
+        let bueno = try Data(contentsOf: URL(fileURLWithPath: ruta))
+        let queDice = { (d: Data) -> String? in
+            guard let p = Firma.Programa(d, comprobar: true), p.firmado, p.alterado == nil, p.casillasRotas.isEmpty else { return nil }
+            return "\(p.certificado?.der.hex ?? "") \(p.local)"
+        }
+        let deVerdad = try #require(queDice(bueno))
+        var d = bueno
+        let callados = bueno.indices.filter { i in
+            defer { d[i] = bueno[i] }
+            return [UInt8(0x10), 0x80, 0xff].contains { x in
+                d[i] = bueno[i] ^ x
+                return queDice(d) == deVerdad
+            }
+        }
+        try JSONEncoder().encode(callados).write(to: URL(fileURLWithPath: ruta + ".app"))
+    }
+    
+    /// Una app que llega con la cabecera de su programa estropeada se firma o se rechaza, pero no puede tumbar AleStore.
+    @Test func firmarUnaEstropeadaNoTumbaLaApp() throws
+    {
+        let t = try Taller(); defer { t.limpiar() }
+        let e = try encargo(t)
+        let programa = e.carpeta.appendingPathComponent("App"), bueno = try Data(contentsOf: programa)
+        var (firmadas, rechazadas) = (0, 0)
+        for i in 0 ..< 1024
+        {
+            for x in [UInt8(0x10), 0x80, 0xff]
+            {
+                var d = bueno
+                d[i] ^= x
+                try d.write(to: programa)
+                do
+                {
+                    _ = try Firma.firmar(e)
+                    firmadas += 1
+                }
+                catch { rechazadas += 1 }
+            }
+        }
+        print("Con la cabecera estropeada: \(firmadas) se firmaron y \(rechazadas) se rechazaron")
     }
 }
 

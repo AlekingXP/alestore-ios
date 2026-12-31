@@ -77,6 +77,32 @@ private func cada(_ que: String, en raiz: [String: Firma.Valor] = casos) -> [Fir
     }
 }
 
+/// Contesta los casos al azar que prepara `contrato/azar.py`, en la tienda, para compararlos con lo que contesta el otro motor.
+@Test(.enabled(if: ProcessInfo.processInfo.environment["ALESTORE_AZAR"] != nil)) func casosAlAzar() throws
+{
+    let sitio = ProcessInfo.processInfo.environment["ALESTORE_AZAR"]!
+    let entra = try JSONDecoder().decode([Firma.Valor].self, from: Data(contentsOf: URL(fileURLWithPath: sitio)))
+    let sale = entra.map { c -> Firma.Valor in
+        let (a, b) = (c["a"] ?? .texto(""), c["b"])
+        switch c["f"]!.comoTexto!
+        {
+        case "resolver":
+            let r = Firma.resolver(c["clave"]!.comoTexto!, pide: a, da: b, prefijo: "ABCDE12345")
+            return .lista([.texto(r.juicio.rawValue), r.valor ?? .texto("nada"), .textos(r.perdidos)])
+        case "autoriza": return .booleano(Firma.autoriza(a, da: b))
+        case "renombres": return .lista(Firma.renombres(a.textos!, pedidos: c["pedidos"]!.textos!, da: b).map { .textos([$0.pedido, $0.autorizado]) })
+        case "cubre": return .booleano(Firma.cubre(b!.comoTexto!, a.comoTexto!))
+        case "es_de": return .booleano(Firma.esDe(a.comoTexto!, app: b!.comoTexto!))
+        case "reservada": return .booleano(Firma.reservada(a.comoTexto!))
+        case "mensaje": return .texto(Firma.Contrato.deMensaje(a.comoTexto!)?.codigo ?? "nada")
+        default:
+            let r = Firma.permisos(der: Data(a.elementos.map { if case .entero(let n) = $0 { return UInt8(n) } else { return 0 } }))
+            return r.map { .lista([.texto($0.formato), .grupo($0.permisos)]) } ?? .texto("nada")
+        }
+    }
+    try JSONEncoder().encode(sale).write(to: URL(fileURLWithPath: sitio + ".app"))
+}
+
 /// Volver a firmar diez veces no puede cambiarle el grupo a la app: con cada nombre nuevo pierde lo que comparte con su widget.
 @Test func volverAFirmarNoCambiaElGrupo()
 {

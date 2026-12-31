@@ -33,7 +33,7 @@ class FetchProvisioningProfilesOperation: BasePipelineOperation<InstallAppOperat
         let effectiveBundleId = self.context.targetBundleIdentifier
 
         var appExtensions = targetAppBundle.appExtensions
-        if let instaladas = await self.extensionesInstaladas() {
+        if let instaladas = await self.context.extensionesInstaladas() {
             let siguen = appExtensions.filter { instaladas.contains($0.bundleIdentifier.dropFirst(targetAppBundle.bundleIdentifier.count).lowercased()) }
             // si alguna instalada no se reconoce por su nombre, se piden todas: dejar una sin perfil nuevo es peor que gastar un identificador
             if siguen.count == instaladas.count { appExtensions = siguen }
@@ -42,6 +42,7 @@ class FetchProvisioningProfilesOperation: BasePipelineOperation<InstallAppOperat
         if let overrideProfile = self.context.overrideProvisioningProfile {
             self.context.cargarDecisiones(app: overrideProfile.identificador(para: effectiveBundleId))
             self.debugLog("[FetchProvisioningProfiles] Using override provisioning profile '\(overrideProfile.name)' (\(overrideProfile.uuid)) for \(effectiveBundleId)")
+            try await self.context.revisarRenovacion(conElPuesto: overrideProfile)
             var profiles = [effectiveBundleId: overrideProfile]
             if !self.context.useMainProfile, !appExtensions.isEmpty {
                 for appExtension in appExtensions {
@@ -58,6 +59,11 @@ class FetchProvisioningProfilesOperation: BasePipelineOperation<InstallAppOperat
         self.debugLog("[FetchProvisioningProfiles] Executing for app \(targetAppBundle.bundleIdentifier), targetBundleID: \(effectiveBundleId), team: \(team.identifier), useMainProfile: \(self.context.useMainProfile)")
         
         self.setProgress(10)
+        if let suyos = await self.context.perfilesQueDuran(equipo: team.identifier) {
+            self.debugLog("[FetchProvisioningProfiles] La firmó otra cuenta y su perfil todavía dura: se queda con él.")
+            self.setProgress(100)
+            return suyos
+        }
 
         self.debugLog("[FetchProvisioningProfiles] Preparing main provisioning profile for \(targetAppBundle.bundleIdentifier)...")
         let profile = try await self.provisionAndFetchProfile(for: targetAppBundle, parentAppBundle: nil, team: team)
@@ -107,17 +113,6 @@ class FetchProvisioningProfilesOperation: BasePipelineOperation<InstallAppOperat
     }
 
 
-    /// Al renovar, cómo terminan los identificadores de las extensiones que siguen instaladas. La copia guardada de la app es la de antes de quitarle
-    /// extensiones, y pedir un identificador para una que ya no está gasta uno de los diez de una cuenta gratuita.
-    private func extensionesInstaladas() async -> Set<String>? {
-        guard self.context.soloRenueva, let id = self.context.installedApp?.objectID else { return nil }
-        let db = self.context.dbBackgroundContext
-        return await db.perform {
-            guard let app = try? db.existingObject(with: id) as? InstalledApp else { return nil }
-            return Set(app.appExtensions.map { $0.resignedBundleIdentifier.dropFirst(app.resignedBundleIdentifier.count).lowercased() })
-        }
-    }
-
     private func getPreferredBundleID(for targetAppBundle: ALTApplication, team: ALTTeam) async -> String? {
         await DatabaseManager.shared.persistentContainer.performBackgroundTask { [weak self] (context) -> String? in
             guard let self else { return nil }
@@ -161,7 +156,9 @@ class FetchProvisioningProfilesOperation: BasePipelineOperation<InstallAppOperat
                                           parentAppBundle: ALTApplication?,
                                           team: ALTTeam) async throws -> ALTProvisioningProfile {
         let parentID: String
-        if let preferredBundleID = await self.getPreferredBundleID(for: targetAppBundle, team: team) {
+        if let instalado = try await self.context.identificadorInstalado(equipo: team.identifier) {
+            parentID = instalado
+        } else if let preferredBundleID = await self.getPreferredBundleID(for: targetAppBundle, team: team) {
             parentID = preferredBundleID
         } else if self.context.appendTeamID {
             parentID = "\(self.context.targetBundleIdentifier).\(team.identifier)"
@@ -227,9 +224,8 @@ class FetchProvisioningProfilesOperation: BasePipelineOperation<InstallAppOperat
         for clave in (pide ?? [:]).keys where Firma.Contrato.portal[clave] != nil && trae[clave] == nil && registro.faltas[clave] == nil {
             registro.falta(clave, Firma.Falta(codigo: "ENT-011", detalle: "Se activó en el identificador, pero el perfil que devolvió Apple no la trae."))
         }
-        // la copia guardada de la propia AleStore es la instalada, así que lo que declara es lo que lleva
-        if self.context.soloRenueva, pide != nil, let lleva = instalado ?? (targetAppBundle.isAltStoreApp ? declara : nil) {
-            try self.context.revisarRenovacion(app: parentID, parte: bundleID, instalado: lleva, trae: Firma.Valor.diccionario(trae))
+        if self.context.soloRenueva, pide != nil, let instalado {
+            try self.context.revisarRenovacion(app: parentID, parte: bundleID, instalado: instalado, trae: Firma.Valor.diccionario(trae))
         }
         return profile
     }

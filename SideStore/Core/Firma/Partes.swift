@@ -3,7 +3,6 @@
 //  AleStore
 //
 
-import CodeSignKit
 import Foundation
 
 // La revisión de lo firmado, parte por parte: la app, cada extensión, cada biblioteca y cada programa suelto. Los nombres de los campos y
@@ -145,11 +144,16 @@ extension Firma
     }
     
     /// Qué programas se revisan si hay más de los que caben: antes que ninguno, los de la app y sus extensiones. Sin ellos no se puede revisar lo demás.
-    static func lasQueCaben(_ rutas: [String], tope: Int = 400) -> [String]
+    /// El tope cuenta los que de verdad se leen: una app con miles de .class de Java, que empiezan igual, no se queda sin revisar.
+    static func lasQueCaben<T>(_ rutas: [String], tope: Int = 400, leer: (String) -> T?) -> [(ruta: String, leido: T)]
     {
         let dePrimera = { (r: String) in !r.contains("/") || (r as NSString).deletingLastPathComponent.hasSuffix(".appex") }
-        let caben = Set((rutas.filter(dePrimera) + rutas.filter { !dePrimera($0) }).prefix(tope))
-        return rutas.filter(caben.contains)
+        var caben: [(ruta: String, leido: T)] = []
+        for r in rutas.filter(dePrimera) + rutas.filter({ !dePrimera($0) }) where caben.count < tope
+        {
+            if let x = leer(r) { caben.append((r, x)) }
+        }
+        return caben.sorted { $0.ruta.utf8.lexicographicallyPrecedes($1.ruta.utf8) }
     }
     
     /// Los programas de una app, cada uno con lo que dice su firma. Con `comprobar` se mira además si la firma cuadra con sus bytes.
@@ -160,9 +164,12 @@ extension Firma
         var resumenes: [String: Data] = [:]
         var salen: [Parte] = []
         
-        for ruta in Self.lasQueCaben(todos.filter { Programa.pareceUno(Self.cabeza(carpeta.appendingPathComponent($0))) })
+        let programa = { (ruta: String) -> Programa? in
+            guard Programa.pareceUno(Self.cabeza(carpeta.appendingPathComponent(ruta))), let bytes = Self.leer(carpeta, ruta), !Programa.esObjeto(bytes) else { return nil }
+            return Programa(bytes, comprobar: comprobar) ?? Programa(ilegible: bytes)
+        }
+        for (ruta, p) in Self.lasQueCaben(todos, leer: programa)
         {
-            guard let bytes = Self.leer(carpeta, ruta), let p = Programa(bytes, comprobar: comprobar) else { continue }
             let suCarpeta = (ruta as NSString).deletingLastPathComponent
             let nombre = (ruta as NSString).lastPathComponent
             let junto = { (x: String) in suCarpeta.isEmpty ? x : suCarpeta + "/" + x }
@@ -205,8 +212,8 @@ extension Firma
             }
             if let c = p.certificado
             {
-                parte.certificado = Parte.Certificado(nombre: c.commonName ?? c.subjectSummary, equipo: c.organizationalUnit, vencido: c.notAfter.map { $0 < Date() } ?? true)
-                parte.huella = c.rawDER
+                parte.certificado = Parte.Certificado(nombre: c.nombre, equipo: c.equipo, vencido: c.vence.map { $0 < Date() } ?? true)
+                parte.huella = c.der
             }
             if ["app", "extension", "app_anidada"].contains(tipo), let x = Self.leer(carpeta, junto("embedded.mobileprovision"))
             {
@@ -439,9 +446,11 @@ extension Firma
             if x >= 0 { close(x) }
             if y >= 0 { close(y) }
         }
-        guard x >= 0, y >= 0 else { return nil }
+        var (s, t) = (stat(), stat())
+        guard x >= 0, y >= 0, fstat(x, &s) == 0, fstat(y, &t) == 0 else { return nil }
+        guard s.st_size == t.st_size else { return false }
         
-        let trozo = 1 << 20
+        let trozo = min(1 << 20, Int(s.st_size) + 1)
         var (p, q) = ([UInt8](repeating: 0, count: trozo), [UInt8](repeating: 0, count: trozo))
         func llenar(_ de: Int32, _ en: inout [UInt8]) -> Int?
         {

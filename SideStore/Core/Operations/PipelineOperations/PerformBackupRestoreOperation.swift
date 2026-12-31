@@ -47,8 +47,19 @@ final class PerformBackupRestoreOperation: BasePipelineOperation<InstallAppOpera
             (installedApp.bundleIdentifier, installedApp.fileURL, installedApp.name, installedApp.openAppURL)
         }
         
+        // si el respaldo ya no está, no hay nada que restaurar: la app entra sin datos
+        if self.action == .restore, !context.performAndWait({ FileManager.default.hayRespaldo(de: installedApp) }) {
+            self.debugLog("[BackupRestoreAppOperation] No hay respaldo de \(bundleID).")
+            return fileURL
+        }
+        
+        let inicio = Date()
         self.debugLog("[BackupRestoreAppOperation] Ready to open app and observe backup. InstalledApp: \(bundleID)")
         try await self.openAppAndObserve(installedApp: installedApp, bundleIdentifier: bundleID, name: name, openAppURL: openAppURL)
+        // que el ayudante diga que sí no basta: el paso siguiente puede ser borrar la app
+        if self.action == .backup, !context.performAndWait({ FileManager.default.hayRespaldo(de: installedApp, desde: inicio) }) {
+            throw Firma.NoSePudo(codigo: "GROUP-010", detalle: "El ayudante guardó el respaldo donde AleStore no lo ve. La app no se ha quitado.")
+        }
         self.debugLog("[BackupRestoreAppOperation] execute() completed successfully.")
         return fileURL
     }

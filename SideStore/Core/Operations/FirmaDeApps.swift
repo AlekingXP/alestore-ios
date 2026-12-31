@@ -86,9 +86,76 @@ extension InstallAppOperationContext
     
     private func carpeta(de app: String) -> URL { InstalledApp.appsDirectoryURL.appendingPathComponent(app) }
     
+    /// La app de esta operación tal como quedó apuntada: su identificador ya firmado, delante de los de sus extensiones, y la cuenta con que se instaló.
+    private func instalada() async -> (partes: [String], cuenta: String?)?
+    {
+        guard let objeto = self.installedApp?.objectID else { return nil }
+        let db = self.dbBackgroundContext
+        return await db.perform {
+            guard let app = try? db.existingObject(with: objeto) as? InstalledApp, !app.resignedBundleIdentifier.isEmpty else { return nil }
+            return ([app.resignedBundleIdentifier] + app.appExtensions.map(\.resignedBundleIdentifier).sorted(), app.team?.identifier)
+        }
+    }
+    
+    /// Al renovar, cómo terminan los identificadores de las extensiones que siguen instaladas. La copia guardada de la app es la de antes de quitarle
+    /// extensiones, y pedir un identificador para una que ya no está gasta uno de los diez de una cuenta gratuita.
+    func extensionesInstaladas() async -> Set<String>?
+    {
+        guard self.soloRenueva, let partes = await self.instalada()?.partes else { return nil }
+        return Set(partes.dropFirst().map { $0.dropFirst(partes[0].count).lowercased() })
+    }
+    
+    /// El equipo de la firma de la app instalada, si se sabe. Con un certificado puesto a mano no es el de la cuenta con que se instaló.
+    private func equipo(de app: String) -> String?
+    {
+        let suyos = self.permisosInstalados(app: app, parte: app) ?? [:]
+        return suyos["com.apple.developer.team-identifier"]?.comoTexto ?? suyos["application-identifier"]?.comoTexto?.split(separator: ".").first.map(String.init)
+    }
+    
+    /// Con qué identificador hay que seguir, si la app ya está instalada y es de esta cuenta. Al renovarla, y mientras el ayudante de respaldos ocupa su
+    /// lugar, no puede ser otro: Apple daría un perfil para una app que no es ninguna, la renovación se daría por buena y la app dejaría de abrir.
+    func identificadorInstalado(equipo: String) async throws -> String?
+    {
+        guard let x = await self.instalada() else { return nil }
+        let id = x.partes[0], quien = self.equipo(de: id) ?? x.cuenta, tieneQueSerEse = self.soloRenueva || self.firmaElRespaldo
+        if quien == equipo || (quien == nil && (tieneQueSerEse || id.contains(equipo))) { return id }
+        if tieneQueSerEse { throw Firma.NoSePudo(codigo: "ACCOUNT-003", detalle: "La firmó el equipo \(quien ?? ""), y la cuenta que está dentro es del \(equipo).") }
+        return nil
+    }
+    
+    /// Los perfiles de una app que firmó otra cuenta, o un certificado puesto a mano, si todavía duran más de lo que daría renovarla. Ninguno de esta
+    /// cuenta le sirve, y no le hace falta: se queda con los suyos.
+    func perfilesQueDuran(equipo: String) async -> [String: ALTProvisioningProfile]?
+    {
+        guard self.soloRenueva, let partes = await self.instalada()?.partes, let quien = self.equipo(de: partes[0]), quien != equipo else { return nil }
+        let suyos = self.perfilesInstalados(app: partes[0])
+        guard let elDeLaApp = suyos[partes[0]], elDeLaApp.expirationDate.timeIntervalSinceNow > 7 * 86400 else { return nil }
+        return Dictionary(uniqueKeysWithValues: suyos.map { (self.targetBundleIdentifier + $0.key.dropFirst(partes[0].count), $0.value) })
+    }
+    
+    private func perfilesInstalados(app: String) -> [String: ALTProvisioningProfile]
+    {
+        if app.isAltStoreAppID
+        {
+            let suyas = ALTApplication(fileURL: Bundle.Info.activeBundleURL)?.allAppBundles ?? []
+            return suyas.reduce(into: [:]) { sale, x in if x.bundleIdentifier.hasPrefix(app) { sale[x.bundleIdentifier] = x.provisioningProfile } }
+        }
+        let sitio = self.carpeta(de: app).appendingPathComponent("ProvisioningProfiles")
+        let archivos = ((try? FileManager.default.contentsOfDirectory(at: sitio, includingPropertiesForKeys: nil)) ?? []).filter { $0.pathExtension == "mobileprovision" }
+        return archivos.reduce(into: [:]) { sale, x in
+            let id = x.deletingPathExtension().lastPathComponent
+            if id.hasPrefix(app) { sale[id] = (try? Data(contentsOf: x)).flatMap { try? ALTProvisioningProfile(data: $0) } }
+        }
+    }
+    
     /// Los permisos con que está firmada una parte de la app instalada, si se sabe. Los dos identificadores son los ya firmados.
     func permisosInstalados(app: String, parte: String) -> [String: Firma.Valor]?
     {
+        // de sí misma AleStore no guarda copia. Los lee del programa que está corriendo, que es el instalado
+        if app.isAltStoreAppID
+        {
+            return ALTApplication(fileURL: Bundle.Info.activeBundleURL)?.allAppBundles.first { $0.bundleIdentifier == parte }.map { Firma.Valor.diccionario($0.entitlements) }
+        }
         let sitio = self.carpeta(de: app).appendingPathComponent("Entitlements").appendingPathComponent("\(parte).plist")
         return (try? Data(contentsOf: sitio)).flatMap(Firma.Valor.diccionario(plist:))
     }
@@ -116,17 +183,32 @@ extension InstallAppOperationContext
         if error == nil, [.avisos, .falla].contains(x.estado) { Firma.avisar(x.id) }
     }
     
+    /// El perfil que la persona puso a mano no pasa por el portal. Antes de renovar con él, lo mismo que con los de Apple: que sirva para lo instalado.
+    func revisarRenovacion(conElPuesto perfil: ALTProvisioningProfile) async throws
+    {
+        guard self.soloRenueva, let partes = await self.instalada()?.partes else { return }
+        guard perfil.expirationDate > Date() else { throw Firma.NoSePudo(codigo: "PROFILE-003", detalle: "Es el que se eligió para esta app: «\(perfil.name)».") }
+        for parte in partes
+        {
+            guard let instalado = self.permisosInstalados(app: partes[0], parte: parte) else { continue }
+            try self.revisarRenovacion(app: partes[0], parte: parte, instalado: instalado, trae: Firma.Valor.diccionario(perfil.entitlements))
+        }
+    }
+    
     /// Al renovar solo cambia el perfil. Si el nuevo no autoriza algo que la app instalada ya lleva, dejaría de abrir cuando venza el viejo: antes
     /// que dar por buena esa renovación, se detiene y se dice. El perfil viejo sigue puesto, así que hay tiempo de volver a firmarla.
-    /// Solo se mira en las apps con informe: de las demás no se sabe con certeza qué llevan.
+    /// Solo se mira en las apps con informe, porque de las demás no se sabe con certeza qué llevan, y en AleStore, que se lee a sí misma.
     func revisarRenovacion(app: String, parte: String, instalado: [String: Firma.Valor], trae: [String: Firma.Valor]) throws
     {
         let sobran = instalado.filter { !Firma.autoriza($0.value, da: trae[$0.key]) }.keys.sorted()
-        let detalle = "No autoriza \(sobran.map { Firma.Contrato.capacidad(de: $0)?.nombre ?? $0 }.joined(separator: ", "))."
+        let esDeOtra = sobran.contains("application-identifier"), codigos = ["PROFILE-001", "PROFILE-008"]
+        let detalle = esDeOtra ? "La parte es \(parte) y el perfil es de \(trae["application-identifier"]?.comoTexto ?? "otra")."
+            : "No autoriza \(sobran.map { Firma.Contrato.capacidad(de: $0)?.nombre ?? $0 }.joined(separator: ", "))."
+        let falla = Firma.NoSePudo(codigo: codigos[esDeOtra ? 0 : 1], detalle: detalle)
         let hayInforme = Firma.candadoDeInformes.withLock { () -> Bool in
             guard var x = Firma.informes.uno(app) else { return false }
             // lo que dijo la renovación anterior de esta parte ya no cuenta: vale lo que pase ahora
-            let ahora = x.hallazgos.filter { $0.codigo != "PROFILE-008" || $0.parte != parte } + (sobran.isEmpty ? [] : [Firma.Hallazgo("PROFILE-008", parte: parte, detalle: detalle)])
+            let ahora = x.hallazgos.filter { !codigos.contains($0.codigo) || $0.parte != parte } + (sobran.isEmpty ? [] : [Firma.Hallazgo(falla.codigo, parte: parte, detalle: detalle)])
             if ahora != x.hallazgos
             {
                 x.hallazgos = ahora
@@ -134,7 +216,31 @@ extension InstallAppOperationContext
             }
             return true
         }
-        if hayInforme, !sobran.isEmpty { throw Firma.NoSePudo(codigo: "PROFILE-008", detalle: detalle) }
+        if hayInforme || app.isAltStoreAppID, !sobran.isEmpty { throw falla }
+    }
+    
+    /// El ayudante deja el respaldo en la carpeta del grupo de AleStore. Firmado con otra cuenta, o con un perfil puesto a mano que no trae ese grupo, lo
+    /// deja donde ella no lo ve: al desactivar, la app se quitaba y sus datos se perdían.
+    func comprobarAyudante(_ perfiles: [ALTProvisioningProfile]) throws
+    {
+        let trae = perfiles.flatMap { $0.entitlements[.appGroups] as? [String] ?? [] }
+        if let suyo = Bundle.main.altstoreAppGroup, trae.contains(suyo) { return }
+        throw Firma.NoSePudo(codigo: "GROUP-010", detalle: "AleStore guarda los respaldos en «\(Bundle.main.altstoreAppGroup ?? "ninguno")», y el perfil trae \(trae.isEmpty ? "ninguno" : trae.joined(separator: ", ")).")
+    }
+    
+    /// Lo que un respaldo recién restaurado traía de grupos que la app no lleva en su firma. Queda dicho en su informe.
+    func sinRestaurar(en respaldo: URL) -> [String]
+    {
+        let grupos = (self.resignedAppBundle?.allAppBundles ?? []).flatMap { $0.entitlements[.appGroups] as? [String] ?? [] }
+        let carpetas = (try? FileManager.default.contentsOfDirectory(atPath: respaldo.path)) ?? []
+        let quedan = GruposDeRespaldo.sinDueno(grupos, carpetas).filter { !((try? FileManager.default.contentsOfDirectory(atPath: respaldo.appendingPathComponent($0).path)) ?? []).isEmpty }
+        if !quedan.isEmpty, let id = self.resignedAppBundle?.bundleIdentifier, var x = Firma.informes.uno(id)
+        {
+            x.hallazgos.append(Firma.Hallazgo("GROUP-010", clave: Firma.grupos, detalle: "La app quedó sin \(quedan.joined(separator: ", ")). Lo que compartía ahí sigue en su respaldo."))
+            try? Firma.informes.guardar(x)
+            Firma.avisar(id)
+        }
+        return quedan
     }
     
     /// Los permisos que hay que pedirle a Apple para una parte y poner en su firma.
@@ -146,6 +252,11 @@ extension InstallAppOperationContext
         var pide = self.decisiones?.partes[original]?.aplicar(a: declara) ?? declara
         // el respaldo lee los datos compartidos de la app: necesita sus mismos grupos
         if self.firmaElRespaldo, let grupos = self.additionalEntitlements[.appGroups] as? [String] { pide[Firma.grupos] = .textos(grupos) }
+        // sin su grupo AleStore no abre, y un paquete suyo sin firma no declara ninguno
+        else if self.targetAppBundle?.isAltStoreApp == true, case let suyos = pide[Firma.grupos]?.textos ?? [], !suyos.contains(where: { $0.hasPrefix(Bundle.baseAltStoreAppGroupID) })
+        {
+            pide[Firma.grupos] = .textos(suyos + [Bundle.baseAltStoreAppGroupID])
+        }
         return pide
     }
 }
@@ -199,14 +310,7 @@ extension Firma
         
         e.faltas = context.registroDeFirma.faltas
         e.nombres = context.registroDeFirma.nombres
-        if context.targetAppBundle?.isAltStoreApp == true, !context.firmaElRespaldo
-        {
-            let suyo = Bundle.baseAltStoreAppGroupID
-            e.imprescindible = suyo
-            // un paquete suyo sin firma no declara nada, y sin este grupo no abre
-            let pide = e.pedidos[""]?[Self.grupos]?.textos ?? []
-            if !pide.contains(where: { $0.hasPrefix(suyo) }) { e.pedidos["", default: [:]][Self.grupos] = .textos(pide + [suyo]) }
-        }
+        if context.targetAppBundle?.isAltStoreApp == true, !context.firmaElRespaldo { e.imprescindible = Bundle.baseAltStoreAppGroupID }
         e.quitadas = context.registroDeFirma.quitadas
         e.libres = Set(context.customInfoPlistByBundleID.values.flatMap(\.keys)).union(["CFBundleIcons", "CFBundleIcons~original", "CFBundleIcons~ipad~original"])
         e.propios = ["ALTCertificate.p12", "ALTCertificate.der", "AltIcon@1x.png", "AltIcon@2x.png", "AltIcon@3x.png"]

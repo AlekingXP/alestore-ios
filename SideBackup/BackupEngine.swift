@@ -41,6 +41,8 @@ struct BackupErrorLocalizer {
         switch code {
         case .invalidBundleID:
             return NSLocalizedString("The bundle identifier is invalid.", comment: "")
+        case .backupNotFound:
+            return NSLocalizedString("No se encontró el respaldo de esta app donde lo guarda AleStore.", comment: "")
         case .appGroupNotFound(let appGroup):
             if let appGroup = appGroup {
                 return String(format: NSLocalizedString("The app group “%@” could not be found.", comment: ""), appGroup)
@@ -58,6 +60,7 @@ struct BackupError: ALTLocalizedError {
         case invalidBundleID
         case appGroupNotFound(String?)
         case randomError // Used for debugging.
+        case backupNotFound
         
         var errorFailureReason: String {
             return BackupErrorLocalizer.failureReason(for: self)
@@ -70,6 +73,7 @@ struct BackupError: ALTLocalizedError {
             case .invalidBundleID: return 0
             case .appGroupNotFound: return 1
             case .randomError: return 2
+            case .backupNotFound: return 3
             }
         }
         
@@ -78,6 +82,7 @@ struct BackupError: ALTLocalizedError {
             case 0: self = .invalidBundleID
             case 1: self = .appGroupNotFound(nil)
             case 2: self = .randomError
+            case 3: self = .backupNotFound
             default: return nil
             }
         }
@@ -239,7 +244,7 @@ final class BackupEngine: NSObject, Sendable {
     
     private func performBackupCoordinated(temporaryAppBackupDirectory: URL, appBackupDirectory: URL, altstoreAppGroup: String, skipNonCopyable: Bool, progressHandler: (@Sendable (Int64, Int64) -> Void)?, logger: ConsoleLog) throws {
         do {
-            let mainGroupBackupDirectory = temporaryAppBackupDirectory.appendingPathComponent("App")
+            let mainGroupBackupDirectory = temporaryAppBackupDirectory.appendingPathComponent(GruposDeRespaldo.deLaApp)
             try FileManager.default.createDirectory(at: mainGroupBackupDirectory, withIntermediateDirectories: true, attributes: nil)
             
             let documentsDirectory = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
@@ -297,7 +302,10 @@ final class BackupEngine: NSObject, Sendable {
     }
     
     private func restoreBackupCoordinated(appBackupDirectory: URL, altstoreAppGroup: String, skipNonCopyable: Bool, progressHandler: (@Sendable (Int64, Int64) -> Void)?, logger: ConsoleLog) throws {
-        let mainGroupBackupDirectory = appBackupDirectory.appendingPathComponent("App")
+        let mainGroupBackupDirectory = appBackupDirectory.appendingPathComponent(GruposDeRespaldo.deLaApp)
+        // decir que se restauró sin haber encontrado nada hacía que AleStore borrara el respaldo
+        guard FileManager.default.fileExists(atPath: mainGroupBackupDirectory.path) else { throw BackupError(.backupNotFound, context: .accessBackup) }
+        let groupBackups = GruposDeRespaldo.reparto(Bundle.main.appGroups.filter { $0 != altstoreAppGroup }, try FileManager.default.contentsOfDirectory(atPath: appBackupDirectory.path))
         
         let documentsDirectory = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
         let backupDocumentsDirectory = mainGroupBackupDirectory.appendingPathComponent(documentsDirectory.lastPathComponent)
@@ -306,9 +314,8 @@ final class BackupEngine: NSObject, Sendable {
         let backupLibraryDirectory = mainGroupBackupDirectory.appendingPathComponent(libraryDirectory.lastPathComponent)
         
         var totalBytes: Int64 = FileManager.default.directorySize(at: backupDocumentsDirectory) + FileManager.default.directorySize(at: backupLibraryDirectory)
-        for appGroup in Bundle.main.appGroups where appGroup != altstoreAppGroup {
-            let backupAppGroupURL = appBackupDirectory.appendingPathComponent(appGroup)
-            totalBytes += FileManager.default.directorySize(at: backupAppGroupURL)
+        for backup in groupBackups.values {
+            totalBytes += FileManager.default.directorySize(at: appBackupDirectory.appendingPathComponent(backup))
         }
         
         let tracker = CopyProgressTracker(totalBytes: totalBytes, progressHandler: progressHandler)
@@ -316,12 +323,12 @@ final class BackupEngine: NSObject, Sendable {
         try FileManager.default.copyDirectoryContents(at: backupDocumentsDirectory, to: documentsDirectory, options: [], skipNonCopyable: skipNonCopyable, tracker: tracker, logger: logger)
         try FileManager.default.copyDirectoryContents(at: backupLibraryDirectory, to: libraryDirectory, options: [], skipNonCopyable: skipNonCopyable, tracker: tracker, logger: logger)
         
-        for appGroup in Bundle.main.appGroups where appGroup != altstoreAppGroup {
+        for (appGroup, backup) in groupBackups {
             guard let appGroupURL = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroup) else {
                 throw BackupError(.appGroupNotFound(appGroup), context: .readGroupBackup)
             }
             
-            let backupAppGroupURL = appBackupDirectory.appendingPathComponent(appGroup)
+            let backupAppGroupURL = appBackupDirectory.appendingPathComponent(backup)
             try FileManager.default.copyDirectoryContents(at: backupAppGroupURL, to: appGroupURL, options: [], skipNonCopyable: skipNonCopyable, tracker: tracker, logger: logger)
         }
         tracker.complete()

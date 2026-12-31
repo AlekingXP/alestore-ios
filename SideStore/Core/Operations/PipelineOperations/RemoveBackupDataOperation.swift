@@ -41,6 +41,16 @@ final class RemoveBackupDataOperation: BasePipelineOperation<InstallAppOperation
             return true
         }
         
+        // después de restaurar, se borra solo si todo lo que traía tenía dónde volver
+        if self.context.pipelineSteps.contains(where: { $0.step == .restoreAppData }) {
+            let quedan = self.context.sinRestaurar(en: backupDirectoryURL)
+            guard quedan.isEmpty else {
+                debugLog("[RemoveBackupDataOperation] La app quedó sin \(quedan). Su respaldo se conserva.")
+                self.setProgress(100)
+                return false
+            }
+        }
+        
         self.setProgress(60)
         let intent = NSFileAccessIntent.writingIntent(with: backupDirectoryURL, options: [.forDeleting])
         try await self.coordinator.coordinate(with: [intent], queue: self.coordinatorQueue)

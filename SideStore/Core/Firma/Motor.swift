@@ -15,6 +15,9 @@ extension Firma
         
         var errorDescription: String? { [Contrato.errores[self.codigo]?.usuario, self.detalle].compactMap { $0 }.joined(separator: " ") + " (\(self.codigo))" }
         var recoverySuggestion: String? { Contrato.errores[self.codigo]?.recomendacion }
+        
+        /// El motor anterior la firmaría igual, pero para nada: el iPhone la rechaza, la app no vuelve a abrir, o su firmador se cae con ella.
+        var esDefinitivo: Bool { self.codigo.hasPrefix("PROFILE") || ["GROUP-002", "GROUP-010", "ACCOUNT-003", "IPA-006"].contains(self.codigo) }
     }
     
     /// Una app lista para firmar: sus Info.plist ya tienen los identificadores nuevos.
@@ -175,7 +178,7 @@ extension Firma
     private static func piezas(de carpeta: URL) -> [Pieza]
     {
         // un .class de Java empieza igual que un programa de varias arquitecturas: solo cuenta lo que de verdad se deja leer
-        let sirve = { (ruta: String) in Self.leer(carpeta, ruta).map { Programa.pareceUno($0) && Programa($0, comprobar: false) != nil } ?? false }
+        let sirve = { (ruta: String) in Self.leer(carpeta, ruta).map { Programa.pareceUno($0) && !Programa.esObjeto($0) && Programa($0, comprobar: false) != nil } ?? false }
         let (archivos, carpetas) = Self.contenido(de: carpeta)
         
         var salen: [Pieza] = []
@@ -194,12 +197,22 @@ extension Firma
         return salen.sorted { (hondo($1), $0.ruta) < (hondo($0), $1.ruta) } + [Pieza(ruta: "", programa: suyo, esPaquete: true)]
     }
     
+    /// Si uno de los programas de la app no se puede firmar, cuál y por qué. Se mira antes de tocar nada, firme el motor que firme.
+    static func danada(_ carpeta: URL) -> NoSePudo?
+    {
+        return Self.piezas(de: carpeta).lazy.compactMap { p in
+            guard let bytes = Self.leer(carpeta, p.programa) else { return NoSePudo(codigo: "IPA-001", detalle: "No está \(p.programa).") }
+            return Programa.porQueNoSeFirma(bytes).map { NoSePudo(codigo: "IPA-006", detalle: "\(p.programa): \($0).") }
+        }.first
+    }
+    
     /// Firma cada pieza una sola vez. Los permisos van solo en la app y en sus extensiones: Apple no los admite en una biblioteca.
     static func sellar(_ carpeta: URL, p12: Data, permisos: [String: [String: Valor]], avance: (Double) -> Void = { _ in }) throws
     {
         let firmante = CMSSigner(p12Data: p12)
         guard let equipo = firmante.leafCertificate?.organizationalUnit else { throw NoSePudo(codigo: "CERT-002", detalle: "") }
         
+        if let x = Self.danada(carpeta) { throw x }
         let piezas = Self.piezas(de: carpeta)
         for (i, p) in piezas.enumerated()
         {

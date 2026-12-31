@@ -127,7 +127,7 @@ class ClearAppCacheOperation: BaseStandaloneOperation<StandaloneOperationContext
         }
         
         let installedAppBundleIDs = await DatabaseManager.shared.persistentContainer.performBackgroundTask { context in
-            Set(InstalledApp.all(in: context).map { $0.bundleIdentifier })
+            InstalledApp.nombresDeRespaldos(in: context)
         }
         
         let intent = NSFileAccessIntent.writingIntent(with: backupsDirectory, options: [.forDeleting])

@@ -27,23 +27,24 @@ extension Firma
         var nota = ""
     }
     
-    /// ¿Cabe `x` en lo que dice el perfil? El perfil puede terminar en `*`.
+    /// ¿Cabe `x` en lo que dice el perfil? El perfil puede terminar en `*`. Se mira byte por byte, como iOS: para Swift son iguales dos textos con la
+    /// misma tilde escrita de dos formas.
     static func pasa(_ x: String, _ y: String) -> Bool
     {
-        return y == "*" || x == y || (y.hasSuffix("*") && x.hasPrefix(y.dropLast()))
+        return y.utf8.last == UInt8(ascii: "*") ? x.utf8.starts(with: y.utf8.dropLast()) : x.utf8.elementsEqual(y.utf8)
     }
     
     /// ¿El `application-identifier` de un perfil cubre este identificador?
     static func cubre(_ patron: String, _ id: String) -> Bool
     {
-        let sinEquipo = patron.firstIndex(of: ".").map { String(patron[patron.index(after: $0)...]) } ?? patron
-        return sinEquipo.hasSuffix("*") ? id.hasPrefix(sinEquipo.dropLast()) : sinEquipo == id
+        return Self.pasa(id, patron.firstIndex(of: ".").map { String(patron[patron.index(after: $0)...]) } ?? patron)
     }
     
     /// ¿El identificador de una extensión es de esta app? Tiene que ser el de la app, un punto y algo más.
     static func esDe(_ id: String, app: String) -> Bool
     {
-        let (i, a) = (Array(id.lowercased().utf8), Array(app.lowercased().utf8))
+        let minusculas = { (x: String) in x.utf8.map { (65...90).contains($0) ? $0 + 32 : $0 } }
+        let (i, a) = (minusculas(id), minusculas(app))
         return i.count > a.count + 1 && i.starts(with: a) && i[a.count] == UInt8(ascii: ".")
     }
     
@@ -77,11 +78,12 @@ extension Firma
     static func renombres(_ perdidos: [String], pedidos: [String], da: Valor?, sabidos: [String: String] = [:]) -> [Renombre]
     {
         let autorizados = (da?.textos ?? []).filter { !$0.hasSuffix("*") }
-        let saleDe = { (y: String, x: String) in y == x || (y.hasPrefix(x + ".") && y.utf8.count > x.utf8.count + 1) }
+        let mismo = { (y: String, x: String) in y.utf8.elementsEqual(x.utf8) }
+        let saleDe = { (y: String, x: String) in mismo(y, x) || (y.utf8.starts(with: (x + ".").utf8) && y.utf8.count > x.utf8.count + 1) }
         let pedidoDe = { (y: String) in pedidos.filter { saleDe(y, $0) }.max { $0.utf8.count < $1.utf8.count } }
         return perdidos.compactMap { x in
             let sabido = sabidos[x].flatMap { autorizados.contains($0) ? $0 : nil }
-            let suyo = sabido ?? autorizados.filter { $0 != x && pedidoDe($0) == x }.min { $0.utf8.count < $1.utf8.count }
+            let suyo = sabido ?? autorizados.filter { y in !mismo(y, x) && pedidoDe(y).map { mismo($0, x) } == true }.min { $0.utf8.count < $1.utf8.count }
             return suyo.map { Renombre(pedido: x, autorizado: $0) }
         }
     }

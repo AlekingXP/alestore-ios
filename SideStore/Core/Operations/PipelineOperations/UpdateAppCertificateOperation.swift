@@ -38,7 +38,7 @@ final class UpdateAppCertificateOperation: BasePipelineOperation<InstallAppOpera
             }
         } else if let installedApp = self.context.installedApp, let serialNumber = installedApp.certificateSerialNumber {
             debugLog("[UpdateAppCertificateOperation] InstalledApp '\(installedApp.name)' has custom certificate serial: '\(serialNumber)'")
-            if let customCert = CertificateManager.shared.getSignableCertificate(for: serialNumber) {
+            if let customCert = CertificateManager.shared.getSignableCertificate(for: serialNumber), try await self.sirve(customCert) {
                 debugLog("[UpdateAppCertificateOperation] Loaded custom certificate '\(customCert.serialNumber)' for app '\(installedApp.name)'. Setting context.overrideSigningCertificate.")
                 self.context.overrideSigningCertificate = customCert
             } else {
@@ -47,5 +47,12 @@ final class UpdateAppCertificateOperation: BasePipelineOperation<InstallAppOpera
         }
         
         self.setProgress(100)
+    }
+    
+    /// AleStore apunta sola, al abrirse, el certificado con que está firmada. Si es de otra cuenta y ahora se vuelve a firmar con la que está dentro, los
+    /// perfiles serán de esta y no lo traerán: el iPhone rechazaría la app.
+    private func sirve(_ certificado: ALTCertificate) async throws -> Bool {
+        guard self.context.targetAppBundle?.isAltStoreApp == true, let suyo = certificado.data.flatMap(Firma.Certificado.init(der:))?.equipo else { return true }
+        return try await AuthManager.shared.getAuthenticatedTeam().identifier == suyo
     }
 }

@@ -7,9 +7,12 @@ import PackageDescription
 let package = Package(
     name: "motor",
     platforms: [.macOS(.v13), .iOS(.v15)],
-    dependencies: [.package(url: "https://github.com/mahee96/CodeSignKit", revision: "d0c67710fda9a2646b9e829cb2cf443892728371")],
+    dependencies: [
+        .package(url: "https://github.com/mahee96/CodeSignKit", revision: "d0c67710fda9a2646b9e829cb2cf443892728371"),
+        .package(url: "https://github.com/apple/swift-crypto.git", exact: "4.3.1"), // la que ya usa CodeSignKit; en Linux ocupa el sitio de CryptoKit y Security
+    ],
     targets: [
-        .target(name: "Firma", dependencies: [.product(name: "CodeSignKit", package: "CodeSignKit")]),
+        .target(name: "Firma", dependencies: [.product(name: "CodeSignKit", package: "CodeSignKit"), .product(name: "Crypto", package: "swift-crypto"), .product(name: "CryptoExtras", package: "swift-crypto")]),
         .testTarget(name: "FirmaPruebas", dependencies: ["Firma"], resources: [.copy("Contrato"), .copy("Muestras")]),
     ]
 )

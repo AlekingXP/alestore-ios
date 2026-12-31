@@ -174,6 +174,8 @@ final class ResignAppOperation: BasePipelineOperation<InstallAppOperationContext
                                "UTTypeTagSpecification": [:]] as [String : Any]
         
         var exportedUTIs = infoDictionary[Bundle.Info.exportedUTIs] as? [[String: Any]] ?? []
+        // al volver a firmar llega con la de la firma anterior. Sin quitarla, el Info.plist de la app crecía en cada una
+        exportedUTIs.removeAll { $0["UTTypeDescription"] as? String == installedAppUTI["UTTypeDescription"] as? String }
         exportedUTIs.append(installedAppUTI)
         infoDictionary[Bundle.Info.exportedUTIs] = exportedUTIs
         
@@ -193,14 +195,14 @@ final class ResignAppOperation: BasePipelineOperation<InstallAppOperationContext
     private func firmar(_ carpeta: URL, ids: [String: String], team: ALTTeam, certificate: ALTCertificate, profiles: [ALTProvisioningProfile]) async throws -> URL {
         // el siguiente que se firme con este contexto (la app, después de su respaldo) empieza de cero
         defer { self.context.registroDeFirma = Firma.Registro() }
+        if self.context.firmaElRespaldo { try self.context.comprobarAyudante(profiles) }
         
         let encargo = Result { try Firma.encargo(carpeta, ids: ids, context: self.context, certificado: certificate, perfiles: profiles) }
         var resultado: Firma.Resultado?
         if !UserDefaults.standard.usaMotorAnterior {
             do {
                 resultado = try Firma.firmar(encargo.get()) { self.setProgress(40 + Int64($0 * 55)) }
-            } catch let error as Firma.NoSePudo where error.codigo.hasPrefix("PROFILE") || error.codigo == "GROUP-002" {
-                // el motor anterior la firmaría igual: con el perfil de otra parte, que el iPhone rechaza, o a AleStore sin su grupo, y no volvería a abrir
+            } catch let error as Firma.NoSePudo where error.esDefinitivo {
                 throw error
             } catch {
                 self.debugLog("[ResignAppOperation] El motor de AleStore no terminó (\(error)). Firma el anterior.")
@@ -229,6 +231,7 @@ final class ResignAppOperation: BasePipelineOperation<InstallAppOperationContext
     }
     
     private func resignAppBundle(at fileURL: URL, team: ALTTeam, certificate: ALTCertificate, profiles: [ALTProvisioningProfile]) async throws -> URL {
+        if let x = Firma.danada(fileURL) { throw x }
         let signer = ALTSigner(team: team, certificate: certificate)
         try await signer.signApp(at: fileURL, provisioningProfiles: profiles, progress: nil)
         return fileURL

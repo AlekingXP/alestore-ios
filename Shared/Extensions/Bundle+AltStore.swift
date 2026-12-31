@@ -105,13 +105,9 @@ public extension Bundle
 }
 
 public extension String {
+    /// El identificador de AleStore, con o sin el sufijo de la cuenta que la firmó, o el de una parte suya. Que solo lo contenga no basta: a otra app con
+    /// un nombre parecido se le pondría su grupo y, dentro, la llave con que se firma.
     var isAltStoreAppID: Bool {
-        let activeID   = Bundle.Info.activeBundleIdentifier
-        let altstoreID = Bundle.Info.appbundleIdentifier
-        
-        let matchesActiveBundle   = !activeID.isEmpty && self.contains(activeID)
-        let matchesAltStoreBundle = !altstoreID.isEmpty && self.contains(altstoreID)
-        
-        return matchesActiveBundle || matchesAltStoreBundle
+        return [Bundle.Info.activeBundleIdentifier, Bundle.Info.appbundleIdentifier].contains { !$0.isEmpty && (self == $0 || self.hasPrefix($0 + ".")) }
     }
 }

@@ -1,0 +1,734 @@
+import Foundation
+import Testing
+@testable import SideSign
+@testable import SideStore
+
+private let salud = "com.apple.developer.healthkit", casa = "com.apple.developer.homekit", proteccion = "com.apple.developer.default-data-protection"
+
+/// Van de una en una: comparten la carpeta de AleStore, el portal y el iPhone.
+@Suite(.serialized) struct Flujo
+{
+    /// Una app con su widget y un grupo que comparten.
+    private func conWidget(_ m: Mundo, _ id: String = "com.ejemplo.d", grupo: String = "group.com.ejemplo.d", _ mas: [String: Any] = [:]) throws -> ALTApplication
+    {
+        return try m.app(id, [Firma.grupos: [grupo]].merging(mas) { $1 }, [".widget": [Firma.grupos: [grupo]]])
+    }
+    
+    private func codigos(_ c: InstallAppOperationContext) -> [String] { c.informeDeFirma?.hallazgos.map(\.codigo) ?? [] }
+    
+    /// Con qué código se detiene. Nada si no se detiene.
+    private func seDetiene(_ m: Mundo, _ op: AppOperation, _ decide: (InstallAppOperationContext) -> Void = { _ in }) async -> String?
+    {
+        do { try await m.hacer(op, decide: decide); return nil } catch { return (error as? Firma.NoSePudo)?.codigo ?? "\(error)" }
+    }
+    
+    // MARK: Una app con su widget
+    
+    @Test func laAppYSuWidgetComparten() async throws
+    {
+        let m = try Mundo()
+        let c = try await m.hacer(.install(conWidget(m)))
+        let id = "com.ejemplo.d.ABCDE12345"
+        #expect(m.telefono.grupos(id) == [["group.com.ejemplo.d.ABCDE12345"], ["group.com.ejemplo.d.ABCDE12345"]])
+        try m.telefono.escribir(7, desde: id)
+        #expect(m.telefono.leen(id) == [7])
+        // el grupo se registra una vez, aunque lo pidan dos partes, y se dice que cambió de nombre
+        #expect(m.portal.pedidos().filter { $0.hasPrefix("grupo ") } == ["grupo group.com.ejemplo.d.ABCDE12345"])
+        #expect(codigos(c).contains("GROUP-006") && c.informeDeFirma?.instalada == true && c.informeDeFirma?.firmoCon == "alestore")
+    }
+    
+    @Test func volverAFirmarYRenovarNoPierdenNada() async throws
+    {
+        let m = try Mundo()
+        try await m.hacer(.install(conWidget(m, "com.ejemplo.d", [salud: true, casa: true])))
+        let app = m.instaladas[0], id = app.resignedBundleIdentifier, llevaba = m.telefono.permisos(id).keys.sorted()
+        try m.telefono.escribir(3, desde: id)
+        _ = m.portal.pedidos()
+        for paso in [AppOperation.resign(app), .refresh(app), .resign(app), .refresh(app)]
+        {
+            try await m.hacer(paso)
+            try m.telefono.abrir(id)
+            #expect(m.telefono.leen(id) == [3] && m.telefono.permisos(id).keys.sorted() == llevaba, "\(paso)")
+        }
+        #expect(m.instaladas.count == 1 && m.instaladas[0].resignedBundleIdentifier == id)
+        // no se registra nada nuevo: ni identificadores ni grupos
+        #expect(!m.portal.pedidos().contains { $0.hasPrefix("id ") || $0.hasPrefix("grupo ") })
+    }
+    
+    @Test func respaldarYDesactivarConservanLoCompartido() async throws
+    {
+        let m = try Mundo()
+        try await m.hacer(.install(conWidget(m)))
+        let app = m.instaladas[0], id = app.resignedBundleIdentifier
+        try m.telefono.escribir(5, desde: id)
+        try await m.hacer(.backup(app))
+        try m.telefono.abrir(id)
+        #expect(m.telefono.leen(id) == [5])
+        
+        try await m.hacer(.deactivate(app))
+        #expect(m.telefono.apps[id] == nil && m.telefono.compartido.isEmpty)
+        try await m.hacer(.activate(app))
+        try m.telefono.abrir(id)
+        #expect(m.telefono.leen(id) == [5] && m.telefono.grupos(id) == [["group.com.ejemplo.d.ABCDE12345"], ["group.com.ejemplo.d.ABCDE12345"]])
+    }
+    
+    // MARK: Los respaldos son la única copia de lo que tenía una app desactivada
+    
+    @Test func vaciarLaCacheNoBorraRespaldos() async throws
+    {
+        let m = try Mundo()
+        try await m.hacer(.install(conWidget(m)))
+        let app = m.instaladas[0], id = app.resignedBundleIdentifier
+        try m.telefono.escribir(5, desde: id)
+        try m.telefono.guardar(6, en: id)
+        try await m.hacer(.deactivate(app))
+        let deNadie = m.respaldo("com.vieja.QQQQQ77777/App")
+        try FileManager.default.createDirectory(at: deNadie, withIntermediateDirectories: true)
+        try await m.vaciarCache()
+        #expect(!FileManager.default.fileExists(atPath: deNadie.path)) // el de una app que ya no está sí sobra
+        try await m.hacer(.activate(app))
+        try m.telefono.abrir(id)
+        #expect(m.telefono.leen(id) == [5] && m.telefono.guardado(id) == 6)
+        #expect(!FileManager.default.fileExists(atPath: m.respaldo(id).path)) // ya restaurado, se borra
+    }
+    
+    /// Si a alguien ya se le borró, la app entra sin datos, pero entra.
+    @Test func sinRespaldoLaAppSeActivaIgual() async throws
+    {
+        let m = try Mundo()
+        try await m.hacer(.install(conWidget(m)))
+        let app = m.instaladas[0]
+        try await m.hacer(.deactivate(app))
+        try FileManager.default.removeItem(at: m.respaldo(app.resignedBundleIdentifier))
+        try await m.hacer(.activate(app))
+        try m.telefono.abrir(app.resignedBundleIdentifier)
+    }
+    
+    /// El ayudante se firma con la cuenta que está dentro. Si AleStore es de otra, deja el respaldo donde ella no lo ve, y desactivar borraba la app.
+    @Test func conAleStoreDeOtraCuentaNoSeQuitaLaApp() async throws
+    {
+        for anterior in [false, true]
+        {
+            let m = try Mundo()
+            m.grupoDeAleStore = "group.net.ale-king-xp.alestore.QQQQQ77777"
+            UserDefaults.standard.usaMotorAnterior = anterior
+            try await m.hacer(.install(conWidget(m)))
+            let app = m.instaladas[0], id = app.resignedBundleIdentifier
+            try m.telefono.escribir(5, desde: id)
+            for op in [AppOperation.deactivate(app), .backup(app)]
+            {
+                #expect(await seDetiene(m, op) == "GROUP-010", "motor anterior: \(anterior)")
+                try m.telefono.abrir(id)
+                #expect(app.isActive && !m.telefono.esElAyudante(id) && m.telefono.leen(id) == [5])
+            }
+        }
+    }
+    
+    @Test func unPerfilPuestoAManoSinElGrupoDeAleStoreNoDejaElAyudanteEnLugarDeLaApp() async throws
+    {
+        let m = try Mundo()
+        let suyo = try m.cuenta.perfil("com.ejemplo.d", [Firma.grupos: ["group.com.ejemplo.d"]])
+        try await m.hacer(.install(m.app("com.ejemplo.d", [Firma.grupos: ["group.com.ejemplo.d"]]))) { $0.overrideProvisioningProfile = suyo }
+        let app = m.instaladas[0], id = app.resignedBundleIdentifier
+        try m.telefono.guardar(4, en: id)
+        #expect(await seDetiene(m, .deactivate(app)) == "GROUP-010")
+        #expect(!m.telefono.esElAyudante(id) && m.telefono.guardado(id) == 4)
+    }
+    
+    /// Entre desactivarla y activarla, la persona dice que la app es suya y el grupo pasa a llamarse como al principio.
+    @Test func siElGrupoCambiaDeNombreSeRestauraIgual() async throws
+    {
+        let m = try Mundo()
+        try await m.hacer(.install(conWidget(m)))
+        let app = m.instaladas[0], id = app.resignedBundleIdentifier
+        try m.telefono.escribir(7, desde: id)
+        try await m.hacer(.deactivate(app))
+        // lo que hay instalado ya no manda: la app se quitó, y su nombre original está libre
+        try FileManager.default.removeItem(at: InstalledApp.appsDirectoryURL.appendingPathComponent(id).appendingPathComponent("Entitlements"))
+        try Firma.guardar(Firma.Decisiones(partes: [:], gruposOriginales: true), app: id)
+        _ = try m.portal.registrar(grupo: "group.com.ejemplo.d", nombre: "x", m.cuenta.equipo)
+        try await m.hacer(.activate(app))
+        try m.telefono.abrir(id)
+        #expect(m.telefono.grupos(id) == [["group.com.ejemplo.d"], ["group.com.ejemplo.d"]] && m.telefono.leen(id) == [7])
+    }
+    
+    /// Con el motor anterior la app pierde el grupo que se le añadió a mano. Lo que tenía ahí sigue en el respaldo, y su informe lo dice.
+    @Test func loQueNoTieneDondeVolverSigueEnElRespaldo() async throws
+    {
+        let m = try Mundo()
+        let primera = try await m.hacer(.install(m.appSinFirma()))
+        try Firma.apuntarGrupos(de: primera.informeDeFirma!, originales: false)
+        let app = m.instaladas[0], id = app.resignedBundleIdentifier
+        try await m.hacer(.resign(app))
+        try m.telefono.escribir(8, desde: id)
+        let antes = m.telefono.compartido
+        try await m.hacer(.deactivate(app))
+        UserDefaults.standard.usaMotorAnterior = true
+        try await m.hacer(.activate(app))
+        #expect(m.telefono.compartido.isEmpty && FileManager.default.fileExists(atPath: m.respaldo(id).path))
+        #expect(Firma.informes.uno(id)?.hallazgos.contains { $0.codigo == "GROUP-010" } == true)
+        // al volver al motor de AleStore, «Restaurar respaldo» lo devuelve
+        UserDefaults.standard.usaMotorAnterior = false
+        try await m.hacer(.resign(app))
+        try await m.hacer(.restore(app))
+        #expect(m.telefono.compartido == antes && !FileManager.default.fileExists(atPath: m.respaldo(id).path))
+    }
+    
+    // MARK: Un grupo que la app no declara
+    
+    @Test func elGrupoAnadidoAManoEntraYSeRespalda() async throws
+    {
+        let m = try Mundo()
+        let primera = try await m.hacer(.install(m.appSinFirma()))
+        let informe = try #require(primera.informeDeFirma), app = m.instaladas[0], id = app.resignedBundleIdentifier
+        #expect(codigos(primera).contains("GROUP-009") && codigos(primera).contains("ENT-001") && m.telefono.grupos(id) == [[]])
+        let escrito = try #require(informe.gruposEscritos[""]?.first)
+        
+        // «Añadir el grupo y volver a firmar», desde su informe
+        try Firma.apuntarGrupos(de: informe, originales: false)
+        try await m.hacer(.resign(app))
+        #expect(m.telefono.grupos(id)[0].contains(escrito + ".ABCDE12345"))
+        try m.telefono.escribir(8, desde: id)
+        let antes = m.telefono.compartido
+        try await m.hacer(.deactivate(app))
+        try await m.hacer(.activate(app))
+        #expect(m.telefono.compartido == antes)
+        // y sigue ahí en la siguiente firma, sin volver a preguntarlo
+        try await m.hacer(.resign(app))
+        try await m.hacer(.refresh(app))
+        try m.telefono.abrir(id)
+        #expect(m.telefono.compartido == antes)
+    }
+    
+    @Test func unaAppPropiaConservaSuGrupo() async throws
+    {
+        let m = try Mundo()
+        let primera = try await m.hacer(.install(conWidget(m)))
+        let app = m.instaladas[0], id = app.resignedBundleIdentifier
+        try Firma.apuntarGrupos(de: primera.informeDeFirma!, originales: true)
+        let c = try await m.hacer(.resign(app))
+        #expect(m.telefono.grupos(id) == [["group.com.ejemplo.d"], ["group.com.ejemplo.d"]] && codigos(c).contains("GROUP-007"))
+        try m.telefono.escribir(2, desde: id)
+        for anterior in [false, true]
+        {
+            // con el motor anterior también conserva el nombre: con otro, dejaría de ver lo suyo
+            UserDefaults.standard.usaMotorAnterior = anterior
+            for paso in [AppOperation.resign(app), .refresh(app), .backup(app), .deactivate(app), .activate(app)]
+            {
+                try await m.hacer(paso)
+                if case .deactivate = paso { continue }
+                try m.telefono.abrir(id)
+                // después de un respaldo, el motor anterior deja en la app también el grupo de AleStore. Ya lo hacía
+                let suyos = m.telefono.grupos(id).map { $0.filter { !anterior || !$0.contains("alestore") } }
+                #expect(m.telefono.leen(id) == [2] && suyos == [["group.com.ejemplo.d"], ["group.com.ejemplo.d"]], "\(paso), motor anterior: \(anterior)")
+            }
+        }
+    }
+    
+    /// Perder lo añadido a mano es uno de los defectos del motor anterior. Sigue ahí, pero ahora su informe lo dice.
+    @Test func elMotorAnteriorDiceSiPierdeUnGrupo() async throws
+    {
+        let m = try Mundo()
+        let primera = try await m.hacer(.install(m.appSinFirma()))
+        try Firma.apuntarGrupos(de: primera.informeDeFirma!, originales: false)
+        let app = m.instaladas[0]
+        try await m.hacer(.resign(app))
+        #expect(m.telefono.grupos(app.resignedBundleIdentifier) == [["group.com.prueba.indicios.ABCDE12345"]])
+        UserDefaults.standard.usaMotorAnterior = true
+        let c = try await m.hacer(.resign(app))
+        #expect(m.telefono.grupos(app.resignedBundleIdentifier) == [[]] && [.avisos, .falla].contains(c.informeDeFirma!.estado))
+        #expect(c.informeDeFirma!.hallazgos.contains { $0.clave == Firma.grupos }, "\(codigos(c))")
+    }
+    
+    @Test func siElGrupoEsDeOtraPersonaSeDice() async throws
+    {
+        let m = try Mundo()
+        let primera = try await m.hacer(.install(m.appSinFirma()))
+        m.portal.ajenos = Set(primera.informeDeFirma!.gruposEscritos[""]!)
+        try Firma.apuntarGrupos(de: primera.informeDeFirma!, originales: true)
+        let c = try await m.hacer(.resign(m.instaladas[0]))
+        #expect(codigos(c).contains("GROUP-008"))
+        #expect(m.telefono.grupos(m.instaladas[0].resignedBundleIdentifier)[0].allSatisfy { $0.hasSuffix(".ABCDE12345") })
+        try m.telefono.abrir(m.instaladas[0].resignedBundleIdentifier)
+    }
+    
+    // MARK: Lo que Apple da y lo que no
+    
+    @Test func unaCuentaGratuitaRecibeLoSuyoYSeDiceLoQueNo() async throws
+    {
+        let m = try Mundo()
+        let c = try await m.hacer(.install(conWidget(m, "com.ejemplo.d", [salud: true, casa: true, proteccion: "NSFileProtectionComplete", "aps-environment": "production", "com.apple.developer.icloud-services": ["CloudKit"]])))
+        let id = m.instaladas[0].resignedBundleIdentifier, lleva = m.telefono.permisos(id)
+        #expect(lleva[salud] as? Bool == true && lleva[casa] as? Bool == true && lleva[proteccion] as? String == "NSFileProtectionComplete")
+        #expect(lleva["aps-environment"] == nil && lleva["com.apple.developer.icloud-services"] == nil)
+        #expect(Set(c.informeDeFirma!.hallazgos.filter { $0.codigo == "ENT-010" }.compactMap(\.clave)) == ["aps-environment", "com.apple.developer.icloud-services"])
+        try m.telefono.abrir(id)
+    }
+    
+    @Test func unaCuentaDePagoRecibeLosAvisos() async throws
+    {
+        let m = try Mundo(Mundo.dePago)
+        let c = try await m.hacer(.install(conWidget(m, "com.ejemplo.d", ["aps-environment": "production"])))
+        #expect(m.telefono.permisos(m.instaladas[0].resignedBundleIdentifier)["aps-environment"] as? String == "development")
+        #expect(!codigos(c).contains("ENT-010"))
+    }
+    
+    @Test func siAppleRechazaUnaSeActivanLasDemas() async throws
+    {
+        let m = try Mundo()
+        m.portal.rechaza = ["homeKit"]
+        let c = try await m.hacer(.install(conWidget(m, "com.ejemplo.d", [salud: true, casa: true])))
+        let lleva = m.telefono.permisos(m.instaladas[0].resignedBundleIdentifier)
+        #expect(lleva[salud] as? Bool == true && lleva[casa] == nil)
+        #expect(c.informeDeFirma!.hallazgos.contains { $0.codigo == "ENT-011" && $0.clave == casa })
+    }
+    
+    @Test func activadaNoEsAutorizada() async throws
+    {
+        let m = try Mundo()
+        m.portal.calla = ["HK421J6T7P"]
+        let c = try await m.hacer(.install(conWidget(m, "com.ejemplo.d", [salud: true])))
+        #expect(m.telefono.permisos(m.instaladas[0].resignedBundleIdentifier)[salud] == nil)
+        #expect(c.informeDeFirma!.hallazgos.contains { $0.codigo == "ENT-011" && $0.clave == salud })
+    }
+    
+    // MARK: Renovar
+    
+    @Test func unaRenovacionQueLaDejariaSinAbrirSeDetiene() async throws
+    {
+        let m = try Mundo()
+        try await m.hacer(.install(conWidget(m, "com.ejemplo.d", [salud: true])))
+        let app = m.instaladas[0], id = app.resignedBundleIdentifier
+        m.portal.calla = ["HK421J6T7P"]
+        await #expect(throws: Firma.NoSePudo.self) { try await m.hacer(.refresh(app)) }
+        try m.telefono.abrir(id) // sigue con el perfil de antes
+        #expect(Firma.informes.uno(id)?.hallazgos.contains { $0.codigo == "PROFILE-008" } == true)
+        
+        m.portal.calla = []
+        try await m.hacer(.refresh(app))
+        try m.telefono.abrir(id)
+        #expect(Firma.informes.uno(id)?.hallazgos.contains { $0.codigo == "PROFILE-008" } == false)
+    }
+    
+    /// Con otra cuenta, Apple da un perfil para una app que no es la instalada. Darlo por bueno la dejaba sin abrir a los pocos días.
+    @Test func renovarConOtraCuentaNoSeDaPorBueno() async throws
+    {
+        let m = try Mundo()
+        try await m.hacer(.install(conWidget(m)))
+        let app = m.instaladas[0], vence = app.expirationDate
+        try m.telefono.escribir(5, desde: app.resignedBundleIdentifier)
+        _ = m.portal.pedidos()
+        m.cuenta = Mundo.otra
+        for op in [AppOperation.refresh(app), .backup(app), .deactivate(app)] { #expect(await seDetiene(m, op) == "ACCOUNT-003", "\(op)") }
+        #expect(app.expirationDate == vence && m.portal.pedidos().isEmpty)
+        try m.telefono.abrir(app.resignedBundleIdentifier)
+        #expect(m.telefono.leen(app.resignedBundleIdentifier) == [5] && !m.telefono.esElAyudante(app.resignedBundleIdentifier))
+        
+        (m.cuenta, m.portal.dias) = (Mundo.gratuita, 7)
+        try await m.hacer(.refresh(app))
+        #expect(app.expirationDate > vence)
+    }
+    
+    @Test func conElIdentificadorSinElEquipoSigueSiendoLaMisma() async throws
+    {
+        let m = try Mundo()
+        try await m.hacer(.install(conWidget(m), customBundleIdentifier: "com.mia.sola")) { $0.appendTeamID = false }
+        let app = m.instaladas[0], id = "com.mia.sola"
+        #expect(app.resignedBundleIdentifier == id)
+        try m.telefono.escribir(3, desde: id)
+        for op in [AppOperation.refresh(app), .resign(app), .backup(app), .deactivate(app), .activate(app), .refresh(app)]
+        {
+            let vence = app.expirationDate
+            m.portal.dias += 1
+            try await m.hacer(op)
+            #expect(m.instaladas.count == 1 && app.resignedBundleIdentifier == id && Set(m.telefono.apps.keys).isSubset(of: [id]), "\(op)")
+            if case .refresh = op { #expect(app.expirationDate > vence) }
+            if app.isActive { #expect(m.telefono.leen(id) == [3], "\(op)") }
+        }
+    }
+    
+    /// Una app firmada con un certificado que dura meses, cuando su perfil ya no está guardado: no hay nada que renovar, ni que estropear.
+    @Test func conUnCertificadoDeFueraSoloSeAvisaSiEstaPorVencer() async throws
+    {
+        for (dias, codigo) in [(200.0, nil), (3.0, "ACCOUNT-003")] as [(Double, String?)]
+        {
+            let m = try Mundo()
+            let suyo = try Mundo.dePago.perfil("com.ejemplo.d", [Firma.grupos: ["group.com.ejemplo.d"]], dias: dias)
+            try await m.hacer(.install(m.app("com.ejemplo.d", [Firma.grupos: ["group.com.ejemplo.d"]]))) { $0.overrideProvisioningProfile = suyo }
+            let app = m.instaladas[0]
+            #expect(m.telefono.permisos("com.ejemplo.d")["com.apple.developer.team-identifier"] as? String == "PPPPP55555")
+            ProfileManager.shared.guardados = [:]
+            #expect(await seDetiene(m, .refresh(app)) == codigo)
+            #expect(app.expirationDate == suyo.expirationDate && m.portal.pedidos().isEmpty)
+            try m.telefono.abrir("com.ejemplo.d")
+        }
+    }
+    
+    /// El que se elige a mano no pasa por el portal: hay que mirarlo igual antes de renovar con él.
+    @Test func renovarConUnPerfilPuestoAMano() async throws
+    {
+        let m = try Mundo()
+        let bueno = try m.cuenta.perfil("com.ejemplo.d", [salud: true]), pobre = try m.cuenta.perfil("com.ejemplo.d", [:]), ajeno = try m.cuenta.perfil("com.ejemplo.otra", [salud: true])
+        let vencido = try m.cuenta.perfil("com.ejemplo.d", [salud: true], dias: -1)
+        try await m.hacer(.install(m.app("com.ejemplo.d", [salud: true]))) { $0.overrideProvisioningProfile = bueno }
+        let app = m.instaladas[0]
+        for (perfil, codigo) in [(bueno, nil), (pobre, "PROFILE-008"), (ajeno, "PROFILE-001"), (vencido, "PROFILE-003"), (bueno, nil)] as [(ALTProvisioningProfile, String?)]
+        {
+            (ProfileManager.shared.guardados[perfil.uuid], ProfileManager.shared.asignados[app.bundleIdentifier]) = (perfil, perfil.uuid)
+            #expect(await seDetiene(m, .refresh(app)) == codigo)
+            try m.telefono.abrir("com.ejemplo.d")
+        }
+        #expect(Firma.informes.uno("com.ejemplo.d")?.hallazgos.contains { $0.codigo.hasPrefix("PROFILE-008") || $0.codigo == "PROFILE-001" } == false)
+    }
+    
+    @Test func siElGrupoSeBorroDeLaCuentaRenovarLoRepone() async throws
+    {
+        let m = try Mundo()
+        try await m.hacer(.install(conWidget(m)))
+        let app = m.instaladas[0], id = app.resignedBundleIdentifier
+        try m.telefono.escribir(4, desde: id)
+        m.portal.borrar(grupo: "group.com.ejemplo.d.ABCDE12345", m.cuenta.equipo)
+        try await m.hacer(.refresh(app))
+        try m.telefono.abrir(id)
+        #expect(m.telefono.leen(id) == [4])
+    }
+    
+    @Test func renovarNoPideNadaPorUnaExtensionQuitada() async throws
+    {
+        let m = try Mundo()
+        let app = try m.app("com.ejemplo.d", [Firma.grupos: ["group.com.ejemplo.d"]], [".widget": [Firma.grupos: ["group.com.ejemplo.d"]], ".aviso": [:]])
+        m.quita = { $0.bundleIdentifier.hasSuffix(".aviso") }
+        let c = try await m.hacer(.install(app))
+        #expect(c.informeDeFirma!.hallazgos.contains { $0.codigo == "IPA-004" && $0.parte.contains("aviso") })
+        #expect(!m.portal.pedidos().contains { $0.hasSuffix(".aviso") })
+        try await m.hacer(.refresh(m.instaladas[0]))
+        #expect(!m.portal.pedidos().contains { $0.hasSuffix(".aviso") })
+        try m.telefono.abrir(m.instaladas[0].resignedBundleIdentifier)
+    }
+    
+    @Test func renovarlasTodasALaVez() async throws
+    {
+        let m = try Mundo()
+        for n in 1 ... 4 { try await m.hacer(.install(conWidget(m, "com.ejemplo.a\(n)", grupo: "group.com.ejemplo.comun", [salud: true]))) }
+        try m.telefono.escribir(5, desde: m.instaladas[0].resignedBundleIdentifier)
+        let comun = SharedPipelineContext()
+        for _ in 0 ..< 3
+        {
+            try await withThrowingTaskGroup(of: Void.self) { g in
+                for app in m.instaladas { g.addTask { try await m.hacer(.refresh(app), comun: comun) } }
+                try await g.waitForAll()
+            }
+        }
+        for app in m.instaladas
+        {
+            try m.telefono.abrir(app.resignedBundleIdentifier)
+            #expect(m.telefono.leen(app.resignedBundleIdentifier) == [5]) // las cuatro usan el mismo grupo
+        }
+    }
+    
+    @Test func siElIPhoneLaRechazaElInformeDiceQueContesto() async throws
+    {
+        let m = try Mundo()
+        m.telefono.rechaza = "ApplicationVerificationFailed: 0xe8008012 (This provisioning profile cannot be installed on this device.)"
+        let error = await #expect(throws: (any Error).self) { try await m.hacer(.install(conWidget(m))) }
+        #expect(error?.localizedDescription.contains("PROFILE-006") == true)
+        let x = Firma.informes.uno("com.ejemplo.d.ABCDE12345")
+        #expect(x?.instalada != true && x?.hallazgos.contains { $0.codigo == "PROFILE-006" } == true)
+    }
+    
+    /// Con algo dentro que no se deja leer, el motor nuevo no puede ni preparar la firma. La hace el anterior, y tiene que constar.
+    @Test func siFirmaElAnteriorPorUnFalloQuedaInforme() async throws
+    {
+        let m = try Mundo()
+        let app = try conWidget(m)
+        let rota = app.fileURL.appendingPathComponent("PlugIns/rota.appex")
+        try FileManager.default.createDirectory(at: rota, withIntermediateDirectories: true)
+        try Data("no es una lista".utf8).write(to: rota.appendingPathComponent("Info.plist"))
+        await #expect(throws: (any Error).self) { try await m.hacer(.install(app)) }
+        let x = Firma.informes.uno("com.ejemplo.d.ABCDE12345")
+        #expect(x?.firmoCon == "anterior" && x?.hallazgos.contains { $0.codigo == "VERIFY-007" } == true && x?.instalada != true)
+    }
+    
+    // MARK: El mismo nombre de grupo para todas las partes
+    
+    @Test func muchasExtensionesALaVezQuedanConElMismoGrupo() async throws
+    {
+        for _ in 0 ..< 5
+        {
+            let m = try Mundo()
+            let grupo = [Firma.grupos: ["group.com.ejemplo.d", "group.com.ejemplo.d.otro"]]
+            try await m.hacer(.install(m.app("com.ejemplo.d", grupo, Dictionary(uniqueKeysWithValues: (1 ... 6).map { (".e\($0)", grupo) }))))
+            let grupos = m.telefono.grupos(m.instaladas[0].resignedBundleIdentifier)
+            #expect(grupos.count == 7 && Set(grupos) == [["group.com.ejemplo.d.ABCDE12345", "group.com.ejemplo.d.otro.ABCDE12345"]])
+            #expect(m.portal.pedidos().filter { $0.hasPrefix("grupo ") }.count == 2)
+        }
+    }
+    
+    @Test func unaExtensionNuevaAlActualizarQuedaConElGrupoDeLaApp() async throws
+    {
+        let m = try Mundo()
+        try await m.hacer(.install(conWidget(m, "com.Ejemplo.D", grupo: "group.com.ejemplo.d"))) // solo cambian las mayúsculas: se le corrige el nombre
+        let app = m.instaladas[0], id = app.resignedBundleIdentifier
+        try m.telefono.escribir(6, desde: id)
+        let grupo = [Firma.grupos: ["group.com.ejemplo.d"]]
+        try await m.hacer(.update(m.app("com.Ejemplo.D", grupo, [".widget": grupo, ".nueva": grupo])))
+        #expect(m.instaladas.count == 1 && Set(m.telefono.grupos(id)).count == 1 && m.telefono.leen(id) == [6, 6])
+    }
+    
+    @Test func unaExtensionEnExtensionsTambienTieneSuPerfil() async throws
+    {
+        let m = try Mundo()
+        let grupo = [Firma.grupos: ["group.com.ejemplo.d"]]
+        try await m.hacer(.install(m.app("com.ejemplo.d", grupo, [".ajustes": grupo], carpeta: "Extensions")))
+        let id = m.instaladas[0].resignedBundleIdentifier
+        try m.telefono.escribir(1, desde: id)
+        #expect(m.telefono.leen(id) == [1])
+    }
+    
+    // MARK: Lo que la persona decide al instalar
+    
+    @Test func loQueQuitaAManoNoVuelveNiSePide() async throws
+    {
+        let m = try Mundo()
+        let app = try conWidget(m, "com.ejemplo.d", [salud: true, casa: true])
+        try await m.hacer(.install(app)) { c in
+            let suyos = Firma.Valor.diccionario(c.targetAppBundle!.entitlements)
+            c.decisiones = Firma.Decisiones(partes: ["com.ejemplo.d": Firma.AMano(de: suyos, a: suyos.filter { $0.key != casa })])
+        }
+        let instalada = m.instaladas[0], id = instalada.resignedBundleIdentifier
+        for paso in [AppOperation.resign(instalada), .refresh(instalada), .backup(instalada)] { try await m.hacer(paso) }
+        #expect(m.telefono.permisos(id)[casa] == nil && m.telefono.permisos(id)[salud] as? Bool == true)
+        #expect(!m.portal.pedidos().contains { $0.contains("homeKit=true") })
+    }
+    
+    @Test func conOtroIdentificadorTodoVaJunto() async throws
+    {
+        let m = try Mundo()
+        try await m.hacer(.install(conWidget(m), customBundleIdentifier: "com.mia.copia"))
+        let app = m.instaladas[0], id = app.resignedBundleIdentifier
+        #expect(id == "com.mia.copia.ABCDE12345" && app.appExtensions.map(\.resignedBundleIdentifier) == ["com.mia.copia.ABCDE12345.widget"])
+        try m.telefono.escribir(1, desde: id)
+        for paso in [AppOperation.resign(app), .refresh(app), .backup(app), .refresh(app)]
+        {
+            try await m.hacer(paso)
+            try m.telefono.abrir(id)
+            #expect(m.telefono.leen(id) == [1], "\(paso)")
+        }
+    }
+    
+    @Test func conUnPerfilComodinPuestoAMano() async throws
+    {
+        let m = try Mundo()
+        let comodin = try m.cuenta.perfil("*", [Firma.grupos: ["group.com.ejemplo.d"]])
+        try await m.hacer(.install(conWidget(m))) { $0.overrideProvisioningProfile = comodin }
+        try m.telefono.escribir(1, desde: "com.ejemplo.d")
+        #expect(m.telefono.leen("com.ejemplo.d") == [1] && m.portal.pedidos().isEmpty)
+    }
+    
+    @Test func elLlaveroCompartidoPasaALaCuentaNueva() async throws
+    {
+        let m = try Mundo()
+        let llavero = ["keychain-access-groups": ["ZZZZZ99999.com.ejemplo.d", "ZZZZZ99999.com.ejemplo.comun"]]
+        try await m.hacer(.install(m.app("com.ejemplo.d", llavero, [".widget": llavero])))
+        #expect(m.telefono.permisos("com.ejemplo.d.ABCDE12345")["keychain-access-groups"] as? [String] == ["ABCDE12345.com.ejemplo.d", "ABCDE12345.com.ejemplo.comun"])
+    }
+    
+    // MARK: Quien ya tenía apps instaladas con la AleStore de antes
+    
+    /// Aquella versión guardaba los permisos del perfil, no los de la firma, y no dejaba informe.
+    @Test func lasAppsDeLaVersionAnteriorSiguenIgual() async throws
+    {
+        for primero in ["renovar", "firmar", "respaldar"]
+        {
+            let m = try Mundo()
+            UserDefaults.standard.usaMotorAnterior = true
+            try await m.hacer(.install(conWidget(m)))
+            let app = m.instaladas[0], id = app.resignedBundleIdentifier
+            for p in m.telefono.apps[id]!
+            {
+                let sitio = app.directoryURL.appendingPathComponent("Entitlements/\(p.id).plist")
+                try PropertyListSerialization.data(fromPropertyList: p.perfil.entitlements, format: .xml, options: 0).write(to: sitio)
+            }
+            Firma.informes.borrar(id)
+            try m.telefono.escribir(7, desde: id)
+            
+            UserDefaults.standard.usaMotorAnterior = false
+            for paso in [primero == "renovar" ? AppOperation.refresh(app) : primero == "firmar" ? .resign(app) : .backup(app), .refresh(app), .resign(app), .refresh(app)]
+            {
+                try await m.hacer(paso)
+                try m.telefono.abrir(id)
+                #expect(m.telefono.leen(id) == [7], "\(primero), \(paso)")
+            }
+            #expect(m.portal.pedidos().filter { $0.hasPrefix("grupo group.com") }.count == 1)
+        }
+    }
+    
+    /// Firmar muchas veces no puede ir engordando el Info.plist de la app.
+    @Test func firmarMuchasVecesNoEngordaLaApp() async throws
+    {
+        let m = try Mundo()
+        try await m.hacer(.install(conWidget(m)))
+        let app = m.instaladas[0]
+        func declarados() -> Int { (ALTApplication(fileURL: m.telefono.carpetas[app.resignedBundleIdentifier]!)?.infoPlist["UTExportedTypeDeclarations"] as? [Any])?.count ?? 0 }
+        let antes = declarados()
+        for _ in 0 ..< 3 { try await m.hacer(.resign(app)) }
+        #expect(declarados() == antes)
+    }
+    
+    // MARK: AleStore
+    
+    @Test func aleStoreConOtraCuentaConservaUnGrupoSuyo() async throws
+    {
+        let m = try Mundo(Mundo.otra)
+        let grupo = [Firma.grupos: ["group.net.ale-king-xp.alestore.ABCDE12345"]] // la copia de quien la tenía firmada con otra cuenta
+        try await m.hacer(.install(m.app("net.ale-king-xp.alestore", grupo, [".AltWidget": grupo])))
+        let id = "net.ale-king-xp.alestore.QQQQQ77777"
+        try m.telefono.abrir(id)
+        #expect(Set(m.telefono.grupos(id)) == [["group.net.ale-king-xp.alestore.QQQQQ77777"]])
+    }
+    
+    @Test func aleStoreSeActualizaYSeRenueva() async throws
+    {
+        let m = try Mundo()
+        let grupo = [Firma.grupos: ["group.net.ale-king-xp.alestore"]]
+        let paquete = try m.app("net.ale-king-xp.alestore", [Firma.grupos: grupo[Firma.grupos]!, salud: true], [".AltWidget": grupo])
+        for _ in 0 ..< 2 { try await m.hacer(.install(paquete)) }
+        let app = m.instaladas[0], id = app.resignedBundleIdentifier
+        #expect(m.instaladas.count == 1)
+        for paso in [AppOperation.refresh(app), .resign(app), .refresh(app)] { try await m.hacer(paso); try m.telefono.abrir(id) }
+        UserDefaults.standard.usaMotorAnterior = true
+        for paso in [AppOperation.resign(app), .refresh(app)] { try await m.hacer(paso); try m.telefono.abrir(id) }
+    }
+    
+    @Test func aleStoreSinSuGrupoNoSeInstala() async throws
+    {
+        let m = try Mundo()
+        let grupo = [Firma.grupos: ["group.net.ale-king-xp.alestore"]]
+        try await m.hacer(.install(m.app("net.ale-king-xp.alestore", grupo)))
+        m.portal.calla = ["APG3427HIY"]
+        await #expect(throws: Firma.NoSePudo.self) { try await m.hacer(.install(m.app("net.ale-king-xp.alestore", grupo))) }
+        try m.telefono.abrir("net.ale-king-xp.alestore.ABCDE12345") // sigue la de antes
+    }
+    
+    /// Un paquete de AleStore sin firma no declara nada. Sin su grupo, ni ella ni su widget encuentran las apps.
+    @Test func aleStoreSinFirmaRecibeSuGrupo() async throws
+    {
+        let m = try Mundo(Mundo.otra)
+        let app = try m.app("net.ale-king-xp.alestore", [:], [".AltWidget": [:]])
+        try await m.hacer(.install(app))
+        let id = "net.ale-king-xp.alestore.QQQQQ77777"
+        try m.telefono.abrir(id)
+        #expect(m.telefono.grupos(id) == [["group.net.ale-king-xp.alestore.QQQQQ77777"], ["group.net.ale-king-xp.alestore.QQQQQ77777"]])
+    }
+    
+    @Test func aleStorePuestaPorOtraHerramienta() async throws
+    {
+        // con la misma cuenta: se renueva, y si Apple deja de dar algo que lleva, se dice aunque no haya informe suyo
+        let m = try Mundo()
+        let app = try m.ponerAleStore(con: Mundo.gratuita, [salud: true]), id = app.resignedBundleIdentifier
+        let vence = app.expirationDate
+        m.portal.dias = 7
+        try await m.hacer(.refresh(app))
+        try m.telefono.abrir(id)
+        #expect(app.expirationDate > vence)
+        m.portal.calla = ["HK421J6T7P"]
+        #expect(await seDetiene(m, .refresh(app)) == "PROFILE-008")
+        try m.telefono.abrir(id)
+        
+        // con el certificado de otra, que dura meses: no hay nada que renovar, y su fecha sigue siendo la suya
+        let n = try Mundo()
+        let deFuera = try n.ponerAleStore(con: Mundo.dePago, dias: 200), suya = deFuera.expirationDate
+        try await n.hacer(.refresh(deFuera))
+        #expect(deFuera.expirationDate == suya && n.portal.pedidos().isEmpty)
+    }
+    
+    /// AleStore apunta sola el certificado con que está firmada. Al volver a firmarla con otra cuenta, el viejo no vale: los perfiles son de la nueva.
+    @Test func aleStoreSeVuelveAFirmarConLaCuentaNueva() async throws
+    {
+        let m = try Mundo()
+        let app = try m.ponerAleStore(con: Mundo.gratuita)
+        m.cuenta = Mundo.otra
+        let c = try await m.hacer(.resign(app)), id = "net.ale-king-xp.alestore.QQQQQ77777"
+        #expect(c.informeDeFirma?.bien == true)
+        try m.telefono.abrir(id)
+        #expect(m.telefono.permisos(id)["com.apple.developer.team-identifier"] as? String == "QQQQQ77777")
+    }
+    
+    /// Con que su identificador contenga el de AleStore no basta: a esa app se le ponía dentro la llave con que se firma.
+    @Test func unaAppConUnNombreParecidoNoEsAleStore() async throws
+    {
+        let m = try Mundo()
+        for id in ["com.otra.net.ale-king-xp.alestore", "net.ale-king-xp.alestorefalsa"]
+        {
+            try await m.hacer(.install(m.app(id, [:])))
+            let suya = id + ".ABCDE12345"
+            #expect(m.telefono.grupos(suya) == [[]] && !FileManager.default.fileExists(atPath: m.telefono.carpetas[suya]!.appendingPathComponent("ALTCertificate.p12").path), "\(id)")
+        }
+    }
+    
+    // MARK: Cambiar de cuenta, y volver al motor anterior
+    
+    @Test func alEntrarConOtraCuentaSeVuelveAFirmarParaElla() async throws
+    {
+        let m = try Mundo()
+        try await m.hacer(.install(conWidget(m)))
+        m.cuenta = Mundo.otra
+        try await m.hacer(.install(conWidget(m)))
+        let id = "com.ejemplo.d.QQQQQ77777"
+        try m.telefono.escribir(9, desde: id)
+        #expect(m.telefono.leen(id) == [9])
+    }
+    
+    @Test func conElMotorAnteriorTodoSigueAbriendo() async throws
+    {
+        let m = try Mundo()
+        try await m.hacer(.install(conWidget(m, "com.ejemplo.d", [salud: true])))
+        let app = m.instaladas[0], id = app.resignedBundleIdentifier
+        try m.telefono.escribir(3, desde: id)
+        UserDefaults.standard.usaMotorAnterior = true
+        // renovar no firma: el perfil tiene que traer lo que la app ya lleva, HealthKit incluido
+        try await m.hacer(.refresh(app))
+        try m.telefono.abrir(id)
+        for paso in [AppOperation.backup(app), .resign(app), .refresh(app), .deactivate(app), .activate(app)]
+        {
+            let c = try await m.hacer(paso)
+            if case .deactivate = paso { continue }
+            try m.telefono.abrir(id)
+            #expect(m.telefono.leen(id) == [3], "\(paso)")
+            if case .resign = paso { #expect(c.informeDeFirma?.firmoCon == "anterior") }
+        }
+        // y de vuelta
+        UserDefaults.standard.usaMotorAnterior = false
+        try await m.hacer(.resign(app))
+        #expect(m.telefono.leen(id) == [3])
+    }
+    
+    /// Un paquete de verdad por todos los pasos: ALESTORE_IPA_REAL=ruta. La cuenta, el portal y el iPhone siguen siendo de mentira.
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["ALESTORE_IPA_REAL"] != nil)) func unPaqueteDeVerdad() async throws
+    {
+        let m = try Mundo()
+        let sitio = Mundo.raiz.appendingPathComponent("llegan/real")
+        #expect(try Taller.corre(["unzip", "-q", ProcessInfo.processInfo.environment["ALESTORE_IPA_REAL"]!, "Payload/*", "-d", sitio.path]).bien)
+        let carpeta = sitio.appendingPathComponent("Payload")
+        let app = ALTApplication(fileURL: carpeta.appendingPathComponent(try FileManager.default.contentsOfDirectory(atPath: carpeta.path).first { $0.hasSuffix(".app") }!))!
+        let c = try await m.hacer(.install(app))
+        let instalada = m.instaladas[0], id = instalada.resignedBundleIdentifier, grupos = m.telefono.grupos(id)
+        print("\(app.name) \(app.version): \(grupos.count) partes con perfil, \(c.informeDeFirma!.partes.count) programas, \(codigos(c))")
+        var pasos = [AppOperation.resign(instalada), .refresh(instalada), .resign(instalada)]
+        if !app.isAltStoreApp { pasos += [.backup(instalada), .deactivate(instalada), .activate(instalada), .refresh(instalada)] }
+        for paso in pasos
+        {
+            try await m.hacer(paso)
+            if case .deactivate = paso { continue }
+            try m.telefono.abrir(id)
+            #expect(m.telefono.grupos(id) == grupos, "\(paso)")
+        }
+    }
+    
+    /// La última: cada firma de las de antes la revisó también el motor de la tienda. Donde no dijeran lo mismo, esa prueba ya habría fallado.
+    @Test func losDosMotoresDijeronLoMismo()
+    {
+        print("Firmas de la app revisadas también por el motor de la tienda: \(Mundo.revisadas)")
+        #expect(ProcessInfo.processInfo.environment["ALESTORE_NUCLEO"] == nil || Mundo.revisadas > 0)
+    }
+}

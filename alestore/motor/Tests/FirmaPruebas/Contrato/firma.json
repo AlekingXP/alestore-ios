@@ -743,6 +743,16 @@
    "usuario": "El código de la app nombra un grupo que la app no declara."
   },
   {
+   "codigo": "GROUP-010",
+   "componente": "perfil",
+   "gravedad": "grave",
+   "motor": "aparato",
+   "origen": "sidestore",
+   "recomendacion": "Firmar AleStore y la app con la misma cuenta. El respaldo no se borra.",
+   "tecnica": "El ayudante de respaldos no llevaría el grupo de la AleStore que está instalada, o la app quedó sin un grupo cuyos datos están en el respaldo. Pasa al cambiar de cuenta o de perfil.",
+   "usuario": "El respaldo usa un grupo que esta firma no tiene."
+  },
+  {
    "codigo": "PROFILE-001",
    "componente": "perfil",
    "gravedad": "grave",
@@ -843,6 +853,16 @@
    "usuario": "Tu cuenta de Apple llegó al límite de apps activas."
   },
   {
+   "codigo": "ACCOUNT-003",
+   "componente": "cuenta",
+   "gravedad": "grave",
+   "motor": "aparato",
+   "origen": "apple",
+   "recomendacion": "Entrar con la cuenta con que se firmó, o volver a firmarla con esta: queda como otra app, sin los datos de la primera.",
+   "tecnica": "El equipo de su firma no es el de la cuenta que está dentro. Un perfil de otra cuenta no renueva esa app, y un ayudante de respaldos firmado con otra no puede ocupar su lugar.",
+   "usuario": "La app instalada está firmada con otra cuenta de Apple."
+  },
+  {
    "codigo": "CERT-001",
    "componente": "certificado",
    "gravedad": "grave",
@@ -911,6 +931,16 @@
    "recomendacion": "La app principal puede funcionar igual. Si el iPhone la rechaza, usar una versión sin esa parte.",
    "tecnica": "Lleva una app de reloj, un App Clip u otra app anidada. Ese programa necesitaría su propio identificador y su propio perfil, y este motor no se los pide a Apple.",
    "usuario": "La app trae otra app dentro."
+  },
+  {
+   "codigo": "IPA-006",
+   "componente": "paquete",
+   "gravedad": "grave",
+   "motor": "ambos",
+   "origen": "paquete",
+   "recomendacion": "Conseguir otra copia de la app: esta se dañó al bajarla o al modificarla.",
+   "tecnica": "Los largos de su cabecera no cuadran, su firma está fuera de sitio, o no queda hueco en la cabecera para ponerle una. Firmarlo escribiría encima de su código.",
+   "usuario": "Un programa de la app está dañado."
   },
   {
    "codigo": "CERT-003",
