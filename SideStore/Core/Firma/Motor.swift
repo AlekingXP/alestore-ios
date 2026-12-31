@@ -168,7 +168,7 @@ extension Firma
 
 extension Firma
 {
-    private struct Pieza
+    struct Pieza: Sendable
     {
         /// La carpeta del paquete, o la ruta del programa si va suelto.
         let ruta: String
@@ -176,46 +176,72 @@ extension Firma
         let esPaquete: Bool
     }
     
-    /// Lo que lleva firma propia dentro de la app, de lo más hondo a lo de fuera. La app va al final: sella todo lo demás.
-    private static func piezas(de carpeta: URL) -> [Pieza]
+    /// Lo que lleva firma propia dentro de la app, de lo más hondo a lo de fuera: la app va al final y sella todo lo demás. Y lo que tendría que llevarla y
+    /// no se puede firmar, con el porqué. Cada programa se abre una vez, y solo su cabecera.
+    static func piezas(de carpeta: URL) -> (piezas: [Pieza], rotas: [Hallazgo])
     {
-        // un .class de Java empieza igual que un programa de varias arquitecturas: solo cuenta lo que de verdad se deja leer
-        let sirve = { (ruta: String) in Self.leer(carpeta, ruta).map { Programa.pareceUno($0) && !Programa.esObjeto($0) && Programa($0, comprobar: false) != nil } ?? false }
         let (archivos, carpetas) = Self.contenido(de: carpeta)
+        var (salen, rotas, conPaquete): ([Pieza], [Hallazgo], Set<String>) = ([], [], [])
         
-        var salen: [Pieza] = []
-        var conPaquete: Set<String> = []
-        for ruta in carpetas where Constants.bundleExtensions.contains((ruta as NSString).pathExtension.lowercased())
+        /// ¿Es un programa, y por qué no se puede firmar? Un .o y una biblioteca para compilar son datos, aunque empiecen igual.
+        func mirar(_ ruta: String) -> (esUno: Bool, porque: String?)
         {
-            guard let nombre = MachOParser.findExecutable(at: carpeta.appendingPathComponent(ruta))?.lastPathComponent, sirve(ruta + "/" + nombre) else { continue }
-            salen.append(Pieza(ruta: ruta, programa: ruta + "/" + nombre, esPaquete: true))
-            conPaquete.insert(ruta + "/" + nombre)
+            guard Self.pareceUnPrograma(carpeta.path + "/" + ruta), let bytes = Self.leer(carpeta, ruta), !Programa.esObjeto(bytes), !Programa.esParaCompilar(bytes) else { return (false, nil) }
+            return (true, Programa.porQueNoSeFirma(bytes))
         }
-        let suyo = MachOParser.findExecutable(at: carpeta)?.lastPathComponent ?? ""
-        conPaquete.insert(suyo)
-        for ruta in archivos where !conPaquete.contains(ruta) && sirve(ruta) { salen.append(Pieza(ruta: ruta, programa: ruta, esPaquete: false)) }
         
-        let hondo = { (p: Pieza) in p.ruta.utf8.filter { $0 == UInt8(ascii: "/") }.count }
-        return salen.sorted { (hondo($1), $0.ruta) < (hondo($0), $1.ruta) } + [Pieza(ruta: "", programa: suyo, esPaquete: true)]
+        for ruta in [""] + carpetas
+        {
+            let tipo = ruta.isEmpty ? "app" : ruta.tipo.lowercased(), raiz = ruta.isEmpty ? "" : ruta + "/"
+            guard Constants.bundleExtensions.contains(tipo) else { continue }
+            let declarado = Self.leer(carpeta, raiz + "Info.plist").flatMap(Valor.diccionario(plist:))?["CFBundleExecutable"]?.comoTexto
+            // si no dice cuál es, el que se llama como su carpeta
+            let nombre = declarado ?? (ruta.isEmpty ? carpeta.lastPathComponent : ruta).sinTipo
+            let programa = raiz + nombre, x = nombre.isEmpty || nombre.contains("/") ? (esUno: false, porque: nil) : mirar(programa)
+            if x.esUno { conPaquete.insert(programa) }
+            if x.esUno, x.porque == nil { salen.append(Pieza(ruta: ruta, programa: programa, esPaquete: true)); continue }
+            
+            // a una app y a una extensión no les puede faltar; a una biblioteca, si dice cuál es. Un .bundle muchas veces nombra uno que no trae
+            guard x.esUno || ["app", "appex"].contains(tipo) || (tipo == "framework" && declarado != nil) else { continue }
+            let hay = access(carpeta.path + "/" + programa, F_OK) == 0
+            rotas.append(Hallazgo(ruta.isEmpty && !hay ? "IPA-001" : "IPA-006", parte: ruta, detalle: "\(programa): \(x.porque ?? (hay ? "no es un programa de iPhone" : "no está"))."))
+        }
+        for ruta in archivos where !conPaquete.contains(ruta)
+        {
+            let x = mirar(ruta)
+            if let porque = x.porque { rotas.append(Hallazgo("IPA-006", parte: ruta, detalle: "\(ruta): \(porque).")) } else if x.esUno { salen.append(Pieza(ruta: ruta, programa: ruta, esPaquete: false)) }
+        }
+        let hondo = { (p: Pieza) in p.ruta.isEmpty ? -1 : p.ruta.utf8.filter { $0 == UInt8(ascii: "/") }.count }
+        return (salen.sorted { (hondo($1), $0.ruta) < (hondo($0), $1.ruta) }, rotas)
     }
     
     /// Si uno de los programas de la app no se puede firmar, cuál y por qué. Se mira antes de tocar nada, firme el motor que firme.
-    static func danada(_ carpeta: URL) -> NoSePudo?
+    static func danada(_ carpeta: URL) -> NoSePudo? { Self.danada(Self.piezas(de: carpeta).rotas) }
+    
+    private static func danada(_ rotas: [Hallazgo]) -> NoSePudo?
     {
-        return Self.piezas(de: carpeta).lazy.compactMap { p in
-            guard let bytes = Self.leer(carpeta, p.programa) else { return NoSePudo(codigo: "IPA-001", detalle: "No está \(p.programa).") }
-            return Programa.porQueNoSeFirma(bytes).map { NoSePudo(codigo: "IPA-006", detalle: "\(p.programa): \($0).") }
-        }.first
+        return rotas.first.map { NoSePudo(codigo: $0.codigo, detalle: $0.detalle + (rotas.count > 1 ? " Y \(rotas.count - 1) más." : "")) }
     }
     
     /// Firma cada pieza una sola vez. Los permisos van solo en la app y en sus extensiones: Apple no los admite en una biblioteca.
     static func sellar(_ carpeta: URL, p12: Data, permisos: [String: [String: Valor]], avance: (Double) -> Void = { _ in }) throws
     {
         let firmante = CMSSigner(p12Data: p12)
-        guard let equipo = firmante.leafCertificate?.organizationalUnit else { throw NoSePudo(codigo: "CERT-002", detalle: "") }
+        guard let hoja = firmante.leafCertificate, let equipo = hoja.organizationalUnit else { throw NoSePudo(codigo: "CERT-002", detalle: "") }
+        if let vence = hoja.notAfter, vence < Date() { throw NoSePudo(codigo: "CERT-001", detalle: "Venció el \(ISO8601DateFormatter().string(from: vence).prefix(10)).") }
+        let (piezas, rotas) = Self.piezas(de: carpeta)
+        if let x = Self.danada(rotas) { throw x }
         
-        if let x = Self.danada(carpeta) { throw x }
-        let piezas = Self.piezas(de: carpeta)
+        // cada paquete estrena su sello, y lo que dejó otra firma en su raíz no se sella
+        let paquetes = piezas.filter(\.esPaquete).map { $0.ruta.isEmpty ? "" : $0.ruta + "/" }
+        for x in paquetes.flatMap({ p in Self.restosDeFirma.union(["_CodeSignature"]).map { carpeta.appendingPathComponent(p + $0) } })
+        {
+            var s = stat()
+            if lstat(x.path, &s) == 0 { try FileManager.default.removeItem(at: x) }
+        }
+        // los sellos que se irán poniendo: el de cada paquete ya está cuando le toca al que lo lleva dentro
+        let archivos = Self.enOrden(Self.archivos(de: carpeta) + paquetes.map { $0 + "_CodeSignature/CodeResources" })
+        var resumenes = Resumenes(carpeta)
         for (i, p) in piezas.enumerated()
         {
             let programa = carpeta.appendingPathComponent(p.programa)
@@ -223,21 +249,21 @@ extension Firma
             var (info, recursos): (Data?, Data?) = (nil, nil)
             if p.esPaquete
             {
-                let suya = p.ruta.isEmpty ? carpeta : carpeta.appendingPathComponent(p.ruta)
-                info = try? Data(contentsOf: suya.appendingPathComponent("Info.plist"))
+                let raiz = p.ruta.isEmpty ? "" : p.ruta + "/", sello = carpeta.appendingPathComponent(raiz + "_CodeSignature"), suyo = programa.lastPathComponent
+                info = try? Data(contentsOf: carpeta.appendingPathComponent(raiz + "Info.plist"))
                 id = info.flatMap(Valor.diccionario(plist:))?["CFBundleIdentifier"]?.comoTexto ?? id
-                let sello = suya.appendingPathComponent("_CodeSignature")
-                try? FileManager.default.removeItem(at: sello)
-                let lista = try CodeResourcesBuilder(bundleURL: suya, executableName: programa.lastPathComponent).build()
+                let dentro = Self.dentro(de: p.ruta, archivos).filter { $0 != suyo && $0 != "_CodeSignature/CodeResources" }
+                let lista = try Self.listaDeRecursos(Array(zip(dentro, resumenes.de(dentro.map { raiz + $0 }))))
                 try FileManager.default.createDirectory(at: sello, withIntermediateDirectories: true)
                 try lista.write(to: sello.appendingPathComponent("CodeResources"), options: .atomic)
                 recursos = lista
             }
             let suyos = p.esPaquete ? permisos[p.ruta] ?? [:] : [:]
-            let firmado = try MachOSigner(binaryData: Data(contentsOf: programa), bundleIdentifier: id, teamIdentifier: equipo, entitlementsXML: suyos.isEmpty ? nil : Valor.xml(suyos),
+            let firmado = try MachOSigner(binaryData: Data(contentsOf: programa, options: .mappedIfSafe), bundleIdentifier: id, teamIdentifier: equipo, entitlementsXML: suyos.isEmpty ? nil : Valor.xml(suyos),
                                           infoPlistData: info, codeResourcesData: recursos, cmsSigner: firmante).sign()
             try firmado.write(to: programa, options: .atomic)
             try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: programa.path)
+            resumenes.olvidar(p.programa)
             avance(Double(i + 1) / Double(piezas.count))
         }
     }

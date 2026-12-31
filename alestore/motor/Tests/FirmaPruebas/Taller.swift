@@ -69,17 +69,32 @@ struct Taller
 
 extension Taller.Llave
 {
-    static func nueva(_ equipo: String) throws -> Self
+    /// `vencida`: con un certificado que ya no vale.
+    static func nueva(_ equipo: String, vencida: Bool = false) throws -> Self
     {
         let d = FileManager.default.temporaryDirectory.appendingPathComponent("llave-" + UUID().uuidString)
         try FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
         let (cert, clave) = (d.appendingPathComponent("c.pem"), d.appendingPathComponent("k.pem"))
         // con los usos que lleva uno de Apple: sin ellos, codesign no lo acepta ni para probar
         let pide = "[req]\ndistinguished_name=n\nx509_extensions=x\nprompt=no\n[n]\nCN=Apple Development: Prueba (XXXXX)\nOU=\(equipo)\nO=Prueba\n[x]\nbasicConstraints=critical,CA:false\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=critical,codeSigning\n"
+            // solo `openssl ca` deja elegir las dos fechas en todas las versiones
+            + "[ca]\ndefault_ca=a\n[a]\ndatabase=\(d.path)/hechos\nnew_certs_dir=\(d.path)\nserial=\(d.path)/serie\ndefault_md=sha256\npolicy=p\nx509_extensions=x\n[p]\ncommonName=supplied\norganizationalUnitName=supplied\norganizationName=supplied\n"
         let ajustes = d.appendingPathComponent("pide.cnf")
         try Data(pide.utf8).write(to: ajustes)
-        let hecho = try Taller.corre(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", clave.path, "-out", cert.path, "-days", "30", "-config", ajustes.path])
-        precondition(hecho.bien, "hace falta openssl")
+        if vencida
+        {
+            try Data().write(to: d.appendingPathComponent("hechos"))
+            try Data("01\n".utf8).write(to: d.appendingPathComponent("serie"))
+            let pedido = d.appendingPathComponent("r.pem").path
+            let hecho = try Taller.corre(["openssl", "req", "-new", "-newkey", "rsa:2048", "-nodes", "-keyout", clave.path, "-out", pedido, "-config", ajustes.path]).bien
+                && Taller.corre(["openssl", "ca", "-batch", "-selfsign", "-notext", "-config", ajustes.path, "-keyfile", clave.path, "-in", pedido, "-out", cert.path, "-startdate", "20200101000000Z", "-enddate", "20200201000000Z"]).bien
+            precondition(hecho, "hace falta openssl")
+        }
+        else
+        {
+            let hecho = try Taller.corre(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", clave.path, "-out", cert.path, "-days", "30", "-config", ajustes.path])
+            precondition(hecho.bien, "hace falta openssl")
+        }
         let der = ASN1Helper.decodePEM(String(decoding: try Data(contentsOf: cert), as: UTF8.self))!
         let privada = ASN1Helper.decodePEM(String(decoding: try Data(contentsOf: clave), as: UTF8.self))!
         return Self(p12: try PKCS12Builder.build(certificateDER: der, privateKeyDER: privada), der: der, cert: cert, clave: clave)

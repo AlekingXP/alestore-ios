@@ -368,12 +368,14 @@ private func fallas(_ r: Firma.Resultado, _ ruta: String) -> [String] { r.partes
         #expect(fallas(try Firma.firmar(e), widget + "/W") == ["prefijo_de_la_app"])
     }
     
-    /// Con más de 400 programas se quedan fuera bibliotecas, nunca la app. Su programa puede ir el último por orden de letras.
+    /// Si no caben todos se quedan fuera bibliotecas, nunca la app. Su programa puede ir el último por orden de letras.
     @Test func siNoCabenTodosSeQuedanFueraBibliotecas()
     {
         let r = (0 ..< 9).map { "Frameworks/L\($0).framework/L\($0)" } + ["PlugIns/W.appex/Frameworks/Z.framework/Z", "PlugIns/W.appex/W", "Zeta"]
-        #expect(Firma.lasQueCaben(r, tope: 4) { $0 }.map(\.ruta) == ["Frameworks/L0.framework/L0", "Frameworks/L1.framework/L1", "PlugIns/W.appex/W", "Zeta"])
-        #expect(Firma.lasQueCaben(r) { $0 }.map(\.ruta) == r)
+        let (caben, fuera) = Firma.lasQueCaben(r, tope: 4)
+        #expect(caben == ["Frameworks/L0.framework/L0", "Frameworks/L1.framework/L1", "PlugIns/W.appex/W", "Zeta"])
+        #expect(fuera.count == 8 && Set(caben + fuera) == Set(r))
+        #expect(Firma.lasQueCaben(r).caben == r && Firma.lasQueCaben(r).fuera.isEmpty)
     }
     
     /// Un .class de Java empieza igual que un programa. Una app con cientos no puede dejar sin revisar una biblioteca que no quedó firmada.
@@ -591,8 +593,10 @@ private func fallas(_ r: Firma.Resultado, _ ruta: String) -> [String] { r.partes
             #expect(a.permisos == b.permisos, "\(a.ruta)")
             #expect(a.contenido == b.contenido, "\(a.ruta)")
             #expect(a.firma?.cdhash == b.firma?.cdhash && a.firma?.equipo == b.firma?.equipo && a.firma?.derFormato == b.firma?.derFormato && a.firma?.version == b.firma?.version)
-            #expect(a.revisiones == b.revisiones, "\(a.ruta): \(a.revisiones ?? []) / \(b.revisiones ?? [])")
-        }
+            // la app mira además si el certificado venció. Una tienda que todavía no lo mire no discrepa: no lo dice
+            let suyas = b.revisiones ?? [], mias = (a.revisiones ?? []).filter { x in x.que != "certificado" || suyas.contains { $0.que == x.que } }
+            #expect(mias == suyas, "\(a.ruta): \(a.revisiones ?? []) / \(suyas)")
+}
     }
 }
 
@@ -740,7 +744,7 @@ private func fallas(_ r: Firma.Resultado, _ ruta: String) -> [String] { r.partes
         try FileManager.default.copyItem(at: app, to: original)
         
         var e = Firma.Encargo(carpeta: app, original: original, p12: Taller.buena.p12, perfiles: [:], pedidos: [:])
-        for p in Firma.fichas(de: original, comprobar: false) where ["app", "extension"].contains(p.tipo) && !p.ruta.contains(".app/")
+        for p in Firma.fichas(de: original, comprobar: false).partes where ["app", "extension"].contains(p.tipo) && !p.ruta.contains(".app/")
         {
             e.pedidos[p.paquete] = p.permisos ?? [:]
             if p.permisos?.isEmpty ?? true { e.sinDeclarar.insert(p.paquete) }
