@@ -50,6 +50,8 @@ Abre `Ajustes.xcconfig` y pon tu identificador de equipo, tu prefijo y tu App Gr
 G/crear.sh                 # el escenario G
 ```
 
+Sin un Mac propio también se puede: estas mismas apps están copiadas en el repositorio público `alestore-ios`, en `alestore/laboratorio/apps`, y su flujo «Laboratorio de firma» las compila y las prueba en los Mac gratuitos de GitHub. Se copian con `pnpm contrato ruta-de-alestore-ios`; el original es esta carpeta.
+
 `construir.sh` genera el proyecto con `xcodegen`, compila cada escenario dos veces con `xcodebuild` y deja en `salida/`:
 
 - `X-sin-firma.ipa` y `X-firma-local.ipa`, donde X es la letra del escenario.
@@ -60,6 +62,25 @@ Los registros completos de `xcodebuild` quedan en `compilado/registros/`. Si fal
 `G/crear.sh` crea la app con `flutter create` en `G/app`, sustituye `lib/main.dart` por `G/main.dart`, la compila con `flutter build ios --release --no-codesign` y la empaqueta en `Payload/`. Deja `G-sin-firma.ipa` y `G-firma-local.ipa`. Cada vez borra `G/app` y lo genera de nuevo.
 
 Para abrir los escenarios en Xcode, ejecuta `./construir.sh proyecto` y abre `PruebasAleStore.xcodeproj`. `xcodegen generate` a secas falla mientras no exista `generado/Ajustes.swift`. Con tu equipo en `Ajustes.xcconfig`, Xcode puede firmar e instalar cada esquema por su cuenta. Sirve de control: si un escenario funciona instalado desde Xcode y deja de funcionar al pasar por AleStore, la diferencia está en la firma de AleStore.
+
+## El mismo grupo con distintas firmas, en un simulador
+
+```sh
+./simulador.sh             # qué nombre del grupo abre con cada firma
+./simulador.sh pantalla    # además pone el widget en la pantalla de inicio y mira si lee lo que escribió la app
+```
+
+Corre PruebaD cinco veces. El código no cambia: siempre lleva escrito `GRUPO`. Cambia lo que declara la firma y lo que se le dice a la app.
+
+| Firma | Qué tiene que pasar |
+|---|---|
+| El grupo con su nombre | Abre el del código |
+| El grupo con el equipo detrás, y nadie avisa a la app | No abre ninguno: es lo que ve una app que solo conoce su nombre |
+| Lo mismo, pero el perfil dice el nombre nuevo | Abre el del perfil |
+| Lo mismo, pero lo dice `ALTAppGroups` en el Info.plist | Abre el del Info.plist |
+| Sin grupo | No abre ninguno |
+
+En un simulador no hay certificados ni perfiles de verdad: el perfil de la tercera fila es un archivo de texto con el nombre del grupo. Esto prueba qué contesta iOS según lo que declara el programa. No prueba una firma.
 
 ## Las dos variantes de cada paquete
 
@@ -130,16 +151,22 @@ Las filas de E con perfil ad hoc y de H con otro equipo son casos de valor: la c
 ### El contador compartido (escenario D)
 
 1. Firma `D-firma-local.ipa` con AleStore usando los perfiles de `PREFIJO.d` y `PREFIJO.d.widget`, los dos con el grupo, e instálala.
-2. Abre PruebaD. En la sección App Group debe salir «App Group disponible», el nombre del grupo y el contador en 0.
+2. Abre PruebaD. Arriba sale una de estas tres:
+   - «App Group disponible»: abre el nombre que lleva el código.
+   - «App Group con otro nombre»: ese no abre y el de la firma sí. Es lo normal con una cuenta gratuita.
+   - «App Group no disponible»: no abre ninguno.
+
+   Debajo está cada nombre que la app conoce, de dónde lo sacó (código, Info.plist o perfil) y si abre.
 3. Pulsa «Sumar uno» tres veces. El contador queda en 3.
 4. Añade a la pantalla de inicio el widget «Prueba D». Debe mostrar 3.
-5. Vuelve a la app y suma otra vez. El widget pasa a 4. Puede tardar unos segundos.
+5. Vuelve a la app. Una fila nueva dice que el widget leyó 3, y cuándo. Lo escribió el propio widget en la carpeta del grupo: es la prueba de que los dos entran a la misma.
+6. Suma otra vez. El widget pasa a 4. Puede tardar unos segundos.
 
 Si el grupo no quedó en la firma:
 
-- En la app sale «App Group no disponible» con el nombre del grupo que falta, y no hay botón para sumar. La app no se cierra.
+- En la app sale «App Group no disponible», cada nombre dice «no abre» y no hay botón para sumar. La app no se cierra.
 - El widget muestra «App Group no disponible» en lugar del número.
-- Si solo lo perdió el widget, la app cuenta con normalidad y el widget muestra «App Group no disponible».
+- Si solo lo perdió el widget, la app cuenta con normalidad, el widget muestra «App Group no disponible» y en la app nunca aparece lo que leyó.
 
 Al final de la pantalla, «Perfil de la firma» dice qué perfil trae el paquete y qué permisos autoriza. Si `com.apple.security.application-groups` está en esa lista y aun así sale «App Group no disponible», el perfil lo permitía y la firma no lo conservó.
 

@@ -1,4 +1,4 @@
-# Prueba el motor de firma y las apps de prueba en un Mac. No compila la app ni publica nada.
+# Prueba el motor de firma y las apps de prueba en un Mac, y comprueba que la app compila. No empaqueta ni publica nada.
 # Corre en un corredor estándar de GitHub, que en un repositorio público no se cobra.
 name: Laboratorio de firma
 on:
@@ -14,7 +14,7 @@ permissions:
   contents: read
 concurrency:
   group: laboratorio-${{ github.ref }}-${{ inputs.en }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 jobs:
   motor:
     runs-on: ${{ inputs.en || 'xcode-27' }}
@@ -39,7 +39,22 @@ jobs:
         run: alestore/laboratorio/apps/construir.sh
       - if: always()
         uses: actions/upload-artifact@v4
-        with: { name: apps-de-prueba, path: alestore/laboratorio/apps/salida, if-no-files-found: ignore }
+        with: { name: apps-de-prueba, path: alestore/laboratorio/apps/salida, if-no-files-found: ignore, retention-days: 14 }
       - if: failure()
         uses: actions/upload-artifact@v4
-        with: { name: registros, path: alestore/laboratorio/apps/compilado/registros, if-no-files-found: ignore }
+        with: { name: registros, path: alestore/laboratorio/apps/compilado/registros, if-no-files-found: ignore, retention-days: 14 }
+  # Con el Xcode que traiga el corredor. La versión que se instala la hace compilar.yml, con el suyo.
+  app:
+    runs-on: ${{ inputs.en || 'xcode-27' }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+        with: { submodules: recursive }
+      - run: git -C Dependencies/SideSign apply "$PWD/alestore/parches/SideSign.patch"
+      - name: Compilar la app
+        run: |
+          ls -d /Applications/Xcode*.app; xcodebuild -version
+          make -B build > compilar.log 2>&1 && echo "compiló" || { grep -E "error:|\*\* " compilar.log | sort -u | head -80; tail -5 compilar.log; exit 1; }
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with: { name: registro-app, path: compilar.log, retention-days: 14 }
