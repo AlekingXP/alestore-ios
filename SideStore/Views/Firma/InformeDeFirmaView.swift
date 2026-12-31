@@ -5,25 +5,38 @@
 
 import SwiftUI
 
-/// Lo que pasó al firmar una app: qué pidió, qué dio Apple, cómo quedó cada parte y qué dijo el iPhone.
+/// Lo que pasó al firmar una app: cómo quedó, hasta dónde llegó, qué pidió, qué dio Apple y qué dijo el iPhone.
 struct InformeDeFirmaView: View
 {
+    /// Lo que se comparte: un texto para leer y un JSON con todo.
+    private struct Compartido: Identifiable
+    {
+        let id = UUID()
+        let archivos: [URL]
+    }
+
     let informe: Firma.Informe
+    /// El último intento de esta app, si vino después de este informe y no llegó a instalarse.
+    var intento: Firma.Informe?
+    /// Este informe es el de un intento, no el de la app que hay en el iPhone.
+    var esIntento = false
     /// Cierra la pantalla cuando se abre sola, encima de otra. Dentro de los ajustes se vuelve con el botón de siempre.
     var alCerrar: (() -> Void)?
     /// Vuelve a firmar la app con los grupos que su código nombra. `true`: la persona dijo que la app es suya, con sus nombres originales.
     var alFirmarOtraVez: ((_ gruposOriginales: Bool) -> Void)?
 
-    @State private var paraCompartir: URL?
-    @State private var compartiendo = false
+    @State private var paraCompartir: Compartido?
+    @State private var preparando = false
     @State private var noSeCompartio = false
     @State private var preguntaSiEsSuya = false
 
+    private var lectura: Firma.Lectura { Firma.Lectura(informe) }
+
     /// La pantalla lista para presentarla desde UIKit.
-    static func pantalla(_ informe: Firma.Informe, alFirmarOtraVez: ((_ gruposOriginales: Bool) -> Void)? = nil) -> UIViewController
+    static func pantalla(_ informe: Firma.Informe, intento: Firma.Informe? = nil, esIntento: Bool = false, alFirmarOtraVez: ((_ gruposOriginales: Bool) -> Void)? = nil) -> UIViewController
     {
         weak var suya: UIViewController?
-        var vista = InformeDeFirmaView(informe: informe)
+        var vista = InformeDeFirmaView(informe: informe, intento: intento, esIntento: esIntento)
         vista.alCerrar = { suya?.dismiss(animated: true) }
         if let alFirmarOtraVez
         {
@@ -42,380 +55,560 @@ struct InformeDeFirmaView: View
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
                 cabecera
-                if let rechazo = informe.rechazo { loQueDijo(rechazo) }
-                if hayQueHablarDelGrupo { grupos }
-                if !avisos.isEmpty { loQueHayQueSaber }
-                if !informe.capacidades.isEmpty { capacidades }
-                if !informe.partes.isEmpty { partes }
-                if let archivos = informe.archivos { losArchivos(archivos) }
+                etapas
+                if let intento { elIntento(intento) }
+                if let parada = lectura.parada { laParada(parada) }
+                loQueHayQueSaber
+                grupos
+                Group {
+                    datos
+                    capacidades
+                    partes
+                    permisos
+                    archivos
+                    elBotonDeCompartir
+                }
             }
             .padding(.horizontal, 16)
             .padding(.top, 16)
             .padding(.bottom, 32)
         }
         .background(Color(uiColor: .settingsBackground).ignoresSafeArea())
-        .navigationTitle("Signing Report")
+        .navigationTitle(esIntento ? "Intento de firma" : "Informe de firma")
         #if !os(tvOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
         .toolbar {
             // con su color puesto: iOS 27 no usa el de la barra y sobre el morado los pinta de negro
             ToolbarItem(placement: .navigationBarLeading) {
-                if let alCerrar { SwiftUI.Button(action: alCerrar) { Text("Done").foregroundColor(.white) } }
+                if let alCerrar { SwiftUI.Button(action: alCerrar) { Text("Listo").foregroundColor(.white) } }
             }
             ToolbarItem(placement: .navigationBarTrailing) {
                 SwiftUI.Button(action: compartir) { Image(systemName: "square.and.arrow.up").foregroundColor(.white) }
-                    .accessibilityLabel(Text("Share Report"))
+                    .disabled(preparando)
+                    .accessibilityLabel(Text("Compartir el informe"))
             }
         }
-        .alert("Did you make this app?", isPresented: $preguntaSiEsSuya) {
-            SwiftUI.Button("Yes, use its name") { alFirmarOtraVez?(true) }
-            SwiftUI.Button("Cancel", role: .cancel) {}
+        .alert("¿Esta app la hiciste tú?", isPresented: $preguntaSiEsSuya) {
+            SwiftUI.Button("Sí, usar su nombre") { alFirmarOtraVez?(true) }
+            SwiftUI.Button("Cancelar", role: .cancel) {}
         } message: {
-            Text("A group belongs to whoever registers it first. If the app is someone else's, registering its group takes the name away from its author. What the app already shared with its widget starts over.")
+            Text("Un grupo es de quien lo registra primero. Si la app es de otra persona, registrar su grupo le quita el nombre a su autor. Lo que la app ya compartía con su widget empieza de cero.")
         }
-        .sheet(isPresented: $compartiendo) {
-            if let paraCompartir { ActivityViewController(items: [paraCompartir]) }
-        }
-        .alert("The report couldn't be saved to share it", isPresented: $noSeCompartio) {
-            SwiftUI.Button("OK", role: .cancel) {}
+        .sheet(item: $paraCompartir) { ActivityViewController(items: $0.archivos) }
+        .alert("No se pudo preparar el informe para compartirlo", isPresented: $noSeCompartio) {
+            SwiftUI.Button("Listo", role: .cancel) {}
         } message: {
-            Text("There may be no space left on the iPhone.")
+            Text("Puede que no quede espacio en el iPhone. Libera un poco y vuelve a intentarlo.")
         }
     }
-    
+
     // MARK: Arriba
-    
+
     private var cabecera: some View
     {
         VStack(alignment: .leading, spacing: 8) {
             Text(informe.app.nombre)
-                .font(.system(size: 24, weight: .bold))
+                .font(.title2.weight(.bold))
                 .foregroundColor(.white)
-            Text("\(informe.app.version), \(informe.cuando.formatted(date: .abbreviated, time: .shortened))")
-                .font(.system(size: 15))
-                .foregroundColor(Color.white.opacity(0.75))
-            EstadoDeFirma(estado: informe.resumen)
-            if informe.firmoCon == "anterior"
+                .accessibilityAddTraits(.isHeader)
+            Text([informe.app.version, Firma.fecha(informe.cuando, conHora: true)].filter { !$0.isEmpty }.joined(separator: ", "))
+                .font(.subheadline)
+                .foregroundColor(.apoyo)
+            if esIntento
             {
-                Text("Signed with the previous engine")
-                    .font(.system(size: 13))
-                    .foregroundColor(Color.white.opacity(0.75))
+                Text("Es un intento que no llegó a instalarse. Si ya tenías la app, este no es su informe.")
+                    .font(.subheadline)
+                    .foregroundColor(.apoyo)
+            }
+            EstadoDeFirma(estado: informe.resumen)
+                .padding(.top, 4)
+            Text(lectura.estado.queEs)
+                .font(.subheadline)
+                .foregroundColor(.apoyo)
+            if let caduca
+            {
+                Text(caduca)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundColor(lectura.vencida() ? EstadoDeFirma.color(.advertencias) : .white)
             }
         }
+        .fixedSize(horizontal: false, vertical: true)
         .padding(.horizontal, 16)
     }
-    
-    private func loQueDijo(_ rechazo: Firma.Informe.Rechazo) -> some View
+
+    /// Hasta cuándo abre. Un intento no se instaló, y de un informe viejo con la fecha pasada no se sabe si se renovó después: esa va solo en los datos.
+    private var caduca: String?
     {
-        SeccionDeFirma(titulo: "WHAT THE IPHONE SAID") {
-            VStack(alignment: .leading, spacing: 8) {
-                if let significa = rechazo.significa
-                {
-                    Text(significa)
-                        .font(.system(size: 17, weight: .semibold))
-                        .foregroundColor(.white)
+        guard !esIntento, let dia = lectura.vence.map({ Firma.fecha($0) }) else { return nil }
+        if !lectura.vencida() { return "Vence el \(dia)." }
+        return informe.expira == nil ? nil : "Venció el \(dia). Renuévala desde «Mis apps»."
+    }
+
+    private var etapas: some View
+    {
+        SeccionDeFirma(titulo: "ETAPAS", nota: "Que la firma esté bien no quiere decir que la app abra. Eso se sabe al probarla en el iPhone.") {
+            ForEach(Array(lectura.aLaVista.enumerated()), id: \.offset) { i, e in
+                if i > 0 { RayaDeFirma() }
+                HStack(alignment: .top, spacing: 12) {
+                    IconoDeFirma(nombre: EstadoDeFirma.icono(EstadoDeFirma.como(e.si)), color: EstadoDeFirma.color(EstadoDeFirma.como(e.si)))
+                    VStack(alignment: .leading, spacing: 2) {
+                        FilaDeFirma {
+                            Text(e.nombre)
+                                .font(.headline)
+                                .foregroundColor(.white)
+                        } derecha: {
+                            Text(e.respuesta)
+                                .font(.subheadline)
+                                .foregroundColor(EstadoDeFirma.color(EstadoDeFirma.como(e.si)))
+                        }
+                        Text(e.dice)
+                            .font(.subheadline)
+                            .foregroundColor(.apoyo)
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
                 }
-                Text(rechazo.mensaje)
-                    .font(.system(size: 13, design: .monospaced))
-                    .foregroundColor(Color.white.opacity(0.85))
-                    .seleccionable()
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+                .accessibilityElement(children: .combine)
             }
-            .padding(16)
         }
     }
-    
-    /// Los grupos que quedaron en la firma con el sufijo de la cuenta.
-    private var renombrados: [Firma.Renombre]
+
+    /// Va junto a lo instalado y dice que es otra cosa.
+    private func elIntento(_ x: Firma.Informe) -> some View
     {
-        informe.capacidades.flatMap { $0.renombres ?? [] }.reduce(into: []) { if !$0.contains($1) { $0.append($1) } }
+        let suya = Firma.Lectura(x)
+        return SeccionDeFirma(titulo: "ÚLTIMO INTENTO", nota: "El resto de esta pantalla es de la app que tienes instalada. El intento tiene su propio informe.") {
+            VStack(alignment: .leading, spacing: 6) {
+                EstadoDeFirma(estado: x.resumen)
+                Text("El \(Firma.fecha(x.cuando, conHora: true)) se volvió a intentar, y no llegó a instalarse.")
+                    .font(.subheadline)
+                    .foregroundColor(.apoyo)
+                if let que = suya.parada?.que ?? suya.avisos.first?.que
+                {
+                    Text(que)
+                        .font(.headline)
+                        .foregroundColor(.white)
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(16)
+            .accessibilityElement(children: .combine)
+
+            RayaDeFirma()
+            NavigationLink(destination: InformeDeFirmaView(informe: x, esIntento: true)) { OrdenDeFirma(texto: "Ver el informe del intento", lleva: true) }
+        }
     }
 
-    /// AleStore busca el suyo por el nombre que lleva su firma, así que en su propio informe no hay nada que decidir.
-    private var hayQueHablarDelGrupo: Bool
+    private func laParada(_ x: Firma.Lectura.Parada) -> some View
     {
-        !informe.app.identificadorFirmado.isAltStoreAppID && !(informe.gruposEscritos.isEmpty && renombrados.isEmpty)
-    }
-
-    private var grupos: some View
-    {
-        let sinDeclarar = renombrados.isEmpty
-        let titulo: LocalizedStringKey = sinDeclarar ? "The app names a group it doesn't declare" : "Its group has another name in your account"
-        let nota: LocalizedStringKey = !sinDeclarar
-            ? "To iOS they are two different groups. The app finds its own only if it reads the name from its signature."
-            : alFirmarOtraVez != nil
-            ? "The name is written in its code, which is a hint and not proof that it uses it. Add it if you know the app needs it."
-            : "The name is written in its code, which is a hint and not proof that it uses it. To add it, touch and hold the app in My Apps and open this report from there."
-        let nombres = sinDeclarar ? Set(informe.gruposEscritos.values.flatMap { $0 }).sorted() : renombrados.map(\.autorizado)
-
-        return SeccionDeFirma(titulo: "APP GROUP", nota: nota) {
+        SeccionDeFirma(titulo: x.titulo) {
             VStack(alignment: .leading, spacing: 8) {
-                Text(titulo)
-                    .font(.system(size: 17, weight: .semibold))
+                Text(x.que)
+                    .font(.headline)
                     .foregroundColor(.white)
-                Text(nombres.joined(separator: "\n"))
-                    .font(.system(size: 13, design: .monospaced))
-                    .foregroundColor(Color.white.opacity(0.85))
+                if !x.quien.isEmpty { conTitulo("De quién es: ", x.quien) }
+                conTitulo("Qué hacer: ", x.queHacer)
+                if let codigo = x.codigo { literal(codigo) }
+                literal(x.mensaje)
                     .seleccionable()
             }
             .fixedSize(horizontal: false, vertical: true)
             .padding(16)
-
-            if let alFirmarOtraVez
-            {
-                if sinDeclarar
-                {
-                    RayaDeFirma()
-                    orden("Add the group and sign again") { alFirmarOtraVez(false) }
-                }
-                RayaDeFirma()
-                orden("It's my app: use the original name") { preguntaSiEsSuya = true }
-            }
         }
     }
 
-    private func orden(_ texto: LocalizedStringKey, _ hace: @escaping () -> Void) -> some View
+    private func conTitulo(_ titulo: String, _ texto: String) -> some View
     {
-        SwiftUI.Button(action: hace) {
-            Text(texto)
-                .font(.system(size: 17, weight: .bold))
-                .foregroundColor(.white)
-                .multilineTextAlignment(.leading)
-                .frame(maxWidth: .infinity, minHeight: 50, alignment: .leading)
-                .padding(.horizontal, 16)
-        }
+        (Text(titulo).fontWeight(.semibold) + Text(texto))
+            .font(.subheadline)
+            .foregroundColor(.apoyo)
+    }
+
+    /// Un código, un identificador o lo que dijo el sistema: con letra de ancho fijo, para copiarlo tal cual.
+    private func literal(_ texto: String) -> some View
+    {
+        Text(texto)
+            .font(.system(.footnote, design: .monospaced))
+            .foregroundColor(.apoyo)
     }
 
     // MARK: Lo que hay que saber
-    
-    private struct Aviso: Identifiable
-    {
-        let hallazgo: Firma.Hallazgo
-        /// Cada detalle una vez, con las partes a las que les pasa.
-        var detalles: [(que: String, partes: [String])] = []
-        var id: String { hallazgo.codigo }
-    }
 
-    /// Un aviso por código. Primero lo grave.
-    private var avisos: [Aviso]
+    @ViewBuilder private var loQueHayQueSaber: some View
     {
-        var salen: [Aviso] = []
-        for h in informe.hallazgos
+        let avisos = lectura.avisos
+        if !avisos.isEmpty
         {
-            let i = salen.firstIndex { $0.id == h.codigo } ?? salen.endIndex
-            if i == salen.endIndex { salen.append(Aviso(hallazgo: h)) }
-
-            // sin su nombre, «Apple no dejó activarla» no dice cuál
-            var que = h.detalle
-            if h.codigo.hasPrefix("ENT"), let nombre = Firma.Contrato.capacidad(de: h.clave)?.nombre, !que.contains(nombre) { que = que.isEmpty ? nombre : "\(nombre): \(que)" }
-            // lo que ya dice el título, o la respuesta del iPhone de más arriba, no se repite
-            if que == h.usuario || que == informe.rechazo?.significa { que = "" }
-            if que.isEmpty, h.parte.isEmpty { continue }
-
-            if let j = salen[i].detalles.firstIndex(where: { $0.que == que })
-            {
-                if !salen[i].detalles[j].partes.contains(h.parte) { salen[i].detalles[j].partes.append(h.parte) }
-            }
-            else { salen[i].detalles.append((que, [h.parte])) }
-        }
-        let orden = ["grave": 0, "aviso": 1]
-        return salen.enumerated().sorted { (orden[$0.element.hallazgo.gravedad] ?? 2, $0.offset) < (orden[$1.element.hallazgo.gravedad] ?? 2, $1.offset) }.map(\.element)
-    }
-
-    /// Lo que le pasa solo a la app va sin decirlo. Si no, se nombra cada parte.
-    private func escrito(_ detalle: (que: String, partes: [String])) -> String
-    {
-        if detalle.partes == [""] { return detalle.que }
-        let nombres = detalle.partes.map { $0.isEmpty ? informe.app.nombre : ($0 as NSString).lastPathComponent }.joined(separator: ", ")
-        return detalle.que.isEmpty ? nombres : "\(nombres): \(detalle.que)"
-    }
-    
-    private var loQueHayQueSaber: some View
-    {
-        SeccionDeFirma(titulo: "WHAT TO KNOW") {
-            ForEach(avisos) { aviso in
-                if aviso.id != avisos.first?.id { RayaDeFirma() }
-                fila(aviso)
-            }
-        }
-    }
-    
-    private func fila(_ aviso: Aviso) -> some View
-    {
-        let h = aviso.hallazgo
-        let (icono, color): (String, Color) = h.gravedad == "grave" ? ("xmark.octagon.fill", EstadoDeFirma.color(.falla)) : h.gravedad == "aviso" ? ("exclamationmark.triangle.fill", EstadoDeFirma.color(.avisos)) : ("info.circle.fill", .white)
-        return HStack(alignment: .top, spacing: 12) {
-            Image(systemName: icono)
-                .foregroundColor(color)
-                .frame(width: 24)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 6) {
-                Text(h.usuario)
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundColor(.white)
-                ForEach(aviso.detalles.map(escrito), id: \.self) { detalle in
-                    Text(detalle)
-                        .font(.system(size: 15))
-                        .foregroundColor(Color.white.opacity(0.85))
+            SeccionDeFirma(titulo: "LO QUE HAY QUE SABER") {
+                ForEach(avisos) { aviso in
+                    if aviso.id != avisos.first?.id { RayaDeFirma() }
+                    fila(aviso)
                 }
-                Text(h.recomendacion)
-                    .font(.system(size: 15))
-                    .foregroundColor(Color.white.opacity(0.85))
-                Text(h.codigo)
-                    .font(.system(size: 13, design: .monospaced))
-                    .foregroundColor(Color.white.opacity(0.85))
+            }
+        }
+    }
+
+    private func fila(_ x: Firma.Lectura.Aviso) -> some View
+    {
+        let como = EstadoDeFirma.como(x)
+        return HStack(alignment: .top, spacing: 12) {
+            IconoDeFirma(nombre: como.icono, color: como.color)
+            VStack(alignment: .leading, spacing: 6) {
+                Text(x.enPalabras)
+                    .font(.footnote.weight(.semibold))
+                    .foregroundColor(como.color)
+                Text(x.que)
+                    .font(.headline)
+                    .foregroundColor(.white)
+                ForEach(Array(x.detalles.enumerated()), id: \.offset) { _, detalle in
+                    Text(detalle)
+                        .font(.subheadline)
+                        .foregroundColor(.apoyo)
+                }
+                conTitulo("De quién es: ", x.quien)
+                conTitulo("Qué hacer: ", x.queHacer)
+                literal(x.codigo)
             }
             .fixedSize(horizontal: false, vertical: true)
         }
         .padding(16)
+        .accessibilityElement(children: .combine)
     }
-    
-    // MARK: Capacidades
-    
-    private var capacidades: some View
+
+    // MARK: Grupos
+
+    /// AleStore busca el suyo por el nombre que lleva su firma, así que en su propio informe no hay nada que decidir.
+    private var puedeDecidir: Bool { alFirmarOtraVez != nil && !esIntento && !informe.app.identificadorFirmado.isAltStoreAppID }
+
+    @ViewBuilder private var grupos: some View
     {
-        SeccionDeFirma(titulo: "CAPABILITIES THE APP ASKS FOR") {
-            ForEach(Array(informe.capacidades.enumerated()), id: \.offset) { i, c in
-                if i > 0 { RayaDeFirma() }
-                capacidad(c)
+        let caminos = lectura.grupos
+        let escritos = Set(informe.gruposEscritos.values.flatMap { $0 }).sorted()
+        let conOtroNombre = caminos.contains { $0.nombre != nil }
+        if !caminos.isEmpty || !escritos.isEmpty
+        {
+            SeccionDeFirma(titulo: "APP GROUPS", nota: notaDeGrupos(escritos: !escritos.isEmpty, conOtroNombre: conOtroNombre)) {
+                if !escritos.isEmpty
+                {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("La app nombra un grupo que no declara")
+                            .font(.headline)
+                            .foregroundColor(.white)
+                        literal(escritos.joined(separator: "\n"))
+                            .seleccionable()
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(16)
+                }
+                ForEach(Array(caminos.enumerated()), id: \.offset) { i, g in
+                    if i > 0 || !escritos.isEmpty { RayaDeFirma() }
+                    camino(g)
+                }
+                if !lectura.gruposAutorizados.isEmpty
+                {
+                    RayaDeFirma()
+                    dato(Firma.Lectura.Dato(nombre: "El perfil autoriza", valor: lectura.gruposAutorizados.joined(separator: "\n"), literal: true))
+                }
+                if puedeDecidir, let alFirmarOtraVez
+                {
+                    if !escritos.isEmpty
+                    {
+                        RayaDeFirma()
+                        SwiftUI.Button(action: { alFirmarOtraVez(false) }) { OrdenDeFirma(texto: "Añadir el grupo y volver a firmar") }
+                    }
+                    if !escritos.isEmpty || conOtroNombre
+                    {
+                        RayaDeFirma()
+                        SwiftUI.Button(action: { preguntaSiEsSuya = true }) { OrdenDeFirma(texto: "La app es mía: usar el nombre original") }
+                    }
+                }
             }
         }
     }
-    
-    private func capacidad(_ c: Firma.Fila) -> some View
+
+    private func notaDeGrupos(escritos: Bool, conOtroNombre: Bool) -> String?
     {
-        let quedo: LocalizedStringKey = c.resultado == "compatible" ? "Kept" : c.queda != nil ? "Kept with changes" : "Not in the signature"
-        return VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(c.nombre)
-                    .font(.system(size: 17, weight: .semibold))
+        if escritos
+        {
+            return "Que el nombre esté escrito en su código es un indicio, no una prueba de que lo use. "
+                + (puedeDecidir ? "Añádelo si sabes que la app lo necesita." : "Para añadirlo, mantén pulsada la app en «Mis apps» y abre su informe desde ahí.")
+        }
+        return conOtroNombre ? "Para iOS, con otro nombre es otro grupo. La app encuentra el suyo solo si lee el nombre desde su firma." : nil
+    }
+
+    private func camino(_ g: Firma.Lectura.Camino) -> some View
+    {
+        let como = EstadoDeFirma.como(g.pasos.contains { $0.si == false } ? false : g.quedo)
+        return HStack(alignment: .top, spacing: 12) {
+            IconoDeFirma(nombre: EstadoDeFirma.icono(como), color: EstadoDeFirma.color(como))
+            VStack(alignment: .leading, spacing: 6) {
+                Text(g.parte.isEmpty ? "Lo pide la app" : "Lo pide \(lectura.nombre(de: g.parte))")
+                    .font(.headline)
                     .foregroundColor(.white)
-                Spacer()
-                Text(quedo)
-                    .font(.system(size: 15))
-                    .foregroundColor(c.resultado == "compatible" ? .white : EstadoDeFirma.color(c.queda != nil ? .avisos : .falla))
+                literal(g.pedido)
+                if let nombre = g.nombre { conTitulo("En tu cuenta se llama: ", nombre) }
+                Text(g.dice)
+                    .font(.subheadline)
+                    .foregroundColor(.apoyo)
+                // el camino entero solo hace falta cuando se perdió: ahí se ve en qué paso
+                if como == .bloqueado
+                {
+                    ForEach(g.pasos, id: \.id) { p in
+                        Text(verbatim: "\(p.nombre): \(p.respuesta.lowercased())")
+                            .font(.footnote)
+                            .foregroundColor(p.si == false ? EstadoDeFirma.color(.bloqueado) : .apoyo)
+                    }
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(16)
+        .accessibilityElement(children: .combine)
+    }
+
+    // MARK: Datos y capacidades
+
+    private var datos: some View
+    {
+        SeccionDeFirma(titulo: "DATOS") {
+            ForEach(Array(lectura.datos.enumerated()), id: \.offset) { i, d in
+                if i > 0 { RayaDeFirma() }
+                dato(d)
+            }
+        }
+    }
+
+    /// Lo corto va al lado de su nombre; lo que puede ocupar varios renglones, debajo.
+    @ViewBuilder private func dato(_ d: Firma.Lectura.Dato) -> some View
+    {
+        Group {
+            if d.literal || d.valor.count > 32
+            {
+                VStack(alignment: .leading, spacing: 4) {
+                    nombre(de: d)
+                    if d.literal { literal(d.valor).seleccionable() } else { valor(de: d) }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            else { FilaDeFirma { nombre(de: d) } derecha: { valor(de: d) } }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .accessibilityElement(children: .combine)
+    }
+
+    private func nombre(de d: Firma.Lectura.Dato) -> some View
+    {
+        Text(d.nombre)
+            .font(.subheadline.weight(.semibold))
+            .foregroundColor(.white)
+    }
+
+    private func valor(de d: Firma.Lectura.Dato) -> some View
+    {
+        Text(d.valor)
+            .font(.subheadline)
+            .foregroundColor(.apoyo)
+    }
+
+    @ViewBuilder private var capacidades: some View
+    {
+        let suyas = lectura.capacidades
+        if !suyas.isEmpty
+        {
+            SeccionDeFirma(titulo: "CAPACIDADES QUE PIDE LA APP") {
+                ForEach(suyas) { c in
+                    if c.id > 0 { RayaDeFirma() }
+                    capacidad(c)
+                }
+            }
+        }
+    }
+
+    private func capacidad(_ c: Firma.Lectura.Capacidad) -> some View
+    {
+        let como: Firma.Resumen = c.quedo == .entera ? .verificado : c.quedo == .fuera ? .bloqueado : .advertencias
+        return VStack(alignment: .leading, spacing: 6) {
+            FilaDeFirma {
+                Text(c.nombre)
+                    .font(.headline)
+                    .foregroundColor(.white)
+            } derecha: {
+                Text(c.enPalabras)
+                    .font(.subheadline)
+                    .foregroundColor(EstadoDeFirma.color(como))
             }
             if !c.parte.isEmpty
             {
-                Text((c.parte as NSString).lastPathComponent)
-                    .font(.system(size: 13))
-                    .foregroundColor(Color.white.opacity(0.85))
+                Text("En \(c.parte)")
+                    .font(.footnote)
+                    .foregroundColor(.apoyo)
             }
-            if let queda = c.queda ?? c.pedido, queda != .booleano(true)
-            {
-                Text(queda.legible)
-                    .font(.system(size: 13, design: .monospaced))
-                    .foregroundColor(Color.white.opacity(0.85))
-                    .seleccionable()
+            ForEach(c.valores, id: \.nombre) { v in
+                (Text(v.nombre + ": ").fontWeight(.semibold) + Text(v.valor))
+                    .font(.system(.footnote, design: .monospaced))
+                    .foregroundColor(.apoyo)
             }
-            if c.queda == nil, let sinElla = c.sinElla
+            if !c.nota.isEmpty
             {
-                Text(sinElla)
-                    .font(.system(size: 15))
-                    .foregroundColor(Color.white.opacity(0.85))
+                Text(c.nota)
+                    .font(.subheadline)
+                    .foregroundColor(.apoyo)
             }
         }
         .fixedSize(horizontal: false, vertical: true)
         .padding(16)
+        .accessibilityElement(children: .combine)
     }
-    
-    // MARK: Partes y archivos
-    
-    private var partes: some View
+
+    // MARK: Partes, permisos y archivos
+
+    @ViewBuilder private var partes: some View
     {
-        SeccionDeFirma(titulo: "EACH PART OF THE APP", nota: "What an iPhone requires of every program before letting it run: its signature, its contents, its profile and its permissions.") {
-            ForEach(Array(informe.partes.enumerated()), id: \.offset) { i, p in
-                if i > 0 { RayaDeFirma() }
-                parte(p)
-            }
-        }
-    }
-    
-    private func parte(_ p: Firma.Parte) -> some View
-    {
-        let bien = p.estado == "bien"
-        let que: LocalizedStringKey
-        switch p.tipo
+        let todas = lectura.partes
+        if !todas.isEmpty
         {
-        case "app": que = "App"
-        case "extension": que = "Extension"
-        case "biblioteca": que = "Library"
-        case "app_anidada": que = "App inside the app"
-        default: que = "Program"
-        }
-        return VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .firstTextBaseline, spacing: 12) {
-                Image(systemName: bien ? "checkmark.circle.fill" : "xmark.octagon.fill")
-                    .foregroundColor(EstadoDeFirma.color(bien ? .bien : .falla))
-                    .frame(width: 24)
-                    .accessibilityLabel(Text(bien ? "Fine" : "Fails"))
-                Text((p.ruta as NSString).lastPathComponent)
-                    .font(.system(size: 17, weight: .semibold))
+            // hay apps con cientos de bibliotecas: las que pasaron van contadas, y se abren si alguien quiere verlas
+            let aLaVista = todas.filter { !$0.menor || $0.bien != true }, menores = todas.filter { $0.menor && $0.bien == true }
+            SeccionDeFirma(titulo: "PARTES DE LA APP", nota: "Lo que un iPhone exige de cada programa antes de dejarlo correr: su firma, su contenido, su perfil y sus permisos.") {
+                Text(lectura.recuento)
+                    .font(.body)
                     .foregroundColor(.white)
-                Spacer()
-                Text(que)
-                    .font(.system(size: 15))
-                    .foregroundColor(Color.white.opacity(0.85))
-            }
-            ForEach((p.revisiones ?? []).filter { !$0.bien }, id: \.que) { r in
-                Text(r.detalle)
-                    .font(.system(size: 15))
-                    .foregroundColor(Color.white.opacity(0.85))
-            }
-        }
-        .fixedSize(horizontal: false, vertical: true)
-        .padding(16)
-    }
-    
-    private func losArchivos(_ a: Firma.Archivos) -> some View
-    {
-        SeccionDeFirma(titulo: "WHAT SIGNING CHANGED", nota: "Compared with the app as it was downloaded.") {
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Files left the same: \(a.iguales). Programs signed: \(a.programasFirmados).")
-                    .font(.system(size: 17))
-                    .foregroundColor(.white)
-                if informe.comparacion?.cuenta["con_codigo_cambiado"] == 0
-                {
-                    Text("The code of its programs is the same as before.")
-                        .font(.system(size: 15))
-                        .foregroundColor(Color.white.opacity(0.85))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(16)
+                ForEach(aLaVista) { p in
+                    RayaDeFirma()
+                    parte(p)
                 }
-                ForEach(Array(a.inesperados.prefix(20).enumerated()), id: \.offset) { _, x in
-                    Text("\(x.ruta) (\(x.que))")
-                        .font(.system(size: 13, design: .monospaced))
-                        .foregroundColor(EstadoDeFirma.color(.falla))
+                if !menores.isEmpty
+                {
+                    RayaDeFirma()
+                    DesplegableDeFirma(titulo: menores.count == 1 ? "La otra que pasó" : "Las otras \(menores.count) que pasaron") {
+                        ForEach(menores) { p in
+                            RayaDeFirma()
+                            parte(p)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func parte(_ p: Firma.Lectura.Revisada) -> some View
+    {
+        let como = EstadoDeFirma.como(p.bien)
+        return HStack(alignment: .top, spacing: 12) {
+            IconoDeFirma(nombre: EstadoDeFirma.icono(como), color: EstadoDeFirma.color(como))
+            VStack(alignment: .leading, spacing: 4) {
+                FilaDeFirma {
+                    Text(p.nombre)
+                        .font(.headline)
+                        .foregroundColor(.white)
+                } derecha: {
+                    Text(p.bien.map { $0 ? "Pasó" : "No pasó" } ?? "Sin revisar")
+                        .font(.subheadline)
+                        .foregroundColor(EstadoDeFirma.color(como))
+                }
+                Text(p.que)
+                    .font(.footnote)
+                    .foregroundColor(.apoyo)
+                ForEach(Array(p.fallas.enumerated()), id: \.offset) { _, falla in
+                    Text(falla)
+                        .font(.subheadline)
+                        .foregroundColor(.apoyo)
                 }
             }
             .fixedSize(horizontal: false, vertical: true)
-            .padding(16)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder private var permisos: some View
+    {
+        let suyos = lectura.permisos
+        if !suyos.isEmpty
+        {
+            SeccionDeFirma(titulo: "PERMISOS ANTES Y DESPUÉS", nota: informe.comparacion == nil ? "No se guardó la app original, así que no se sabe qué llevaba antes." : nil) {
+                ForEach(Array(suyos.enumerated()), id: \.offset) { i, c in
+                    if i > 0 { RayaDeFirma() }
+                    DesplegableDeFirma(titulo: "\(c.parte): \(c.permisos.count == 1 ? "1 permiso" : "\(c.permisos.count) permisos")") {
+                        ForEach(c.permisos, id: \.clave) { p in
+                            RayaDeFirma()
+                            permiso(p)
+                        }
+                    }
+                }
+            }
         }
     }
-    
+
+    private func permiso(_ p: Firma.Lectura.Cambios.Permiso) -> some View
+    {
+        VStack(alignment: .leading, spacing: 4) {
+            literal(p.clave)
+            Text(p.que)
+                .font(.subheadline.weight(.semibold))
+                .foregroundColor(.white)
+            if p.antes != p.despues, let antes = p.antes { conTitulo("Antes: ", antes) }
+            if let despues = p.despues { conTitulo(p.antes == despues ? "Valor: " : "Después: ", despues) }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder private var archivos: some View
+    {
+        let lineas = lectura.archivos, raros = lectura.inesperados
+        if !lineas.isEmpty
+        {
+            SeccionDeFirma(titulo: "LO QUE CAMBIÓ LA FIRMA", nota: "Comparada con la app tal como se descargó.") {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(lineas, id: \.self) { linea in
+                        Text(linea)
+                            .font(.subheadline)
+                            .foregroundColor(.white)
+                    }
+                    if !raros.isEmpty
+                    {
+                        Text("Cambios que no se esperaban")
+                            .font(.headline)
+                            .foregroundColor(EstadoDeFirma.color(.bloqueado))
+                        literal(raros.prefix(20).joined(separator: "\n"))
+                            .seleccionable()
+                    }
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(16)
+            }
+        }
+    }
+
     // MARK: Compartir
-    
-    /// Lo que se comparte va sin el equipo de la cuenta ni el nombre del titular.
+
+    private var elBotonDeCompartir: some View
+    {
+        SeccionDeFirma(titulo: "SI NECESITAS AYUDA", nota: "Va sin tu cuenta, tu equipo de Apple, nombres de personas, rutas ni el identificador de tu iPhone.") {
+            SwiftUI.Button(action: compartir) { OrdenDeFirma(texto: preparando ? "Preparando el informe…" : "Compartir el informe") }
+                .disabled(preparando)
+        }
+    }
+
+    /// Tapar lo privado de una app con cientos de partes tarda: se hace fuera de la pantalla.
     private func compartir()
     {
-        let nombre = informe.app.nombre.components(separatedBy: CharacterSet(charactersIn: "/\\:")).joined(separator: " ")
-        let sitio = FileManager.default.temporaryDirectory.appendingPathComponent("Informe de firma, \(nombre).json")
-        do
-        {
-            try informe.saneado().write(to: sitio, options: .atomic)
-            paraCompartir = sitio
-            compartiendo = true
+        preparando = true
+        Task { @MainActor in
+            let suyo = informe
+            let archivos = await Task.detached(priority: .userInitiated) { try? suyo.paraCompartir(en: FileManager.default.temporaryDirectory) }.value
+            preparando = false
+            if let archivos { paraCompartir = Compartido(archivos: archivos) } else { noSeCompartio = true }
         }
-        catch { noSeCompartio = true }
-    }
-}
-
-private extension View
-{
-    @ViewBuilder func seleccionable() -> some View
-    {
-        #if os(tvOS)
-        self
-        #else
-        self.textSelection(.enabled)
-        #endif
     }
 }

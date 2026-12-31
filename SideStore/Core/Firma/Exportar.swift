@@ -27,6 +27,16 @@ extension Firma.Informe
         return (try escribe.encode(limpio), lectura.texto)
     }
 
+    /// Deja en una carpeta los dos archivos que se comparten y dice dónde quedaron.
+    func paraCompartir(en carpeta: URL) throws -> [URL]
+    {
+        let hecho = try self.compartido()
+        let sitio = carpeta.appendingPathComponent(self.nombreDeArchivo)
+        let archivos = [(sitio.appendingPathExtension("txt"), Data(hecho.texto.utf8)), (sitio.appendingPathExtension("json"), hecho.json)]
+        for (url, bytes) in archivos { try bytes.write(to: url, options: .atomic) }
+        return archivos.map(\.0)
+    }
+    
     /// Cómo se llaman los archivos que se comparten, sin la extensión.
     var nombreDeArchivo: String
     {
@@ -293,6 +303,7 @@ extension Firma.Lectura
             let quien = g.parte.isEmpty ? "la app" : self.nombre(de: g.parte)
             salen.append("\(g.pedido), lo pide \(quien).")
             if let nombre = g.nombre { salen.append("  En la cuenta se llama \(nombre).") }
+            salen.append("  " + g.dice)
             for p in g.pasos { salen.append("  \(p.nombre): \(p.respuesta.lowercased()).") }
         }
         if !self.gruposAutorizados.isEmpty { salen.append("El perfil autoriza: \(self.gruposAutorizados.joined(separator: ", ")).") }

@@ -91,6 +91,20 @@ extension Firma
 
             var id: String { "\(self.parte)|\(self.pedido)" }
             var quedo: Bool? { self.pasos.first { $0.id == "enLaFirma" }?.si }
+            
+            /// Hasta dónde llegó, en una frase.
+            var dice: String
+            {
+                switch self.pasos.first(where: { $0.si == false })?.id
+                {
+                case "enLaCuenta": return "No está en tu cuenta de Apple."
+                case "asignado": return "Está en tu cuenta de Apple, pero no puesto en el identificador de esta parte."
+                case "enElPerfil": return "El perfil no lo autoriza."
+                case "enLaFirma": return "El perfil lo autoriza, pero no quedó en la firma."
+                case "enElInfo": return "Quedó en la firma, pero su nombre no está anotado en la app."
+                default: return self.quedo == true ? "El perfil lo autoriza y quedó en la firma." : "No se sabe si quedó en la firma."
+                }
+            }
         }
 
         /// Lo que pasó con una capacidad que la app pide.
@@ -307,12 +321,14 @@ extension Firma.Lectura
 {
     var grupos: [Camino]
     {
+        // de un informe que no trae el camino solo se cuenta lo que se sabe
+        let loTrae = self.informe.grupos?.isEmpty == false
         return self.rutas.map { r in
             let pasos: [(String, String, Bool?)] = [
                 ("enLaCuenta", "Está en tu cuenta de Apple", r.enLaCuenta), ("asignado", "Está puesto en el identificador de la app", r.asignado),
                 ("enElPerfil", "Lo autoriza el perfil", r.enElPerfil), ("enLaFirma", "Quedó en la firma", r.enLaFirma), ("enElInfo", "Su nombre quedó anotado en la app", r.enElInfo)
             ]
-            return Camino(parte: r.parte, pedido: r.pedido, nombre: r.nombre == r.pedido ? nil : r.nombre, pasos: pasos.map { Etapa(id: $0.0, nombre: $0.1, si: $0.2, dice: "") })
+            return Camino(parte: r.parte, pedido: r.pedido, nombre: r.nombre == r.pedido ? nil : r.nombre, pasos: pasos.filter { loTrae || $0.2 != nil }.map { Etapa(id: $0.0, nombre: $0.1, si: $0.2, dice: "") })
         }
     }
 

@@ -189,7 +189,7 @@ private let privado = ["Ana Pérez", "Ana P", "Taller Ejemplo", "Perfil de", "AB
         for y in ["funciona igual", "abre igual", "todo funciona", "ya funciona"] { #expect(!texto.contains(y)) }
     }
     
-    @Test func losArchivosTienenUnNombreQueSePuedeEscribir()
+    @Test func losArchivosTienenUnNombreQueSePuedeEscribir() throws
     {
         var x = completo()
         #expect(x.nombreDeArchivo == "Informe de firma, Agenda")
@@ -197,6 +197,14 @@ private let privado = ["Ana Pérez", "Ana P", "Taller Ejemplo", "Perfil de", "AB
         #expect(!x.nombreDeArchivo.contains("/") && !x.nombreDeArchivo.contains(":") && !x.nombreDeArchivo.contains("\n") && x.nombreDeArchivo.count < 90)
         x.app.nombre = ""
         #expect(x.nombreDeArchivo == "Informe de firma")
+        
+        let t = try Taller(); defer { t.limpiar() }
+        x.app.nombre = "Agenda 24/7"
+        let hechos = try x.paraCompartir(en: t.sitio)
+        #expect(hechos.map(\.lastPathComponent) == ["Informe de firma, Agenda 24 7.txt", "Informe de firma, Agenda 24 7.json"])
+        #expect(try String(contentsOf: hechos[0], encoding: .utf8).hasPrefix("INFORME DE FIRMA DE ALESTORE"))
+        // una carpeta que no existe es un error que se puede decir, no un informe perdido
+        #expect(throws: (any Error).self) { try x.paraCompartir(en: t.sitio.appendingPathComponent("no/esta")) }
     }
 }
 
@@ -215,7 +223,7 @@ private let privado = ["Ana Pérez", "Ana P", "Taller Ejemplo", "Perfil de", "AB
         #expect(l.parada?.titulo == "LO QUE DIJO EL IPHONE" && l.parada?.quien == "El certificado o el perfil" && l.parada?.codigo == "PROFILE-006")
         #expect(l.grupos.map(\.parte) == ["", "PlugIns/widget.appex"])
         #expect(l.grupos[0].nombre == "group.com.ejemplo.agenda.ABCDE12345" && l.grupos[0].quedo == true)
-        #expect(l.grupos[0].pasos.map(\.si) == [nil, nil, true, true, nil])
+        #expect(l.grupos[0].pasos.map(\.id) == ["enElPerfil", "enLaFirma"] && l.grupos[0].dice == "El perfil lo autoriza y quedó en la firma.")
         
         let y = try x.compartido()
         #expect(!y.texto.contains("ABCDE12345") && !y.texto.contains("ZZZZZ99999"))
@@ -300,7 +308,10 @@ private let privado = ["Ana Pérez", "Ana P", "Taller Ejemplo", "Perfil de", "AB
         x.grupos = [.init(parte: "", pedido: "group.a", nombre: "group.a", enLaCuenta: true, asignado: true, enElPerfil: false, enLaFirma: false, enElInfo: false, codigo: "GROUP-012")]
         let g = Firma.Lectura(x).grupos
         #expect(g.count == 1 && g[0].nombre == nil && g[0].quedo == false)
-        #expect(g[0].pasos.first { $0.si == false }?.nombre == "Lo autoriza el perfil")
+        #expect(g[0].pasos.count == 5 && g[0].pasos.first { $0.si == false }?.nombre == "Lo autoriza el perfil" && g[0].dice == "El perfil no lo autoriza.")
+        // uno que nadie comprobó no sale como bueno
+        x.grupos = [.init(parte: widget, pedido: "group.a")]
+        #expect(Firma.Lectura(x).grupos[0].dice == "No se sabe si quedó en la firma." && Firma.Lectura(x).grupos[0].quedo == nil)
         
         // el motor anterior solo deja la comparación
         (x.grupos, x.capacidades) = (nil, [])
