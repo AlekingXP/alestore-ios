@@ -68,3 +68,37 @@ import Testing
         #expect(self.dice(NSError(domain: "raro", code: 7, userInfo: [NSLocalizedDescriptionKey: "No se pudo abrir.", NSUnderlyingErrorKey: dentro])) == "No se pudo abrir.")
     }
 }
+
+/// Lo que se le dice de un respaldo: antes de hacerlo, y cuando algo se quedó fuera.
+@Suite struct LoQueDiceElRespaldo
+{
+    private func manifiesto(_ omitidos: [Respaldo.Omitido]) -> Respaldo.Manifiesto
+    {
+        return .init(app: "com.ejemplo.notas", cuando: 0, fichas: [.init(ruta: "App", clase: .carpeta), .init(ruta: "App/Documents/a.txt", clase: .archivo, bytes: 2_000), .init(ruta: "App/Documents/b.txt", clase: .archivo, bytes: 3_000)], omitidos: omitidos)
+    }
+    
+    @Test func antesDeDesactivarDiceQueSeGuardaYQueNo()
+    {
+        let x = TextosDeRespaldo.antesDeDesactivar("Notas")
+        #expect(x.titulo.contains("Notas") && x.mensaje.contains("removes the app"))
+        for y in ["Saved:", "Not saved:", "keychain", "iCloud", "widget", "unlocked"] { #expect(x.mensaje.contains(y) && TextosDeRespaldo.antesDeRespaldar.contains(y), "\(y)") }
+        // lo que se abre es el ayudante, no AleStore, y no se promete que vuelva todo
+        #expect(x.mensaje.contains("helper") && !x.mensaje.contains("all its data") && !x.mensaje.contains("all their data"))
+    }
+    
+    /// Con 40 archivos saltados, la persona veía lo mismo que con ninguno.
+    @Test func cuarentaArchivosFueraNoEsLoMismoQueNinguno()
+    {
+        let entero = TextosDeRespaldo.alTerminar("Notas", self.manifiesto([]))
+        #expect(!entero.incompleto && entero.mensaje.contains("2 files went in") && !entero.mensaje.contains("left out"))
+        
+        let faltan = (1 ... 40).map { Respaldo.Omitido(ruta: "App/Documents/\($0).db", porque: "iOS no lo permite", necesario: true) }
+        let x = TextosDeRespaldo.alTerminar("Notas", self.manifiesto(faltan))
+        #expect(x.incompleto && x.titulo.contains("not complete") && x.mensaje.contains("40 files could not be copied") && x.mensaje.contains("App/Documents/1.db (iOS no lo permite)") && x.mensaje.contains("and 34 more"))
+        #expect(!x.mensaje.contains("App/Documents/7.db"))
+        
+        // lo que la app no necesita se cuenta, y no asusta
+        let y = TextosDeRespaldo.alTerminar("Notas", self.manifiesto([.init(ruta: "App/Library/Caches/x", porque: "no se puede leer", necesario: false)]))
+        #expect(!y.incompleto && y.mensaje.contains("1 file the app doesn't need was left out."))
+    }
+}

@@ -83,6 +83,8 @@ class MyAppsViewController: UICollectionViewController
         NotificationCenter.default.addObserver(self, selector: #selector(MyAppsViewController.didReapplyReleaseTracks(_:)), name: StoreApp.didReapplyReleaseTracksNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(MyAppsViewController.importApp(_:)), name: AppDelegate.importAppDeepLinkNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(MyAppsViewController.appIDsViewControllerDidDismiss(_:)), name: AppIDsViewController.didDismissNotification, object: nil)
+        // cuando algo falla no cambia nada en la base de datos, y la marca del informe no se volvía a pintar
+        NotificationCenter.default.addObserver(self, selector: #selector(MyAppsViewController.updateReportMarks), name: ToastView.willShowNotification, object: nil)
     }
     
     deinit {
@@ -648,6 +650,10 @@ private extension MyAppsViewController
                 cell.bannerView.iconImageView.isIndicatingActivity = true
             }
             
+            #if !os(tvOS)
+            cell.mostrarMarca(de: installedApp, destino: self, accion: #selector(MyAppsViewController.openReport(_:)))
+            #endif
+
             let currentDate = Date()
             let isExpired = currentDate > installedApp.expirationDate
             cell.bannerView.buttonLabel.isHidden = isExpired || installedApp.certificateStatus == .revoked
@@ -726,7 +732,10 @@ private extension MyAppsViewController
             
             cell.bannerView.button.isIndicatingActivity = false
             cell.bannerView.configure(for: installedApp, action: .custom(NSLocalizedString("ACTIVATE", comment: "")))
-            
+            #if !os(tvOS)
+            cell.mostrarMarca(de: installedApp, destino: self, accion: #selector(MyAppsViewController.openReport(_:)))
+            #endif
+
             cell.bannerView.button.tintColor = tintColor
             cell.bannerView.button.removeTarget(self, action: nil, for: .primaryActionTriggered)
             cell.bannerView.button.addTarget(self, action: #selector(MyAppsViewController.activateApp(_:)), for: .primaryActionTriggered)
@@ -1541,7 +1550,7 @@ private extension MyAppsViewController
             message = NSLocalizedString("Non-developer Apple IDs are limited to 3 active apps. Please choose an app to deactivate.", comment: "")
         }
 
-        let alertController = UIAlertController(title: title, message: message, preferredStyle: .alert)
+        let alertController = UIAlertController(title: title, message: message + "\n\n" + TextosDeRespaldo.queSeGuarda, preferredStyle: .alert)
         alertController.addAction(UIAlertAction(title: UIAlertAction.cancel.title, style: UIAlertAction.cancel.style) { _ in
             completion(.failure(OperationError.cancelled))
         })
@@ -1568,17 +1577,24 @@ private extension MyAppsViewController
         self.present(alertController, animated: true)
     }
     
-    func deactivate(_ installedApp: InstalledApp, completionHandler: ((Result<InstalledApp, Error>) -> Void)? = nil)
+    func deactivate(_ installedApp: InstalledApp, confirmed: Bool = false, completionHandler: ((Result<InstalledApp, Error>) -> Void)? = nil)
     {
         guard installedApp.isActive else { return }
-        
+        guard confirmed else
+        {
+            self.confirmDeactivation(of: installedApp, accept: { [weak self] in self?.deactivate(installedApp, confirmed: true, completionHandler: completionHandler) },
+                                     cancel: { completionHandler?(.failure(CancellationError())) })
+            return
+        }
+
         Task { @MainActor in
             AppManager.shared.deactivate(installedApp, presentingViewController: self) { (result) in
                 do
                 {
                     let app = try result.get()
                     try? app.managedObjectContext?.save()
-                    
+                    self.showBackupResult(for: app)
+
                     debugLog("Finished deactivating app: \(app.bundleIdentifier)")
                 }
                 catch is CancellationError
@@ -1720,9 +1736,7 @@ private extension MyAppsViewController
         debugLog("[UI] User clicked 'Back Up' for app: \(installedApp.bundleIdentifier)")
         Task { @MainActor in
             let title = NSLocalizedString("Start Backup?", comment: "")
-            let message = NSLocalizedString("This will replace any previous backups. Please leave AleStore open until the backup is complete.", comment: "")
-
-            let alertController = UIAlertController(title: title, message: message, preferredStyle: .actionSheet)
+            let alertController = UIAlertController(title: title, message: TextosDeRespaldo.antesDeRespaldar, preferredStyle: .actionSheet)
             alertController.addAction(.cancel)
             
             let actionTitle = String(format: NSLocalizedString("Back Up %@", comment: ""), installedApp.name)
@@ -1733,7 +1747,8 @@ private extension MyAppsViewController
                     {
                         let app = try result.get()
                         try? app.managedObjectContext?.save()
-                        
+                        self.showBackupResult(for: app)
+
                         debugLog("Finished backing up app: \(app.bundleIdentifier)")
                     }
                     catch
@@ -1770,8 +1785,8 @@ private extension MyAppsViewController
                 toast = ToastView(error: error, opensLog: false)
                 break
             case .success:
-                toast = ToastView(text: "Import Backup successful for \(installedApp.name)",
-                                  detailText: "Use 'Restore Backup' option to restore data from this imported backup")
+                toast = ToastView(text: String(format: NSLocalizedString("Backup of “%@” imported", comment: ""), installedApp.name),
+                                  detailText: NSLocalizedString("To put its data back in the app, touch and hold it and choose Restore Backup.", comment: ""))
             }
             DispatchQueue.main.async {
                 toast.show(in: self)
@@ -1899,12 +1914,29 @@ private extension MyAppsViewController
         self.present(alertController, animated: true)
     }
     
-    /// El informe de la última firma, con la opción de volver a firmar con los grupos que la app necesita.
+    /// Desde la marca de su fila.
+    @objc func openReport(_ sender: UIButton)
+    {
+        let point = self.collectionView.convert(sender.center, from: sender.superview)
+        guard let indexPath = self.collectionView.indexPathForItem(at: point) else { return }
+
+        self.showSigningReport(for: self.dataSource.item(at: indexPath))
+    }
+
+    @objc func updateReportMarks() { if self.isViewLoaded { self.reconfigureVisibleCells() } }
+
+    /// El informe de la app que está en el teléfono, con su último intento al lado si no llegó a instalarse, y la opción de volver a firmar con los grupos
+    /// que la app necesita.
     func showSigningReport(for installedApp: InstalledApp)
     {
-        guard let informe = Firma.informes.uno(installedApp.resignedBundleIdentifier) else { return }
+        let intento = Firma.informes.pendiente(de: installedApp.resignedBundleIdentifier)
+        guard let informe = Firma.informes.uno(installedApp.resignedBundleIdentifier) else
+        {
+            if let intento { self.present(InformeDeFirmaView.pantalla(intento, esIntento: true), animated: true) }
+            return
+        }
 
-        let pantalla = InformeDeFirmaView.pantalla(informe) { [weak self] gruposOriginales in
+        let pantalla = InformeDeFirmaView.pantalla(informe, intento: intento) { [weak self] gruposOriginales in
             guard let self else { return }
             do
             {
@@ -2539,7 +2571,7 @@ extension MyAppsViewController
         let signingReportAction = UIAction(title: NSLocalizedString("Signing Report", comment: ""), image: UIImage(systemName: "checkmark.seal")) { [weak self] (action) in
             self?.showSigningReport(for: installedApp)
         }
-        if Firma.informes.hay(installedApp.resignedBundleIdentifier)
+        if Firma.informes.hay(installedApp.resignedBundleIdentifier) || Firma.informes.pendiente(de: installedApp.resignedBundleIdentifier) != nil
         {
             actions.append(signingReportAction)
         }

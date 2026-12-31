@@ -372,6 +372,36 @@ private let privado = ["Ana Pérez", "Ana P", "Taller Ejemplo", "Perfil de", "AB
         a.borrar(hay.id)
         #expect(a.pendientes().count == 1 && a.pendiente(de: hay.id) != nil)
     }
+    
+    /// La fila de «Mis apps» dice lo último que pasó, también cuando el informe cambia, y nunca toma un intento por lo instalado.
+    @Test func laMarcaDeCadaApp() throws
+    {
+        let t = try Taller(); defer { t.limpiar() }
+        let a = Firma.Archivador(carpeta: t.sitio.appendingPathComponent("informes")), m = Firma.Marcas(a)
+        #expect(m.de("x") == nil)
+        
+        var hay = completo()
+        (hay.rechazo, hay.hallazgos, hay.instalada) = (nil, [], true)
+        try a.guardar(hay)
+        var otra = hay
+        otra.app.identificadorFirmado = "com.otra.app"
+        otra.hallazgos = [.init("ENT-010")]
+        try a.guardar(otra)
+        #expect(m.de(hay.id) == .init(resumen: .verificado, esIntento: false) && m.de("com.otra.app") == .init(resumen: .advertencias, esIntento: false) && m.de("com.nadie") == nil)
+        
+        var intento = completo()
+        intento.cuando = hay.cuando.addingTimeInterval(60)
+        try a.intentos.guardar(intento)
+        #expect(m.de(hay.id) == .init(resumen: .bloqueado, esIntento: true) && m.de("com.otra.app")?.esIntento == false)
+        
+        // se renovó después: vuelve a contar lo instalado, y se nota que el informe cambió
+        hay.renovada = intento.cuando.addingTimeInterval(60)
+        hay.hallazgos = [.init("ENT-001")]
+        try a.guardar(hay)
+        #expect(m.de(hay.id) == .init(resumen: .pendiente, esIntento: false))
+        a.borrar(hay.id)
+        #expect(m.de(hay.id)?.esIntento == true)
+    }
 }
 
 @Suite struct Avisar

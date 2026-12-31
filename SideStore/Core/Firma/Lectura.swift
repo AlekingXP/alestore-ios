@@ -467,6 +467,61 @@ extension Firma.Archivador
     }
 }
 
+extension Firma
+{
+    /// Cómo quedó lo último que se hizo con una app: lo que enseña su fila en «Mis apps».
+    struct Marca: Equatable, Sendable
+    {
+        let resumen: Resumen
+        /// Es de un intento que no llegó a instalarse. La app que hay en el teléfono es otra.
+        let esIntento: Bool
+    }
+    
+    /// Las marcas de todas las apps. Las filas se pintan muchas veces, así que solo se vuelve a leer el informe que cambió.
+    final class Marcas: @unchecked Sendable
+    {
+        private struct Leido
+        {
+            let fecha: Date
+            let id: String
+            let cuando: Date
+            let resumen: Resumen
+        }
+        
+        private let informes: Archivador
+        private let candado = NSLock()
+        private var leidos: [String: Leido] = [:]
+        
+        init(_ informes: Archivador) { self.informes = informes }
+        
+        func de(_ id: String) -> Marca?
+        {
+            return self.candado.withLock {
+                let suyo = self.leer(self.informes.carpeta, id), intento = self.leer(self.informes.intentos.carpeta, id)
+                // la misma regla que `pendientes`: un intento cuenta si vino después de lo que hay
+                if let intento, suyo.map({ intento.cuando > $0.cuando }) ?? true { return Marca(resumen: intento.resumen, esIntento: true) }
+                return suyo.map { Marca(resumen: $0.resumen, esIntento: false) }
+            }
+        }
+        
+        private func leer(_ carpeta: URL, _ id: String) -> Leido?
+        {
+            let archivos = (try? FileManager.default.contentsOfDirectory(at: carpeta, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
+            for url in archivos where url.pathExtension == "json"
+            {
+                let fecha = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
+                if self.leidos[url.path]?.fecha != fecha
+                {
+                    let x = (try? Data(contentsOf: url)).flatMap { try? Informe.lector.decode(Informe.self, from: $0) }
+                    self.leidos[url.path] = x.map { Leido(fecha: fecha, id: $0.id, cuando: max($0.cuando, $0.renovada ?? $0.cuando), resumen: $0.resumen) }
+                }
+                if let x = self.leidos[url.path], x.id == id { return x }
+            }
+            return nil
+        }
+    }
+}
+
 // MARK: - Un permiso, para leerlo
 
 extension Firma.Valor
