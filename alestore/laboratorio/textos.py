@@ -9,8 +9,8 @@ frase salga en inglés sin que nadie se entere, y se buscan las tres:
 Y una cuarta, que no es una frase sino un enum: `Text(modo.rawValue)` enseña su valor en inglés. Tiene que ser `Text(LocalizedStringKey(modo.rawValue))`, con cada valor en el archivo de español.
 Además mira el archivo de español: claves repetidas, huecos que no cuadran con los de su frase y rayas largas.
 
-Uso: textos.py            las carpetas de LISTAS tienen que estar enteras. Dice también lo que queda en archivos que cambia otra persona (EN_OTRAS_MANOS)
-     textos.py --todo     cuenta lo que falta en el resto de la app, sin fallar por ello
+Uso: textos.py            las carpetas de LISTAS tienen que estar enteras. Dice también lo que queda pendiente (PENDIENTES) y cuánto falta en lo que cambia otra persona (DE_OTROS)
+     textos.py --todo     enseña además, frase por frase, lo que falta en DE_OTROS, sin fallar por ello
      textos.py --sueltos  enseña también lo que se dejó pasar, con su razón
 """
 import collections
@@ -22,15 +22,10 @@ RAIZ = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)),
 ESPANOL = "AltStore/Resources/es.lproj/Localizable.strings"
 
 # Lo que ya tiene que estar entero en español.
-LISTAS = [
-    "SideStore/Views/Settings",
-    "SideStore/Views/MyApps",
-    "SideStore/Views/Components",
-    "SideStore/Handlers/PipelineHandler.swift",
-    "SideStore/Utils/dignostics/errors/ErrorProcessing.swift",
-    "SideStore/Core/Operations/Errors/OperationError.swift",
-    "AltStore/Components/ToastView.swift",
-]
+LISTAS = ["AltStore", "SideStore"]
+# Menos esto, que lo está cambiando otra persona: aquí solo se cuenta lo que falta (con --todo sale frase por frase). Cuando se pase al español, se quita de aquí.
+DE_OTROS = ["SideStore/Core", "AltStore/Managing Apps"]
+SI_ESTA = ["SideStore/Core/Operations/Errors/OperationError.swift"]
 # Solo en español: lo que cuentan sale del contrato de los dos motores, que no está en otro idioma.
 SOLO_ESPANOL = ["SideStore/Views/Firma"]
 
@@ -39,17 +34,19 @@ CLAVES = {
     "Text": {""}, "Label": {""}, "Button": {""}, "Toggle": {""}, "TextField": {"", "prompt"}, "SecureField": {""}, "Picker": {""}, "Section": {""}, "NavigationLink": {""}, "Menu": {""},
     "ProgressView": {""}, "Link": {""}, "ColorPicker": {""}, "DisclosureGroup": {""}, "Stepper": {""}, "DatePicker": {""}, "NSLocalizedString": {""}, "LocalizedStringKey": {""},
     "navigationTitle": {""}, "navigationBarTitle": {""}, "alert": {""}, "confirmationDialog": {""}, "searchable": {"prompt"}, "accessibilityLabel": {""}, "accessibilityValue": {""}, "accessibilityHint": {""},
+    "String": {"localized"}, "AttributedString": {"localized"}, "IntentDescription": {""}, "Summary": {""}, "Parameter": {"title"}, "AppShortcut": {"shortTitle"}, "DisplayRepresentation": {"title"}, "result": {"dialog"},
 }
+TIPOS_CLAVE = ("LocalizedStringKey", "LocalizedStringResource")
 # Lo que nunca llega a una pantalla: registros, nombres de iconos y de archivos, claves de ajustes, comparaciones de texto.
 NO_SE_VEN = set("""debugLog verboseLog print NSLog log fatalError precondition preconditionFailure assert assertionFailure Name Selector NSPredicate NSSortDescriptor Image UIImage UTType UTTypeReference
     appendingPathComponent appendingPathExtension hasPrefix hasSuffix contains range replacingOccurrences components split joined firstIndex index Regex NSRegularExpression string bool integer object data
     set removeObject value setValue register dequeueReusableCell instantiateViewController performSegue URL Bundle Color UIColor removingPercentEncoding trimmingCharacters CharacterSet folding
-    addingTimeInterval Logger OSLog DispatchQueue signpost withIdentifier TemporaryFile invalidParameters logDetails""".split())
+    addingTimeInterval Logger OSLog DispatchQueue signpost withIdentifier TemporaryFile invalidParameters logDetails logErrorToStderr ELOG disableGroup UIStoryboard UISceneConfiguration DataCache NSFetchRequest systemLocalizedString dropFirst getData""".split())
 NO_SE_VEN_ETIQUETAS = set("""systemName systemImage image icon named forKey forKeys identifier withIdentifier key domain separator with withReuseIdentifier keyPath ofType forResource withExtension comment category subsystem
-    of options label qos specifier table tableName rawValue extension fileExtension mimeType dateFormat id file function headerKey verbatim""".split())
+    of options label qos specifier table tableName rawValue extension fileExtension mimeType dateFormat id file function headerKey verbatim debugDescription entityName forEntityName""".split())
 # Un identificador, una ruta, un dominio o una sola palabra en minúsculas: no es una frase para una persona.
 # En una clave, una palabra en mayúsculas es un título de sección: ahí sí cuenta.
-NO_ES_FRASE = re.compile(r"^(?:[a-z]{2}_[A-Z]{2}|[a-z0-9_.\-/:%?&=+*#@\\]+|(?P<titulo>[A-Z0-9_\-.]+)|[a-z]+(?:[A-Z][a-z0-9]*)+|[A-Z][a-z0-9]+(?:[A-Z][A-Za-z0-9]*)+|[A-Z]{2,}[a-z]\w*|\W+|https?://\S+|-----BEGIN .*|\s*-----END .*|\S+\.(?:plist|xml|p12|cer|mobileprovision|ipa|json|txt|zip|conf|appex|app|framework|dylib))$", re.S)
+NO_ES_FRASE = re.compile(r"^(?:[a-z]{2}_[A-Z]{2}|[a-z0-9_.\-/:%?&=+*#@\\]+|(?P<titulo>[A-Z0-9_\-.]+)|[a-z]+(?:[A-Z][a-z0-9]*)+|[A-Z][a-z0-9]+(?:[A-Z][A-Za-z0-9]*)+|[A-Z]{2,}[a-z]\w*|\W+|https?://\S+|-----BEGIN .*|\s*-----END .*|[\w\0]+(?:\.[\w\0]+)+|(?:yyyy|HH)[-_yMdHhmsSZ:.'T ]*|\S+\.(?:plist|xml|p12|cer|mobileprovision|ipa|json|txt|zip|conf|appex|app|framework|dylib))$", re.S)
 # Nombres de verdad: se escriben igual en español.
 NOMBRES = {"Wi-Fi", "Ethernet", "IPv4 & IPv6"}
 HUECO = re.compile(r"%(?:\d+\$)?[-+ 0#]*\d*(?:\.\d+)?(?:ll|l|h|q|z)?[@dDuUxXoOfFeEgGcCsSpaA]")
@@ -70,6 +67,31 @@ PERDONADOS = {
     ("HealthCheckViewModel.swift", "Lockdown"): "como el de arriba",
     ("HealthCheckViewModel.swift", "Unknown"): "como el de arriba",
     ("DeveloperOptionsView.swift", "WidgetLogs/\0"): "una ruta",
+    ("MergePolicy.swift", "Unknown"): "va en un assert",
+    ("StoreApp.swift", "Side Team"): "el nombre de quien la hizo",
+    ("StoreApp.swift", "AppIcon76x76@2x~ipad"): "un archivo",
+    ("StoreApp.swift", "AppIcon60x60@2x"): "un archivo",
+    ("InstalledApp.swift", "io.sidestore.Installed."): "el principio de un identificador",
+    ("BaseEntity.swift", "$date"): "una clave del JSON",
+    ("CellContentDataSource.swift", "Cell"): "el identificador de la celda",
+    ("StoreApp11To17MigrationPolicy.swift", "\0To\0"): "el nombre de un paso de la migración",
+    ("ALTAppPermissions.swift", "Calendars"): "la clave del permiso: su nombre sale de localizedName",
+    ("ALTAppPermissions.swift", "Camera"): "como el de arriba",
+    ("ALTAppPermissions.swift", "Microphone"): "como el de arriba",
+    ("AppConstants.swift", "http://\0.\0.local:8080"): "una dirección",
+    ("ExportPairingFileHandler.swift", "://pairingFile?data=$(BASE64_PAIRING)"): "el enlace con que se contesta",
+    ("NSAttributedString+Markdown.swift", "^[A-Z0-9a-z._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,64}$"): "un patrón",
+    ("NSAttributedString+Markdown.swift", "^[A-Za-z0-9.-]+\\.[A-Za-z]{2,64}$"): "un patrón",
+    ("CoreDataHelper.swift", "\0.AltStoreCore"): "un identificador",
+    ("OperationsLoggingControl.swift", "Step_\0"): "el nombre del ajuste",
+    ("Keychain.swift", "importedCert_"): "una clave del llavero",
+    ("Keychain.swift", "certMetadata_"): "una clave del llavero",
+    ("AltAppIconsViewController.swift", "Original"): "se compara con el de AltIcons.plist: se enseña con NSLocalizedString",
+    ("AnisetteServerList.swift", "Server list fetch timed out after 5 seconds."): "no se enseña: se mira que es .timedOut y sale otra frase",
+    ("SettingsViewController.swift", "iOS \0 (\0)"): "el nombre del sistema y su número",
+    ("FileOutputStream.swift", "Within 10-second cooldown window"): "error del propio registro: nadie lo enseña",
+    ("FileOutputStream.swift", "Failed to recreate file handle via provider"): "como el de arriba",
+    ("AppPermissionProtocol.swift", "Allows Delta to use images from your Photo Library as game artwork."): "solo lo usan las vistas previas de Xcode",
     ("CertificateExporter.swift", "PRIVATE KEY"): "va en la cabecera del archivo PEM",
     ("CertificatesViewModel.swift", "Certificates"): "es la señal del grupo único: CertGroupHeaderView pone su propio título",
     ("CertificatesView.swift", "AleStore - \0"): "el nombre que se propone: el de la app y el del aparato",
@@ -83,6 +105,9 @@ TECNICAS = {
     ("PipelineHandler.swift", "requestBackgroundSuspension"): "no la llama nadie: en InstallAppOperation está comentada",
     ("WirelessPairViewModel.swift", "typeBadge"): "no la enseña nadie",
     ("StorageExplorerViewModel.swift", "id"): "distingue un aviso de otro, no se enseña",
+    ("AppDelegate.swift", "setupCrashHandler"): "va al registro cuando la app se cae",
+    ("WidgetLogManager.swift", "rotateLog"): "la cabecera del archivo de registro",
+    ("ConsoleLog.swift", "createLogFileHandle"): "la cabecera del archivo de registro",
     ("PairingFileManagementViewModel.swift", "id"): "distingue un aviso de otro, no se enseña",
     ("BonjourDiscoveryViewModel.swift", "copyAllResolvedInfo"): "no la llama nadie: lo que se copia sale de copyAsJSON",
     ("BonjourDiscoveryViewModel.swift", "logDetails"): "va al registro",
@@ -91,9 +116,10 @@ TECNICAS = {
 }
 # Listas de frases que la pantalla enseña después con LocalizedStringKey: cada una tiene que estar en el archivo de español.
 LISTAS_DE_CLAVES = {("OperationsLoggingControlView.swift", "pipelineStepToggles"), ("OperationsLoggingControlView.swift", "standaloneStepToggles")}
-# Falta su español, y el archivo lo está cambiando otra persona: no hace fallar, pero se dice siempre. Cuando quede libre, se arregla y se quita de aquí.
-EN_OTRAS_MANOS = {
-    "PipelineHandler.swift": ["Upload Custom App Icon", "✓ Ready", "Expired", "No Key", "\0 (\0, exp: \0)"],
+# Falta su español y aquí no se puede poner: no hace fallar, pero se dice siempre, con su razón. Cuando se pueda, se arregla y se quita.
+PENDIENTES = {
+    "PipelineHandler.swift": ("el archivo lo está cambiando otra persona", ["Upload Custom App Icon", "✓ Ready", "Expired", "No Key", "\0 (\0, exp: \0)"]),
+    "AppShortcuts.swift": ("las frases de Siri van en un AppShortcuts.strings, que solo se comprueba compilando con Xcode", ["Refresh \0", "Refresh my \0", "Refresh apps with \0", "Install IPA with \0", "Install an IPA with \0"]),
 }
 
 Texto = collections.namedtuple("Texto", "archivo linea clave huecos clase donde")
@@ -125,12 +151,18 @@ def cadena(s, i):
                 sale.append(chr(int(s[j + 2:k], 16)))
                 i = k + 1
                 continue
-            sale.append({"n": "\n", "t": "\t", "r": "\r", "0": "", '"': '"', "'": "'", "\\": "\\"}.get(c, c))
+            # en una de tres comillas, la barra al final del renglón lo une con el siguiente
+            sale.append("" if c == "\n" else {"n": "\1", "t": "\t", "r": "\r", "0": "", '"': '"', "'": "'", "\\": "\\"}.get(c, c))
             i = j + 1
             continue
         sale.append(s[i])
         i += 1
-    return "".join(sale), huecos, i + len(fin)
+    texto = "".join(sale)
+    if cierra == '"""':
+        # sobran el primer salto, el último y el margen que marca el renglón del cierre
+        cuerpo, _, margen = texto[1:].rpartition("\n")
+        texto = "\n".join(r.removeprefix(margen) for r in cuerpo.split("\n"))
+    return texto.replace("\1", "\n"), huecos, i + len(fin)
 
 
 def salta(s, i):
@@ -227,7 +259,8 @@ def frase(x, clave=False):
 
 
 def rangos(archivo, s):
-    """Los renglones de las funciones de TECNICAS que están en este archivo."""
+    """Los renglones de las funciones de TECNICAS que están en este archivo, y los de las vistas previas de Xcode, que no van en la app."""
+    for m in re.finditer(r"\bstruct \w+\s*:\s*PreviewProvider\b[^{]*\{|#Preview\b[^{]*\{", s): yield s.count("\n", 0, m.start()) + 1, s.count("\n", 0, salta(s, m.end() - 1)) + 1, "vista previa de Xcode"
     for (a, quien), porque in TECNICAS.items():
         if a != os.path.basename(archivo): continue
         for m in re.finditer(rf"\b(?:func {quien}\b[^{{]*|var {quien}\b[^{{=]*)\{{", s): yield s.count("\n", 0, m.start()) + 1, s.count("\n", 0, salta(s, m.end() - 1)) + 1, porque
@@ -264,16 +297,17 @@ def clasifica(T, i, pila, claves):
     # el argumento donde está, aunque vaya dentro de una lista o de un paréntesis suelto
     for abre, quien, etiqueta, cual, desde in reversed(pila):
         if abre == "{": break
+        if etiqueta in NO_SE_VEN_ETIQUETAS: return "nada", etiqueta
         if abre == "[" or not quien: continue
         nombre = etiqueta if etiqueta else ("" if cual == 0 else None)
         if quien in claves and nombre in claves[quien]:
             # aquí el hueco se rellena antes de buscar la clave: el iPhone busca la frase ya con el valor y no está
             if quien == "NSLocalizedString" and t.huecos: return "suelto", "NSLocalizedString con un valor dentro: va String(format:)"
             return ("clave", quien) if literal(T, desde, i) else ("suelto" if frase(t.valor) else "nada", f"{quien}: mezclada con un valor, deja de ser una clave")
-        if quien in NO_SE_VEN or etiqueta in NO_SE_VEN_ETIQUETAS: return "nada", quien
+        if quien in NO_SE_VEN: return "nada", quien
         return ("suelto" if frase(t.valor) else "nada"), f"{quien}({etiqueta + ':' if etiqueta else ''}…)"
     # `let titulo: LocalizedStringKey = …`, o lo que devuelve algo de ese tipo
-    if tipo_de(T, i) == "LocalizedStringKey": return "clave", "LocalizedStringKey"
+    if tipo_de(T, i) in TIPOS_CLAVE: return "clave", "LocalizedStringKey"
     return ("suelto" if frase(t.valor) else "nada"), "suelta"
 
 
@@ -319,7 +353,7 @@ def tipo_de(T, i):
             hondo -= 1
             if hondo < 0:
                 # `var x: Tipo {` o `func x() -> Tipo {`
-                if T[j - 1].valor == "LocalizedStringKey" and T[j - 2].valor in (":", "->"): return "LocalizedStringKey"
+                if T[j - 1].valor in TIPOS_CLAVE and T[j - 2].valor in (":", "->"): return T[j - 1].valor
                 if T[j - 1].valor not in ("else",) and any(T[k].valor in ("func", "var", "let") for k in range(max(0, j - 14), j)) and T[j - 2].valor in (":", "->"): return T[j - 1].valor
                 hondo = 0
         elif hondo == 0 and x.valor == "=" and T[j - 2].valor == ":" and T[j - 1].tipo == "pieza": return T[j - 1].valor
@@ -400,18 +434,18 @@ def main():
     porforma = collections.defaultdict(list)
     for clave in vistos: porforma[HUECO.sub("\0", clave)].append(clave)
 
-    faltan = [r for r in LISTAS + SOLO_ESPANOL if not os.path.exists(os.path.join(RAIZ, r))]
-    fallas += [f"no está {r}: corrige la lista de textos.py" for r in faltan if r != "SideStore/Views/MyApps"]
+    faltan = [r for r in LISTAS + DE_OTROS + SI_ESTA + SOLO_ESPANOL if not os.path.exists(os.path.join(RAIZ, r))]
+    fallas += [f"no está {r}: corrige la lista de textos.py" for r in faltan]
 
     toda = [p for p in archivos(["AltStore", "SideStore"]) if "/Tests/" not in p]
     fuentes = {p: leer(p) for p in toda}
     claves = {k: set(v) for k, v in CLAVES.items()}
     for k, v in propias(fuentes.values()).items(): claves.setdefault(k, set()).update(v)
 
-    mias, solas = set(archivos(LISTAS)), set(archivos(SOLO_ESPANOL))
-    cuentas, dejados, ajenos = collections.Counter(), [], []
+    solas = set(archivos(SOLO_ESPANOL))
+    mias = set(archivos(LISTAS)) - set(archivos(DE_OTROS)) - solas | set(archivos(SI_ESTA))
+    cuentas, resto, dejados, ajenos = collections.Counter(), collections.defaultdict(collections.Counter), [], []
     for p in toda:
-        if p not in mias and p not in solas and not todo: continue
         tecnicos = list(rangos(p, fuentes[p]))
         for t in en_listas(de(p), fuentes[p], textos(de(p), fuentes[p], claves)) + de_enums(de(p), fuentes[p]):
             sitio = f"{t.archivo}:{t.linea}"
@@ -429,19 +463,26 @@ def main():
                 dejados.append(f"{sitio}: {t.clave!r}: {PERDONADOS[(os.path.basename(p), t.clave)]}")
                 continue
             esta, porque = busca(t, porforma, vistos) if t.clase == "clave" else (False, "")
-            de_quien = "mías" if p in mias else "del resto"
-            cuentas[f"{de_quien}, {'en español' if esta else 'sin español' if t.clase == 'clave' else 'que no se traducen'}"] += 1
-            if not esta and any(x in t.clave for x in EN_OTRAS_MANOS.get(os.path.basename(p), [])):
-                ajenos.append(f"{sitio}: {t.clave.strip()!r}".replace("\\x00", "…"))
+            que = "en español" if esta else "sin español" if t.clase == "clave" else "que no se traducen"
+            if p not in mias:
+                carpeta = next(x for x in DE_OTROS if de(p).startswith(x))
+                resto[carpeta][que] += 1
+                if todo and not esta: ajenos.append(f"{sitio}: {que}: {t.clave.strip()!r}".replace("\\x00", "…"))
                 continue
-            if esta or p not in mias: continue
+            cuentas[que] += 1
+            if not esta and any(x in t.clave for x in PENDIENTES.get(os.path.basename(p), ("", []))[1]):
+                ajenos.append(f"{sitio}: {t.clave.strip()!r}: {PENDIENTES[os.path.basename(p)][0]}".replace("\\x00", "…"))
+                continue
+            if esta: continue
             fallas.append(f"{sitio}: {'falta su español' if t.clase == 'clave' else 'no se traduce (' + t.donde + ')'}: {t.clave.replace(chr(0), '…')!r}" + (f" ({porque})" if porque else ""))
 
     if sueltos: print("\n".join(dejados))
     print("\n".join(fallas))
-    if ajenos: print("Por pasar al español en un archivo que está cambiando otra persona:\n  " + "\n  ".join(ajenos))
-    print(", ".join(f"{v} {k}" for k, v in sorted(cuentas.items())) or "ningún texto")
-    print(f"{len(fallas)} por arreglar" if fallas else "Todo en español")
+    if ajenos: print("Pendiente:\n  " + "\n  ".join(ajenos))
+    junta = lambda c: ", ".join(f"{v} {k}" for k, v in sorted(c.items())) or "ningún texto"
+    for carpeta in DE_OTROS: print(f"{carpeta}, que cambia otra persona: {junta(resto[carpeta])}".replace("que no se traducen", "sin pasar por el traductor (lo de Firma ya va en español, y casi todo lo demás es del registro)"))
+    print(junta(cuentas))
+    print(f"{len(fallas)} por arreglar" if fallas else "Todo en español, menos lo que se dice arriba" if ajenos or resto else "Todo en español")
     return 1 if fallas else 0
 
 

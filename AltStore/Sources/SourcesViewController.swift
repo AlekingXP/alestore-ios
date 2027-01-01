@@ -322,8 +322,7 @@ private extension SourcesViewController
             cell.bannerView.subtitleLabel.text = text
             cell.bannerView.subtitleLabel.numberOfLines = 1
             
-            let attributedOutput = AttributedString(localized: "^[\(numberOfApps) app](inflect: true)")
-            let numberOfAppsText = String(attributedOutput.characters)
+            let numberOfAppsText = String(format: NSLocalizedString("Apps: %lld", comment: ""), numberOfApps)
             
             let accessibilityLabel = source.name + "\n" + text + ".\n" + numberOfAppsText
             cell.bannerView.accessibilityLabel = accessibilityLabel

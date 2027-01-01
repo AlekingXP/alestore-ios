@@ -145,10 +145,10 @@ final class TabBarController: UITabBarController
         {
             UserDefaults.standard.set(false, forKey: Self.tabGroupNoticeKey)
             
-            let alert = UIAlertController(title: "Sidebar tab group disabled",
-                                          message: "The grouped sidebar didn't work on the last launch (a crash or empty content), so it was switched off and flat tabs are used. Drag-to-reorder in the sidebar is unavailable.",
+            let alert = UIAlertController(title: NSLocalizedString("The sidebar went back to normal", comment: ""),
+                                          message: NSLocalizedString("The one that lets you reorder the tabs failed the last time, so AleStore turned it off. You can turn it on again in Settings › Experimental Features.", comment: ""),
                                           preferredStyle: .alert)
-            alert.addAction(UIAlertAction(title: "OK", style: .cancel))
+            alert.addAction(UIAlertAction(title: NSLocalizedString("OK", comment: ""), style: .cancel))
             self.present(alert, animated: true)
         }
         

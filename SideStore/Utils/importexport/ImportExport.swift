@@ -20,13 +20,13 @@ enum BackupEncryptionError: Error, LocalizedError {
     var errorDescription: String? {
         switch self {
         case .invalidPassword:
-            return "Invalid password."
+            return NSLocalizedString("The file's password is missing. Write it and try again.", comment: "")
         case .decryptionFailed:
-            return "Incorrect password or corrupted backup file."
+            return NSLocalizedString("The password is not correct, or the file is damaged.", comment: "")
         case .exportPasswordMatchesApplePassword:
-            return "File password cannot be the same as Apple ID password stored in secure keychain."
+            return NSLocalizedString("Do not use your Apple account password: whoever gets the file could try it.", comment: "")
         case .invalidDataFormat:
-            return "The backup file format is invalid."
+            return NSLocalizedString("That file is not an account exported from AleStore.", comment: "")
         }
     }
 }
@@ -126,7 +126,7 @@ class ImportExport {
             let isAllowedPath = selectedURL.resolvingSymlinksInPath().path.hasPrefix(appUserDataDir.path) || selectedURL.resolvingSymlinksInPath().path.hasPrefix(tempDir.path)
             guard isAllowedPath else {
                 return completionHandler(.failure(
-                    OperationError.forbidden(failureReason: "Selected backup data directory is not within the app's user data directory"))
+                    OperationError.forbidden(failureReason: NSLocalizedString("Choose the backup inside the AleStore folder, in Files.", comment: "")))
                 )
             }
             
@@ -159,7 +159,7 @@ class ImportExport {
         #else
         TVWebFileTransferManager.shared.startImport(
             acceptedExtensions: ["zip", "backup"],
-            title: "Import App Backup",
+            title: NSLocalizedString("Import Backup", comment: ""),
             presentingVC: presentingViewController
         ) { selectedURL in
             handleSelectedURL(selectedURL)

@@ -115,11 +115,11 @@ final class AnisetteViewModel: ObservableObject {
             let isOnline = await AnisetteServersManager.shared.isPublicInternetAvailable()
             let msg: String
             if !isOnline {
-                msg = "No Internet Connection. Please check your Wi-Fi or cellular network."
+                msg = NSLocalizedString("Connect to Wi-Fi or to your mobile data and try again.", comment: "")
             } else if let urlErr = error as? URLError, urlErr.code == .timedOut {
-                msg = "Connection timed out (5s limit) while reaching '\(self.source)'."
+                msg = String(format: NSLocalizedString("“%@” took too long to answer. Try again in a while.", comment: ""), self.source)
             } else {
-                msg = "Failed to fetch catalog from '\(self.source)': \(error.localizedDescription)"
+                msg = String(format: NSLocalizedString("The list couldn't be read from “%@”: %@", comment: ""), self.source, error.localizedDescription)
             }
 
             self.isNoInternet = !isOnline
@@ -143,7 +143,7 @@ final class AnisetteViewModel: ObservableObject {
             self.importedFileName = filename
             debugLog("AnisetteViewModel: Imported servers from data: \(filename)")
         } catch {
-            self.errorMessage = "Failed to import file: \(error.localizedDescription)"
+            self.errorMessage = String(format: NSLocalizedString("The file couldn't be imported: %@", comment: ""), error.localizedDescription)
             debugLog("AnisetteViewModel: Import error: \(error)")
         }
     }
@@ -172,7 +172,7 @@ final class AnisetteViewModel: ObservableObject {
             self.items = resetItems
             debugLog("AnisetteViewModel: Reset catalog to original uncustomized state.")
         } catch {
-            self.errorMessage = "Failed to reset: \(error.localizedDescription)"
+            self.errorMessage = String(format: NSLocalizedString("The original list couldn't be brought back: %@", comment: ""), error.localizedDescription)
             debugLog("AnisetteViewModel: Reset error: \(error)")
         }
     }
@@ -297,7 +297,7 @@ struct AnisetteServersView: View {
                                 .font(.headline)
                                 .foregroundColor(.primary)
 
-                            Text(viewModel.errorMessage ?? "No servers available.")
+                            Text(viewModel.errorMessage ?? NSLocalizedString("The list has no servers.", comment: ""))
                                 .font(.caption)
                                 .foregroundColor(.secondary)
                                 .multilineTextAlignment(.center)
@@ -409,7 +409,7 @@ struct AnisetteServersView: View {
                         Text("Catalog File")
                             .foregroundColor(.primary)
                         Spacer()
-                        Text(viewModel.importedFileName ?? "Imported File")
+                        Text(viewModel.importedFileName ?? NSLocalizedString("Imported File", comment: ""))
                             .font(.subheadline)
                             .foregroundColor(.secondary)
                     }
@@ -589,7 +589,7 @@ struct AnisetteServersView: View {
                         if let topVC = UIApplication.shared.topViewController() {
                             TVWebFileTransferManager.shared.startImport(
                                 acceptedExtensions: ["json"],
-                                title: "Import Anisette Servers JSON",
+                                title: NSLocalizedString("Import Server List", comment: ""),
                                 presentingVC: topVC
                             ) { fileURL in
                                 guard let fileURL = fileURL else { return }
@@ -671,7 +671,7 @@ struct AnisetteServersView: View {
             SwiftUI.Button("Export Current") {
                 Task {
                     if let url = await viewModel.exportCatalog(unmodified: false), let topVC = UIApplication.shared.topViewController() {
-                        TVWebFileTransferManager.shared.startExport(fileURL: url, title: "Export Anisette Servers JSON", presentingVC: topVC)
+                        TVWebFileTransferManager.shared.startExport(fileURL: url, title: NSLocalizedString("Export Server List", comment: ""), presentingVC: topVC)
                     }
                 }
             }
@@ -679,7 +679,7 @@ struct AnisetteServersView: View {
                 SwiftUI.Button("Export Original") {
                     Task {
                         if let url = await viewModel.exportCatalog(unmodified: true), let topVC = UIApplication.shared.topViewController() {
-                            TVWebFileTransferManager.shared.startExport(fileURL: url, title: "Export Anisette Servers JSON", presentingVC: topVC)
+                            TVWebFileTransferManager.shared.startExport(fileURL: url, title: NSLocalizedString("Export Server List", comment: ""), presentingVC: topVC)
                         }
                     }
                 }
@@ -708,11 +708,11 @@ struct AnisetteServersView: View {
                         pendingImportName = url.lastPathComponent
                         showingImportAlert = true
                     } catch {
-                        viewModel.errorMessage = "Failed to read file: \(error.localizedDescription)"
+                        viewModel.errorMessage = String(format: NSLocalizedString("The file couldn't be imported: %@", comment: ""), error.localizedDescription)
                     }
                 }
             case .failure(let error):
-                viewModel.errorMessage = "Import failed: \(error.localizedDescription)"
+                viewModel.errorMessage = String(format: NSLocalizedString("The file couldn't be imported: %@", comment: ""), error.localizedDescription)
             }
         }
         #endif

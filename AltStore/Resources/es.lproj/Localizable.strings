@@ -2174,6 +2174,170 @@
 "MINIMUXER" = "CONEXIÓN CON EL IPHONE";
 "Enable Minimuxer Backend Hotswap" = "Cambiar de emparejamiento sin cerrar AleStore";
 
+/* Entrar con la cuenta */
+"Teams" = "Equipos";
+"%@ (this one)" = "%@ (el de ahora)";
+"Revoke the ticked ones (%lld)" = "Anular los marcados (%lld)";
+"The Anisette server is an old one" = "El servidor Anisette es antiguo";
+"With an old server Apple is more likely to lock your account. It's better to cancel and pick another one in Settings › Anisette Servers." = "Con un servidor antiguo es más fácil que Apple bloquee tu cuenta. Mejor cancela y elige otro en Ajustes › Servidores Anisette.";
+"Sign in to your Apple account again." = "Entra otra vez con tu cuenta de Apple.";
+
+/* Respaldo de la cuenta y de las apps */
+"The file's password is missing. Write it and try again." = "Falta la contraseña del archivo. Escríbela y prueba otra vez.";
+"The password is not correct, or the file is damaged." = "La contraseña no es correcta, o el archivo está dañado.";
+"That file is not an account exported from AleStore." = "Ese archivo no es una cuenta exportada desde AleStore.";
+"Choose the backup inside the AleStore folder, in Files." = "Elige el respaldo dentro de la carpeta de AleStore, en Archivos.";
+
+/* Otra app pide el certificado o el emparejamiento */
+"The link was rejected" = "Se rechazó el enlace";
+"The link is incomplete" = "El enlace está incompleto";
+"Nothing was sent" = "No se envió nada";
+"Failed to initialize callback URL!" = "El enlace para responder no sirve";
+"No app on this iPhone opens «%@» links." = "Ninguna app de este iPhone abre los enlaces «%@».";
+"Give your certificate to another app?" = "¿Dar tu certificado a otra app?";
+"Give Certificate" = "Dar el certificado";
+"The app that opens «%@» links will receive your certificate and its private key, and will be able to sign apps as you.\n\nContinue only if you just asked for this in that app." = "La app que abre los enlaces «%@» recibirá tu certificado y su llave privada, y podrá firmar apps como si fueras tú.\n\nSigue solo si acabas de pedirlo en esa app.";
+"It asked for your certificate, but not for another app on this iPhone. Nothing was sent." = "Pedía tu certificado, pero no para otra app de este iPhone. No se envió nada.";
+"It does not say where to put the certificate and its password." = "No dice dónde poner el certificado y su contraseña.";
+"There is no certificate to give" = "No hay certificado que dar";
+"Sign in with your Apple account first." = "Entra primero con tu cuenta de Apple.";
+"Give your pairing file to another app?" = "¿Dar tu emparejamiento a otra app?";
+"Give Pairing File" = "Dar el emparejamiento";
+"The app that opens «%@» links will receive it. With it, a computer on your network can manage this iPhone as if you had trusted it.\n\nContinue only if you just asked for this in that app." = "Lo recibirá la app que abre los enlaces «%@». Con él, una computadora de tu red puede manejar este iPhone como si hubieras confiado en ella.\n\nSigue solo si acabas de pedirlo en esa app.";
+"It asked for your pairing file, but not for another app on this iPhone. Nothing was sent." = "Pedía tu emparejamiento, pero no para otra app de este iPhone. No se envió nada.";
+
+/* Avisos al abrir AleStore */
+"Updates: %lld" = "Actualizaciones: %lld";
+"You have %1$d active apps, and your account allows %2$d" = "Tienes %1$d apps activas y tu cuenta permite %2$d";
+"AleStore 0.1.7 did not always count them. iOS may refuse to install or refresh the ones over the limit. In My Apps you can choose which ones to deactivate: AleStore backs them up first, and they come back with their data when you activate them again. Nothing is deactivated on its own." = "AleStore 0.1.7 no siempre las contaba. iOS puede negarse a instalar o renovar las que pasan del límite. En Mis apps puedes elegir cuáles desactivar: AleStore las respalda antes, y vuelven con sus datos cuando las activas otra vez. Ninguna se desactiva sola.";
+"This copy of AleStore is incomplete. Reinstall it with the same account, without deleting it first." = "Esta copia de AleStore está incompleta. Instálala otra vez con la misma cuenta, sin borrarla antes.";
+"The database couldn't be opened: %@" = "No se pudo abrir la base de datos: %@";
+"The database isn't where it should be. Close AleStore and open it again." = "La base de datos no está en su lugar. Cierra AleStore y ábrela otra vez.";
+"The database couldn't be copied: %@" = "No se pudo copiar la base de datos: %@";
+"The sidebar went back to normal" = "La barra lateral volvió a la normal";
+"The one that lets you reorder the tabs failed the last time, so AleStore turned it off. You can turn it on again in Settings › Experimental Features." = "La que deja ordenar las pestañas falló la última vez y AleStore la apagó. Puedes encenderla de nuevo en Ajustes › Funciones en prueba.";
+
+/* Ajustes */
+"The database will be deleted the next time you open AleStore" = "La base de datos se borrará al abrir AleStore otra vez";
+"AleStore closes in %lld" = "AleStore se cierra en %lld";
+"How do you want to send it?" = "¿Cómo quieres enviarlos?";
+"By email" = "Por correo";
+"Comments about AleStore" = "Comentarios sobre AleStore";
+"Comments about AleStore %@" = "Comentarios sobre AleStore %@";
+"Opt in for beta testing to receive regular updates and early previews of upcoming releases.\n\nPlease note that these builds are experimental and may be unstable or break unexpectedly." = "Recibe antes que nadie lo que viene en AleStore.\n\nEstas versiones son de prueba y pueden fallar.";
+"If you do not keep the signing certificate, its private key is erased from this device. The next time you sign in, AleStore will need another certificate, and your apps will have to be signed again." = "Si no guardas el certificado, su llave privada se borra de este aparato. La próxima vez que entres, AleStore necesitará otro certificado y habrá que volver a firmar tus apps.";
+
+/* Ajustes › Cambiar el ícono: los nombres están en AltIcons.plist */
+"Original" = "Original";
+"Blue" = "Azul";
+"Dark" = "Oscuro";
+"Honeydew" = "Melón";
+"Pride" = "Orgullo";
+"Sandy" = "Arena";
+"Sky" = "Cielo";
+"Snow" = "Nieve";
+"Starburst" = "Destello";
+"Storm" = "Tormenta";
+"Vista" = "Vista";
+"Winter" = "Invierno";
+
+/* Ajustes › Ver errores */
+"Error Details" = "Detalles del error";
+"No Errors" = "Sin errores";
+"Errors that occur when sideloading or refreshing apps will appear here." = "Aquí salen los errores al instalar o renovar apps.";
+"Clear Error Log" = "Borrar los errores";
+"Are you sure you want to clear the error log?" = "¿Borrar la lista de errores?";
+"Failed to Clear Error Log" = "No se pudo borrar la lista de errores";
+"Copy Error Message" = "Copiar el mensaje";
+"Copy Error Code" = "Copiar el código";
+"Search FAQ" = "Buscar ayuda";
+"View More Details" = "Ver los detalles";
+
+/* Ajustes › Servidores Anisette */
+"Fetching Anisette Servers..." = "Trayendo los servidores…";
+"Reaching catalog source '%@'..." = "Abriendo «%@»…";
+"No Internet Connection" = "Sin internet";
+"Connect to Wi-Fi or to your mobile data and try again." = "Conéctate al Wi-Fi o a tus datos y prueba otra vez.";
+"Could Not Reach Servers" = "No se pudo traer la lista";
+"“%@” took too long to answer. Try again in a while." = "«%@» tardó demasiado en contestar. Prueba otra vez en un rato.";
+"The list couldn't be read from “%@”: %@" = "No se pudo leer la lista de «%1$@»: %2$@";
+"The file couldn't be imported: %@" = "No se pudo importar el archivo: %@";
+"The original list couldn't be brought back: %@" = "No se pudo volver a la lista original: %@";
+"The list has no servers." = "La lista no tiene servidores.";
+"Retrying..." = "Probando otra vez…";
+"Retry Connection" = "Probar otra vez";
+"Hidden" = "Oculto";
+"Hide" = "Ocultar";
+"Unhide" = "Mostrar";
+"Hide Hidden" = "No ver los ocultos";
+"Show Hidden" = "Ver los ocultos";
+"Available Servers" = "Servidores";
+"Available Servers (OFFLINE)" = "Servidores del archivo importado";
+"Drag to reorder server priority. Swipe left on a server to hide or unhide it." = "Arrastra para cambiar el orden en que se prueban. Desliza uno a la izquierda para ocultarlo o mostrarlo.";
+"Catalog File" = "Archivo";
+"Imported File" = "Archivo importado";
+"Server List URL" = "Enlace de la lista";
+"Server Catalog Source" = "De dónde sale la lista";
+"URL of the JSON file containing registered Anisette servers. Press and hold row to export." = "El enlace del archivo JSON con los servidores. Mantén presionada la fila para exportarlo.";
+"Currently using imported file '%@'. Press and hold row to export." = "Se usa el archivo «%@». Mantén presionada la fila para exportarlo.";
+"Export Current" = "Exportar como está";
+"Export Original" = "Exportar la original";
+"Reset Catalog" = "Volver a la lista original";
+"Reset Source to Default" = "Volver al enlace de siempre";
+"Customization" = "Opciones";
+"Enable Auto Rotation" = "Cambiar de servidor si uno falla";
+"Control if AleStore automatically rotates/retries servers upon failure." = "Encendido, AleStore prueba con el siguiente de la lista.";
+"Import Server List" = "Importar la lista de servidores";
+"Export Server List" = "Exportar la lista de servidores";
+"Clear Imported File?" = "¿Quitar el archivo importado?";
+"Are you sure you want to remove the imported catalog '%@' and return to the default server URL?" = "Se quita «%@» y vuelve la lista de siempre.";
+"Import Server Catalog?" = "¿Importar esta lista?";
+"This will replace your current server catalog with the servers from '%@'. Do you want to proceed?" = "Los servidores de «%@» reemplazan a los que tienes.";
+
+/* Atajos y Siri */
+"Install IPA" = "Instalar IPA";
+"Install ${ipaFile}" = "Instalar ${ipaFile}";
+"IPA File" = "Archivo IPA";
+"Installs an IPA file with AleStore." = "Instala un archivo IPA con AleStore.";
+"Refresh All Apps" = "Renovar todas las apps";
+"Refresh Apps via Widget" = "Renovar apps desde el widget";
+"Refreshes your sideloaded apps to prevent them from expiring." = "Renueva tus apps para que no venzan.";
+"All apps have been refreshed." = "Se renovaron todas las apps.";
+
+/* Avisos de lo que AleStore hace en segundo plano y al activar JIT */
+"Refreshed Apps" = "Apps renovadas";
+"Failed to Refresh Apps" = "No se pudieron renovar las apps";
+"An unknown error occured." = "Ocurrió un error desconocido.";
+"The dependency '%@' could not be downloaded." = "No se pudo descargar «%@», que la app necesita.";
+"JIT Successfully Enabled" = "JIT activado";
+"JIT Enabled For %@" = "JIT activado para %@";
+
+/* Ya listo para cuando su código (en SideStore/Core) lo pase por NSLocalizedString */
+"AleStore Expiring Soon" = "AleStore vence mañana";
+"AleStore will expire in 24 hours. Open the app and refresh it to prevent it from expiring." = "Le quedan 24 horas. Abre AleStore y renuévala.";
+"AleStore Expiring Extremely Soon" = "AleStore vence hoy";
+"AleStore will expire in 6 hours! Refresh now to prevent expiration." = "Le quedan 6 horas. Abre AleStore y renuévala.";
+"AleStore Expired" = "AleStore venció";
+"AleStore has expired. Please refresh or reinstall the app." = "Ya no se puede abrir. Instálala otra vez con la misma cuenta, sin borrarla antes.";
+"SideJITServer Detected" = "Hay un SideJITServer en tu red";
+"Would you like to enable SideJITServer" = "¿Usarlo para activar JIT?";
+"The certificate has expired." = "El certificado venció.";
+"The certificate was revoked by Apple." = "Apple anuló el certificado.";
+"Failed to parse the certificate data." = "No se pudo leer el certificado.";
+"Failed to fetch Apple WWDR intermediate certificate." = "No se pudo traer el certificado intermedio de Apple. Revisa tu conexión y prueba otra vez.";
+
+/* Al guardar una app en la base de datos */
+"The app has no valid profile. Install it again from its IPA." = "La app no tiene un perfil válido. Instálala otra vez desde su IPA.";
+"An extension of the app has no valid profile. Install the app again from its IPA." = "Una extensión de la app no tiene un perfil válido. Instala otra vez la app desde su IPA.";
+"Install apps on your iPhone and keep them signed." = "Instala apps en tu iPhone y mantenlas firmadas.";
+
+/* Fuentes, permisos y App IDs */
+"Apps: %lld" = "Apps: %lld";
+"“%@” will be automatically given these permissions once installed." = "«%@» tendrá estos permisos al instalarse.";
+"This version of “%@” requires additional permissions." = "Esta versión de «%@» pide más permisos.";
+"Each app and app extension installed with AleStore must register an App ID with Apple. Apple limits non-developer Apple IDs to 10 App IDs at a time.\n\n**App IDs can't be deleted**, but they do expire after one week. AleStore will automatically renew App IDs for all active apps once they've expired." = "Cada app y cada extensión que instalas con AleStore necesita un App ID de Apple. Una cuenta gratuita puede tener 10 a la vez.\n\n**Los App IDs no se pueden borrar**, pero vencen a la semana. AleStore renueva solo los de tus apps activas.";
+"Each app and app extension installed with AleStore must register an App ID with Apple.\n\nApp IDs for paid developer accounts never expire, and there is no limit to how many you can create." = "Cada app y cada extensión que instalas con AleStore necesita un App ID de Apple.\n\nCon una cuenta de desarrollador de pago no vencen, y puedes crear los que quieras.";
+
 /* Firma de apps. Las pantallas del informe van solo en español: aquí queda lo que usan las demás */
 "App Signing" = "Firma de apps";
 "Signing Report" = "Informe de firma";
