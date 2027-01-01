@@ -132,6 +132,11 @@ extension Firma
             self.nombre = quien[[0x55, 4, 3]] ?? self.equipo ?? ""
         }
         
+        func exigirQueFirme() throws
+        {
+            if let porque = self.noFirma { throw NoSePudo(codigo: "CERT-006", detalle: "Es «\(self.nombre)»: \(porque).") }
+        }
+        
         /// El que dice para qué sirve y no nombra firmar código es de un servidor. Y las apps de iPhone solo se firman con llaves RSA.
         private static func porQueNoFirma(_ b: [UInt8], llave: Der, extensiones: Der) -> String?
         {

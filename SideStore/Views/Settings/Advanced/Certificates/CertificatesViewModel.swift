@@ -307,9 +307,7 @@ class CertificatesViewModel: ObservableObject {
     /// El certificado que trae un archivo, si con él se pueden firmar apps. Los que usa un servidor para mandar avisos también vienen con su llave.
     private func signingCertificate(from data: Data, password: String?) throws -> ALTCertificate {
         let cert = try CertificateManager.parse(data, password: password)
-        if let reason = cert.data.flatMap(Firma.Certificado.init(der:))?.noFirma {
-            throw Firma.NoSePudo(codigo: "CERT-006", detalle: "Es «\(cert.name)»: \(reason).")
-        }
+        try cert.data.flatMap(Firma.Certificado.init(der:))?.exigirQueFirme()
         return cert
     }
     

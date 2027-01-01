@@ -387,7 +387,7 @@ extension Firma
         let firmante = CMSSigner(p12Data: p12)
         guard let hoja = firmante.leafCertificate, let equipo = hoja.organizationalUnit else { throw NoSePudo(codigo: "CERT-002", detalle: "") }
         if let vence = hoja.notAfter, vence < Date() { throw NoSePudo(codigo: "CERT-001", detalle: "Venció el \(ISO8601DateFormatter().string(from: vence).prefix(10)).") }
-        if let porque = Certificado(der: hoja.rawDER)?.noFirma { throw NoSePudo(codigo: "CERT-006", detalle: "Es «\(hoja.commonName ?? equipo)»: \(porque).") }
+        try Certificado(der: hoja.rawDER)?.exigirQueFirme()
         let (piezas, rotas) = Self.piezas(de: carpeta)
         if let x = Self.danada(rotas) { throw x }
         

@@ -638,7 +638,7 @@ extension Firma
             return q
         }
         let suyo = certificado.data.flatMap(Certificado.init(der:))
-        if let porque = suyo?.noFirma { throw NoSePudo(codigo: "CERT-006", detalle: "Es «\(certificado.name)»: \(porque).") }
+        try suyo?.exigirQueFirme()
         let unoParaTodo = context.useMainProfile || context.overrideProvisioningProfile != nil
         let app = ALTApplication(fileURL: carpeta)?.bundleIdentifier ?? ""
         // firme el motor que firme: con el anterior no se aplican, y así se ve lo que se perdería
