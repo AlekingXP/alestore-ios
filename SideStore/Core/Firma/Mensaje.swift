@@ -12,8 +12,8 @@ import Crypto
 import CryptoExtras
 #endif
 
-// El mensaje firmado que va dentro de la firma de un programa: quién la hizo y sobre qué. Se lee aquí, y no con CodeSignKit, porque llega en paquetes de
-// cualquiera y su lector aborta la app entera si un largo no cuadra. Aquí, lo que no cuadra no es nada.
+// El mensaje firmado que va dentro de la firma de un programa, y el que envuelve un perfil: quién lo hizo y sobre qué. Se lee aquí, y no con CodeSignKit,
+// porque llega en paquetes de cualquiera y su lector aborta la app entera si un largo no cuadra. Aquí, lo que no cuadra no es nada.
 
 extension Firma
 {
@@ -171,11 +171,15 @@ extension Firma
     {
         /// Quien firmó, no cualquiera que venga adjunto.
         let firmante: Certificado?
+        /// Lo firmado, si va dentro del propio mensaje. En un perfil va; la firma de un programa habla de lo que tiene fuera.
+        let contenido: Data?
         private let adjuntos: [Certificado]
         private let atributos: [UInt8]
         private let resumen: [UInt8]?
         private let huellas: [Data]?
+        /// Con qué se resumió lo firmado: SHA-256, o SHA-1 en los perfiles de Apple.
         private let conSHA256: Bool
+        private let conSHA1: Bool
         private let sello: Data
         
         init?(_ datos: Data)
@@ -207,7 +211,12 @@ extension Firma
             self.firmante = certificados.first { quien == [$0.emisor, $0.serie] }
             self.adjuntos = certificados
             // lo dice dos veces: en la lista del mensaje y en la firma
-            self.conSHA256 = [Der.hijos(b, partes[1].dentro)?.first, f[2]].allSatisfy { algoritmo($0) == [0x60, 0x86, 0x48, 1, 0x65, 3, 4, 2, 1] }
+            let usa = { (x: [UInt8]) in [Der.hijos(b, partes[1].dentro)?.first, f[2]].allSatisfy { algoritmo($0) == x } }
+            self.conSHA256 = usa([0x60, 0x86, 0x48, 1, 0x65, 3, 4, 2, 1])
+            self.conSHA1 = usa([0x2b, 0x0e, 3, 2, 0x1a])
+            let dentro = Der.hijos(b, partes[2].dentro)?.dropFirst().first.flatMap { $0.marca == 0xa0 ? Der.hijos(b, $0.dentro)?.first : nil }
+            // de una vez, o en trozos seguidos
+            self.contenido = dentro.flatMap { x in x.marca == 4 ? Data(b[x.dentro]) : x.marca == 0x24 ? Der.hijos(b, x.dentro)?.reduce(into: Data()) { $0 += b[$1.dentro] } : nil }
             self.sello = Data(b[f[5].dentro])
             // se firman como conjunto (0x31), aunque dentro del mensaje vayan con otra marca
             self.atributos = Self.conjunto(Array(b[f[3].dentro]))
@@ -243,10 +252,27 @@ extension Firma
             guard let quien = self.firmante else { return "no viene el certificado de quien firmó" }
             guard self.resumen == Array(SHA256.hash(data: principal)) else { return "el mensaje firmado es de otro directorio de código" }
             if let suyas = self.huellas, !Set(todas).isSubset(of: suyas) { return "el mensaje firmado no nombra este directorio de código" }
-            // con los adjuntos llega iOS hasta Apple: cada uno tiene que venir con su emisor y ser el que él firmó. El de quien firma la app puede venir solo
-            let malo = self.adjuntos.contains { x in self.adjuntos.first { $0.titular == x.emisor }.map { !x.loEmitio($0) } ?? (x.der != quien.der) }
-            if malo { return "un certificado adjunto no es el que era" }
-            return quien.hizo(self.sello, de: Data(self.atributos)) ? nil : "la firma no la hizo la llave de su certificado"
+            // con los adjuntos llega iOS hasta Apple: cada uno tiene que venir con su emisor. El de quien firma la app puede venir solo
+            if self.adjuntos.contains(where: { x in x.der != quien.der && !self.adjuntos.contains { $0.titular == x.emisor } }) { return "falta el emisor de un certificado adjunto" }
+            return self.porQueNoLoFirmo(quien)
         }
-    }
+        
+        /// Por qué lo que lleva dentro no es lo que se firmó. Nada si lo es.
+        func porQueNoLoDeDentro() -> String?
+        {
+            guard self.conSHA256 || self.conSHA1 else { return "usa un resumen que no se conoce" }
+            guard let contenido = self.contenido else { return "no trae dentro lo que se firmó" }
+            guard let quien = self.firmante else { return "no viene el certificado de quien firmó" }
+            guard self.resumen == (self.conSHA256 ? Array(SHA256.hash(data: contenido)) : Array(Insecure.SHA1.hash(data: contenido))) else { return "lo que dice cambió después de firmarse" }
+            return self.porQueNoLoFirmo(quien)
+        }
+        
+        private func porQueNoLoFirmo(_ quien: Certificado) -> String?
+        {
+            // un adjunto tiene que ser el que firmó su emisor. Que falte el emisor no lo hace falso: en los perfiles viejos de Apple va otra raíz
+            let malo = self.adjuntos.contains { x in self.adjuntos.first { $0.titular == x.emisor }.map { !x.loEmitio($0) } ?? false }
+            if malo { return "un certificado adjunto no es el que era" }
+            return quien.hizo(self.sello, de: Data(self.atributos), conSHA1: self.conSHA1) ? nil : "la firma no la hizo la llave de su certificado"
+        }
+}
 }

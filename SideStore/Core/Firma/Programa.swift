@@ -15,7 +15,28 @@ extension Firma
     /// Lo que la firma de un programa dice de sí misma, leído de sus bytes. No usa el código que firma, para que un error suyo no se tape solo.
     struct Programa: Sendable
     {
-        var arquitecturas: Set<String> = []
+        /// Una biblioteca que pide al abrirse. Sin una opcional, abre igual.
+        struct Biblioteca: Equatable, Sendable
+        {
+            var ruta: String
+            var opcional: Bool
+        }
+        /// Lo que dice la cabecera de cada arquitectura.
+        struct Cabecera: Equatable, Sendable
+        {
+            var cpu: String
+            /// Para qué aparatos se compiló y desde qué versión. Los programas viejos pueden no decirlo.
+            var plataformas: Set<UInt32> = []
+            var minimo: String?
+            /// La App Store cifra lo que vende: ese código solo lo abre el iPhone de quien lo compró.
+            var cifrado = false
+            var bibliotecas: [Biblioteca] = []
+            /// Dónde buscar las que empiezan por `@rpath`.
+            var rutas: [String] = []
+        }
+        
+        var arquitecturas: Set<String> { Set(self.cabeceras.map(\.cpu)) }
+        var cabeceras: [Cabecera] = []
         var firmado = false
         var identificador = ""
         var equipo: String?
@@ -25,6 +46,8 @@ extension Firma
         var local = false
         var principal = false
         var permisos: [String: Valor]?
+        /// Sus permisos agotarían la memoria de quien los abra.
+        var permisosPeligrosos = false
         var der = false
         var derIgual = false
         var derFormato = ""
@@ -43,33 +66,43 @@ extension Firma
             return Self.arquitecturas(d)?.allSatisfy { [1, 4, 9, 10].contains(d.u32($0.lowerBound + 12) ?? 0) } ?? false
         }
         
-        /// ¿Empieza como un programa de iPhone? Un .class de Java empieza igual que uno de varias arquitecturas: `init` los distingue.
+        /// ¿Empieza como un programa de iPhone? Bastan sus ocho primeros bytes. Un .class de Java empieza igual que uno de varias arquitecturas, pero donde
+        /// ese dice cuántas trae, el de Java dice su versión, que va por encima de 44.
         static func pareceUno(_ cabeza: Data) -> Bool
         {
-            return [[0xca, 0xfe, 0xba, 0xbe], [0xcf, 0xfa, 0xed, 0xfe], [0xce, 0xfa, 0xed, 0xfe]].contains(Array(cabeza.prefix(4)))
+            guard let marca = cabeza.u32(0, grande: true) else { return false }
+            return marca == 0xcafe_babe ? cabeza.u32(4, grande: true).map { $0 < 45 } ?? false : marca == 0xcffa_edfe || marca == 0xcefa_edfe
         }
         
-        /// Uno que empieza como un programa y no se puede leer. Cuenta como parte, sin firma: callarlo sería darlo por bueno.
-        init?(ilegible cabeza: Data)
+        /// ¿Es una biblioteca para compilar (un `.a`)? La de varias arquitecturas empieza como un programa, y es un archivo de datos más.
+        static func esParaCompilar(_ d: Data) -> Bool
         {
-            // con la marca de varias arquitecturas no se sabe: un .class de Java empieza igual
-            guard Self.pareceUno(cabeza), cabeza.first != 0xca else { return nil }
+            guard d.u32(0, grande: true) == 0xcafe_babe, let cuantas = d.u32(4, grande: true), (1...16).contains(cuantas) else { return false }
+            return (0 ..< Int(cuantas)).allSatisfy { d.u32(16 + $0 * 20, grande: true).flatMap { d.u32(Int($0), grande: true) } == 0x213c_6172 } // «!<ar»
         }
         
-        init?(_ datos: Data, comprobar: Bool)
+        /// Uno que tendría que estar y no está, o que no se puede leer. Cuenta como parte, sin firma: callarlo sería darlo por bueno.
+        static let ausente = Programa()
+        private init() {}
+        
+        /// `resumir`: hacer el resumen de su código. Hay que leerlo entero, y para saber qué es no hace falta.
+        init?(_ datos: Data, comprobar: Bool, resumir: Bool = true)
         {
             guard let trozos = Self.arquitecturas(datos) else { return nil }
             var suma = SHA256()
             for t in trozos
             {
                 guard let m = Macho(datos, t) else { return nil }
-                self.arquitecturas.insert(m.cpu)
-                m.sumarSecciones(a: &suma)
+                self.cabeceras.append(m.cabecera)
+                if resumir { m.sumarSecciones(a: &suma) }
                 guard let firma = m.firma else { continue }
                 self.leer(firma, de: datos, t, comprobar: comprobar)
             }
-            self.contenido = suma.finalize().hex
+            if resumir { self.contenido = suma.finalize().hex }
         }
+        
+        /// La cabecera con que lo abre un iPhone. Nada si no trae código para uno.
+        var delIphone: Cabecera? { self.cabeceras.first { $0.cpu == "arm64" } ?? self.cabeceras.first { $0.cpu == "arm64e" } }
         
         private mutating func leer(_ firma: Range<Int>, de datos: Data, _ trozo: Range<Int>, comprobar: Bool)
         {
@@ -106,7 +139,11 @@ extension Firma
             self.local = cd.banderas & 0x2 != 0
             self.principal = cd.segmento & 0x1 != 0
             self.cdhash = cd.huella.hex
-            if let x = piezas[5] { self.permisos = x.count > 8 ? Valor.diccionario(plist: Data(x.dropFirst(8))) : [:] }
+            if let x = piezas[5]
+            {
+                self.permisos = x.count > 8 ? Valor.diccionario(plist: Data(x.dropFirst(8))) : [:]
+                self.permisosPeligrosos = self.permisos == nil && !Valor.sana(Data(x.dropFirst(8)))
+            }
             if let x = piezas[7]
             {
                 self.der = true
@@ -166,12 +203,16 @@ private extension Firma.Programa
         var salen: [Range<Int>] = []
         for i in 0 ..< Int(cuantas)
         {
-            guard let desde = d.u32(8 + i * 20 + 8, grande: true), let largo = d.u32(8 + i * 20 + 12, grande: true),
-                  Int(desde) + Int(largo) <= d.count, let suya = d.u32(Int(desde), grande: true), suya == 0xcffa_edfe || suya == 0xcefa_edfe
+            guard let desde = d.u32(8 + i * 20 + 8, grande: true), let largo = d.u32(8 + i * 20 + 12, grande: true), let alineado = d.u32(8 + i * 20 + 16, grande: true),
+                  Int(desde) + Int(largo) <= d.count, let suya = d.u32(Int(desde), grande: true), suya == 0xcffa_edfe || suya == 0xcefa_edfe,
+                  // las herramientas de Apple no pasan de 15, y quien firma usa este número para dividir: con uno imposible se cae
+                  alineado <= 15
             else { return nil }
             salen.append(Int(desde) ..< Int(desde) + Int(largo))
         }
-        return salen
+        // dos arquitecturas en los mismos bytes: iOS tampoco lo admite
+        let enOrden = salen.sorted { $0.lowerBound < $1.lowerBound }
+        return zip(enOrden, enOrden.dropFirst()).contains { $1.lowerBound < $0.upperBound } ? nil : salen
     }
     
     /// Las piezas de una firma, por su casilla.
@@ -260,7 +301,7 @@ private extension Firma.Programa
     
     struct Macho
     {
-        let cpu: String
+        private(set) var cabecera: Cabecera
         private(set) var firma: Range<Int>?
         private let datos: Data
         private let trozo: Range<Int>
@@ -275,14 +316,17 @@ private extension Firma.Programa
             self.trozo = trozo
             switch (tipo, subtipo & 0xff)
             {
-            case (0x0100_000c, 2): self.cpu = "arm64e"
-            case (0x0100_000c, _): self.cpu = "arm64"
-            case (0x0c, 9): self.cpu = "armv7"
-            case (0x0c, 11): self.cpu = "armv7s"
-            case (0x0100_0007, _): self.cpu = "x86_64"
-            case (7, _): self.cpu = "i386"
-            default: self.cpu = "cpu 0x" + String(tipo, radix: 16)
+            case (0x0100_000c, 2): self.cabecera = Cabecera(cpu: "arm64e")
+            case (0x0100_000c, _): self.cabecera = Cabecera(cpu: "arm64")
+            case (0x0c, 9): self.cabecera = Cabecera(cpu: "armv7")
+            case (0x0c, 11): self.cabecera = Cabecera(cpu: "armv7s")
+            case (0x0100_0007, _): self.cabecera = Cabecera(cpu: "x86_64")
+            case (7, _): self.cabecera = Cabecera(cpu: "i386")
+            default: self.cabecera = Cabecera(cpu: "cpu 0x" + String(tipo, radix: 16))
             }
+            let version = { (x: UInt32?) in x.map { "\($0 >> 16).\($0 >> 8 & 0xff)" } }
+            // las órdenes viejas dicen la plataforma con su propio número: Mac, iPhone, Apple TV y Apple Watch
+            let viejas: [UInt32: UInt32] = [0x24: 1, 0x25: 2, 0x2f: 3, 0x30: 4]
             
             var en = a + (de64 ? 32 : 28)
             for _ in 0 ..< min(cuantas, 4096)
@@ -292,8 +336,27 @@ private extension Firma.Programa
                 {
                     self.firma = a + Int(x) ..< a + Int(x) + Int(n)
                 }
-                else if orden == (de64 ? 0x19 : 0x1)
+                else if orden == 0x21 || orden == 0x2c, largo >= 20 { self.cabecera.cifrado = self.cabecera.cifrado || d.u32(en + 16) != 0 }
+                else if orden == 0x32, largo >= 16
                 {
+                    self.cabecera.plataformas.insert(d.u32(en + 8) ?? 0)
+                    self.cabecera.minimo = version(d.u32(en + 12))
+                }
+                else if let x = viejas[orden], largo >= 12
+                {
+                    self.cabecera.plataformas.insert(x)
+                    self.cabecera.minimo = version(d.u32(en + 8))
+                }
+                // una biblioteca que carga, que carga si está, que ofrece como suya, que carga tarde o que carga hacia arriba; y dónde buscarlas
+                else if [0xc, 0x8000_0018, 0x8000_001f, 0x20, 0x8000_0023, 0x8000_001c].contains(orden), largo >= 12, let x = d.u32(en + 8), x < largo, let ruta = d.palabra(en + Int(x), tope: Int(largo - x))
+                {
+                    // desde iOS 18, si es opcional se puede decir también dentro de la orden, tras esta marca
+                    let marcada = largo >= 28 && d.u32(en + 12) == 0x1a74_1800 && (d.u32(en + 24) ?? 0) & 1 != 0
+                    if orden == 0x8000_001c { self.cabecera.rutas.append(ruta) }
+                    else { self.cabecera.bibliotecas.append(Biblioteca(ruta: ruta, opcional: orden == 0x8000_0018 || orden == 0x20 || marcada)) }
+                }
+                else if orden == (de64 ? 0x19 : 0x1)
+{
                     let (cabeza, paso) = de64 ? (72, 80) : (56, 68)
                     for i in 0 ..< Int(d.u32(en + (de64 ? 64 : 48)) ?? 0)
                     {
@@ -335,6 +398,8 @@ extension Firma.Programa
     static func porQueNoSeFirma(_ d: Data) -> String?
     {
         guard let trozos = Self.arquitecturas(d) else { return "no es un programa de iPhone" }
+        // los sitios van escritos en 32 bits, y la firma va detrás de todo
+        if d.count > 0xf000_0000 { return "mide más de lo que cabe en un programa" }
         for t in trozos
         {
             let a = t.lowerBound, de64 = d.u32(a) == 0xfeed_facf
@@ -368,8 +433,10 @@ extension Firma.Programa
                 en += Int(largo)
             }
             if let firma, let ultimo, firma.lowerBound < ultimo.lowerBound || firma.upperBound > ultimo.upperBound { return "su firma no está donde debe" }
+            // lo que se firma acaba donde empieza la firma, o donde acaba lo último que trae: ahí tiene que caber al menos la cabecera
+            if firma?.lowerBound ?? ultimo?.upperBound ?? t.count < fin - a { return "su firma no está donde debe" }
             if firma == nil, fin - a + 16 > codigo { return "en su cabecera no queda sitio para la firma" }
-        }
+}
         return nil
     }
     

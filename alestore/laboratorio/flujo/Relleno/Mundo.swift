@@ -69,7 +69,7 @@ final class Mundo: @unchecked Sendable
         PerformBackupRestoreOperation.Patience.current = .init(silence: 0.4, step: 0.01, attempts: 3)
         self.manejador = Manejador()
         // como sale de Xcode: el grupo todavía no tiene nombre
-        self.ayudante = try self.app("net.ale-king-xp.alestore.SideBackup", [Firma.grupos: ["group.$(APP_GROUP_IDENTIFIER)"]]).fileURL
+        self.ayudante = try FileManager.default.zipAppBundle(at: self.app("net.ale-king-xp.alestore.SideBackup", [Firma.grupos: ["group.$(APP_GROUP_IDENTIFIER)"]]).fileURL)
     }
     
     /// Una app como llega: firmada por quien la hizo, con otra cuenta y con los permisos que le puso. Las extensiones, por el final de su identificador. `ids`: el

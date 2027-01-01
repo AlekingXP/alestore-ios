@@ -1,0 +1,832 @@
+diff --git a/Sources/Archiver/Archive.swift b/Sources/Archiver/Archive.swift
+index 0746561..89693a1 100644
+--- a/Sources/Archiver/Archive.swift
++++ b/Sources/Archiver/Archive.swift
+@@ -33,7 +33,11 @@ public enum Archive {
+         public let localHeaderOffset: UInt64
+ 
+         public var isDirectory: Bool {
+-            return filename.hasSuffix("/") || ((externalAttributes >> 16) & 0o040000 != 0)
++            return filename.hasSuffix("/") || ((externalAttributes >> 16) & 0o170000 == 0o040000)
++        }
++
++        public var isSymbolicLink: Bool {
++            return (externalAttributes >> 16) & 0o170000 == 0o120000
+         }
+ 
+         public var posixPermissions: UInt32 {
+@@ -61,15 +65,44 @@ public enum Archive {
+         }
+     }
+ 
++    // Hasta dónde se fía el lector de un archivo que puede venir de cualquiera. Quien lo llama mira además topes más estrechos antes de abrirlo
++    static let maxDirectorySize: UInt64 = 64 << 20
++    static let maxInMemorySize: Int64 = 64 << 20
++    static let maxLinkSize: Int64 = 1024
++
++    /// The path components of an entry, or nil when the name could leave the folder it is extracted to.
++    /// Se parte por bytes, como hace el sistema: para Swift, una barra con una tilde suelta detrás es otra letra, y escondería un «..».
++    public static func safeComponents(of name: String) -> [String]? {
++        let slash = UInt8(ascii: "/")
++        guard !name.isEmpty, name.utf8.count <= 1024, name.utf8.first != slash, !name.utf8.contains(0), !name.utf8.contains(UInt8(ascii: "\\")) else { return nil }
++        var components = name.utf8.split(separator: slash, omittingEmptySubsequences: false).map { String(decoding: $0, as: UTF8.self) }
++        if components.last == "" { components.removeLast() }
++        while components.first == "." { components.removeFirst() }
++        return components.contains { ["", ".", ".."].contains($0) } ? nil : components
++    }
++
++    /// Where a symbolic link points to, or nil when it leaves the first `depth` components of its own path at any moment, or contains itself.
++    static func resolve(link target: String, at components: [String], depth: Int) -> [String]? {
++        let slash = UInt8(ascii: "/")
++        guard !target.isEmpty, target.utf8.first != slash, !target.utf8.contains(0), !target.utf8.contains(UInt8(ascii: "\\")) else { return nil }
++        var resolved = Array(components.dropLast())
++        for part in target.utf8.split(separator: slash).map({ String(decoding: $0, as: UTF8.self) }) where part != "." {
++            if part != ".." { resolved.append(part) } else if resolved.count > depth { resolved.removeLast() } else { return nil }
++        }
++        return resolved.count > depth && !components.starts(with: resolved) ? resolved : nil
++    }
++
+     public final class Reader {
+         private let fileURL: URL
+         private let fileHandle: FileHandle
++        private let fileSize: UInt64
+         private let parsedEntries: [Entry]
+         private var currentIndex: Int = 0
+ 
+-        private init(fileURL: URL, fileHandle: FileHandle, entries: [Entry]) {
++        private init(fileURL: URL, fileHandle: FileHandle, entries: [Entry]) throws {
+             self.fileURL = fileURL
+             self.fileHandle = fileHandle
++            self.fileSize = try fileHandle.seekToEnd()
+             self.parsedEntries = entries
+             self.currentIndex = 0
+         }
+@@ -91,7 +124,7 @@ public enum Archive {
+ 
+             let entries = try parseCentralDirectory(handle: handle, fileURL: url)
+             verboseLog("[SideSign] Archive.Reader.open succeeded with \(entries.count) entries")
+-            return Reader(fileURL: url, fileHandle: handle, entries: entries)
++            return try Reader(fileURL: url, fileHandle: handle, entries: entries)
+         }
+ 
+         public func goToFirstFile() throws {
+@@ -164,17 +197,26 @@ public enum Archive {
+             let parentDir = destinationURL.deletingLastPathComponent()
+             try fileManager.createDirectory(at: parentDir, withIntermediateDirectories: true)
+ 
++            #if !os(Windows)
++            if entry.uncompressedSize > Archive.maxInMemorySize {
++                try extractLargeFile(entry, to: destinationURL)
++                applyPermissions(entry.posixPermissions, to: destinationURL)
++                verboseLog("[SideSign] Archive.Reader.extractCurrentFile completed successfully")
++                return
++            }
++            #endif
++
+             let data = try extractData(for: entry)
+             try data.write(to: destinationURL, options: .atomic)
+             applyPermissions(entry.posixPermissions, to: destinationURL)
+             verboseLog("[SideSign] Archive.Reader.extractCurrentFile completed successfully")
+         }
+ 
+-        private func extractData(for entry: Entry) throws -> Data {
+-            if entry.isDirectory || entry.uncompressedSize == 0 {
+-                return Data()
++        /// Where the bytes of an entry start. Fails when its own header is not there or the bytes leave the file.
++        private func dataOffset(of entry: Entry) throws -> UInt64 {
++            guard entry.compressedSize >= 0, entry.uncompressedSize >= 0, entry.localHeaderOffset <= fileSize, fileSize - entry.localHeaderOffset >= 30 else {
++                throw Archive.Error.corruptArchive(fileURL)
+             }
+-
+             try fileHandle.seek(toOffset: entry.localHeaderOffset)
+             guard let localHeaderData = try fileHandle.read(upToCount: 30), localHeaderData.count == 30 else {
+                 throw Archive.Error.readFailed(fileURL)
+@@ -187,22 +229,42 @@ public enum Archive {
+ 
+             let nameLen = Int(localHeaderData.readUInt16LE(at: 26))
+             let extraLen = Int(localHeaderData.readUInt16LE(at: 28))
+-            let skipOffset = entry.localHeaderOffset + 30 + UInt64(nameLen + extraLen)
++            let offset = entry.localHeaderOffset + 30 + UInt64(nameLen + extraLen)
++            guard offset <= fileSize, UInt64(entry.compressedSize) <= fileSize - offset else {
++                throw Archive.Error.corruptArchive(fileURL)
++            }
++            return offset
++        }
+ 
+-            try fileHandle.seek(toOffset: skipOffset)
+-            guard let rawData = try fileHandle.read(upToCount: Int(entry.compressedSize)),
+-                  rawData.count == Int(entry.compressedSize) else {
++        private func extractData(for entry: Entry) throws -> Data {
++            if entry.isDirectory {
++                return Data()
++            }
++            // lo que dice medir lo escribió quien hizo el archivo, y aquí se reserva entero en memoria
++            guard entry.uncompressedSize <= Archive.maxInMemorySize else {
++                throw Archive.Error.tooLarge(fileURL)
++            }
++
++            try fileHandle.seek(toOffset: try dataOffset(of: entry))
++            // comprimido puede medir algo más que abierto, pero no el doble
++            guard entry.compressedSize <= Archive.maxInMemorySize * 2, entry.compressionMethod != 0 || entry.compressedSize == entry.uncompressedSize else {
++                throw Archive.Error.corruptArchive(fileURL)
++            }
++            let rawData = entry.compressedSize == 0 ? Data() : try fileHandle.read(upToCount: Int(entry.compressedSize)) ?? Data()
++            guard rawData.count == Int(entry.compressedSize) else {
+                 throw Archive.Error.readFailed(fileURL)
+             }
++            if entry.uncompressedSize == 0 {
++                guard entry.crc == 0 else { throw Archive.Error.corruptArchive(fileURL) }
++                return Data()
++            }
+ 
+             if entry.compressionMethod == 0 {
+-                if entry.crc != 0 {
+-                    let computedCRC = rawData.withUnsafeBytes { rawBuf in
+-                        libdeflate_crc32(0, rawBuf.baseAddress, rawBuf.count)
+-                    }
+-                    guard computedCRC == entry.crc else {
+-                        throw Archive.Error.corruptArchive(fileURL)
+-                    }
++                let computedCRC = rawData.withUnsafeBytes { rawBuf in
++                    libdeflate_crc32(0, rawBuf.baseAddress, rawBuf.count)
++                }
++                guard computedCRC == entry.crc else {
++                    throw Archive.Error.corruptArchive(fileURL)
+                 }
+                 return rawData
+             } else if entry.compressionMethod == 8 {
+@@ -232,14 +294,12 @@ public enum Archive {
+                     throw Archive.Error.corruptArchive(fileURL)
+                 }
+ 
+-                if entry.crc != 0 {
+-                    let computedCRC = uncompressed.withUnsafeBytes { outBuf in
+-                        libdeflate_crc32(0, outBuf.baseAddress, outBuf.count)
+-                    }
+-                    guard computedCRC == entry.crc else {
+-                        debugLog("[SideSign] Archive.Reader CRC mismatch for \(entry.filename): expected \(entry.crc), got \(computedCRC)")
+-                        throw Archive.Error.corruptArchive(fileURL)
+-                    }
++                let computedCRC = uncompressed.withUnsafeBytes { outBuf in
++                    libdeflate_crc32(0, outBuf.baseAddress, outBuf.count)
++                }
++                guard computedCRC == entry.crc else {
++                    debugLog("[SideSign] Archive.Reader CRC mismatch for \(entry.filename): expected \(entry.crc), got \(computedCRC)")
++                    throw Archive.Error.corruptArchive(fileURL)
+                 }
+                 return uncompressed
+             } else {
+@@ -247,6 +307,60 @@ public enum Archive {
+             }
+         }
+ 
++        #if !os(Windows)
++        /// Extracts a file without holding it in memory. Un juego trae archivos de más de un GB, y con uno entero en memoria iOS cierra la app.
++        private func extractLargeFile(_ entry: Entry, to destinationURL: URL) throws {
++            let offset = try dataOffset(of: entry), size = Int(entry.uncompressedSize)
++            let output = createFile(at: destinationURL.path)
++            guard output >= 0 else { throw Archive.Error.writeFailed(destinationURL) }
++            var succeeded = false
++            defer {
++                closeFile(output)
++                if !succeeded { try? FileManager.default.removeItem(at: destinationURL) }
++            }
++
++            var crc: UInt32 = 0
++            if entry.compressionMethod == 0 {
++                guard entry.compressedSize == entry.uncompressedSize else { throw Archive.Error.corruptArchive(fileURL) }
++                try fileHandle.seek(toOffset: offset)
++                var remaining = size
++                while remaining > 0 {
++                    guard let chunk = try fileHandle.read(upToCount: min(remaining, 1 << 20)), !chunk.isEmpty else { throw Archive.Error.readFailed(fileURL) }
++                    crc = chunk.withUnsafeBytes { libdeflate_crc32(crc, $0.baseAddress, $0.count) }
++                    try chunk.withUnsafeBytes { buffer in
++                        var written = 0
++                        while written < buffer.count {
++                            let count = write(output, buffer.baseAddress! + written, buffer.count - written)
++                            guard count > 0 else { throw errno == ENOSPC ? Archive.Error.notEnoughSpace(destinationURL) : Archive.Error.writeFailed(destinationURL) }
++                            written += count
++                        }
++                    }
++                    remaining -= chunk.count
++                }
++            } else if entry.compressionMethod == 8 {
++                // libdeflate quiere los dos lados enteros: van en el disco y no en memoria. El sitio se reserva antes, porque quedarse sin disco a mitad de
++                // una página cierra la app
++                guard reserveSpace(size, for: output) else { throw Archive.Error.notEnoughSpace(destinationURL) }
++                let page = UInt64(sysconf(Int32(_SC_PAGESIZE))), start = offset / page * page, shift = Int(offset - start), compressed = Int(entry.compressedSize)
++                guard compressed > 0, let source = mapFile(fileHandle.fileDescriptor, from: start, count: shift + compressed, writable: false) else { throw Archive.Error.readFailed(fileURL) }
++                defer { munmap(source, shift + compressed) }
++                guard let target = mapFile(output, from: 0, count: size, writable: true) else { throw Archive.Error.writeFailed(destinationURL) }
++                defer { munmap(target, size) }
++                guard let decompressor = libdeflate_alloc_decompressor() else { throw Archive.Error.readFailed(fileURL) }
++                defer { libdeflate_free_decompressor(decompressor) }
++
++                var actualOutBytes = 0
++                let result = libdeflate_deflate_decompress(decompressor, source + shift, compressed, target, size, &actualOutBytes)
++                guard result == LIBDEFLATE_SUCCESS, actualOutBytes == size else { throw Archive.Error.corruptArchive(fileURL) }
++                crc = libdeflate_crc32(0, target, size)
++            } else {
++                throw Archive.Error.corruptArchive(fileURL)
++            }
++            guard crc == entry.crc else { throw Archive.Error.corruptArchive(fileURL) }
++            succeeded = true
++        }
++        #endif
++
+         private static func parseCentralDirectory(handle: FileHandle, fileURL: URL) throws -> [Entry] {
+             let fileSize = try handle.seekToEnd()
+             guard fileSize >= 22 else {
+@@ -260,69 +374,121 @@ public enum Archive {
+                 throw Archive.Error.readFailed(fileURL)
+             }
+ 
+-            var eocdOffsetInSearch: Int? = nil
+-            for i in stride(from: searchData.count - 22, through: 0, by: -1) {
+-                if searchData.readUInt32LE(at: i) == 0x06054b50 {
+-                    eocdOffsetInSearch = i
+-                    break
+-                }
+-            }
+-
+-            guard let eocdPos = eocdOffsetInSearch else {
++            // el final lleva un comentario detrás: el bueno es el último cuyo comentario cabe
++            guard let eocdPos = stride(from: searchData.count - 22, through: 0, by: -1).first(where: {
++                searchData.readUInt32LE(at: $0) == 0x06054b50 && $0 + 22 + Int(searchData.readUInt16LE(at: $0 + 20)) <= searchData.count
++            }) else {
+                 throw Archive.Error.corruptArchive(fileURL)
+             }
+ 
+-            let totalEntries = searchData.readUInt16LE(at: eocdPos + 10)
+-            let cdSize = UInt64(searchData.readUInt32LE(at: eocdPos + 12))
+-            let cdOffset = UInt64(searchData.readUInt32LE(at: eocdPos + 16))
++            var totalEntries = UInt64(searchData.readUInt16LE(at: eocdPos + 10))
++            var cdSize = UInt64(searchData.readUInt32LE(at: eocdPos + 12))
++            var cdOffset = UInt64(searchData.readUInt32LE(at: eocdPos + 16))
++            var cdLimit = searchOffset + UInt64(eocdPos)
++
++            // ZIP64: con más de 4 GB o de 65.535 archivos, los números de verdad van en otro registro, que se busca por uno que hay justo antes del final
++            if cdLimit >= 20 {
++                try handle.seek(toOffset: cdLimit - 20)
++                if let locator = try handle.read(upToCount: 20), locator.count == 20, locator.readUInt32LE(at: 0) == 0x07064b50 {
++                    let recordOffset = locator.readUInt64LE(at: 8)
++                    guard cdLimit >= 76, recordOffset <= cdLimit - 76 else { throw Archive.Error.corruptArchive(fileURL) }
++                    try handle.seek(toOffset: recordOffset)
++                    guard let record = try handle.read(upToCount: 56), record.count == 56, record.readUInt32LE(at: 0) == 0x06064b50 else {
++                        throw Archive.Error.corruptArchive(fileURL)
++                    }
++                    (totalEntries, cdSize, cdOffset) = (record.readUInt64LE(at: 32), record.readUInt64LE(at: 40), record.readUInt64LE(at: 48))
++                    cdLimit = recordOffset
++                }
++            }
+ 
+-            guard cdOffset + cdSize <= fileSize else {
++            guard cdOffset <= cdLimit, cdSize <= cdLimit - cdOffset, cdSize > 0 else {
+                 throw Archive.Error.corruptArchive(fileURL)
+             }
++            guard cdSize <= Archive.maxDirectorySize else {
++                throw Archive.Error.tooLarge(fileURL)
++            }
+ 
+             try handle.seek(toOffset: cdOffset)
+             guard let cdData = try handle.read(upToCount: Int(cdSize)), cdData.count == Int(cdSize) else {
+                 throw Archive.Error.readFailed(fileURL)
+             }
+ 
++            // lo que no cuadre es un error: quedarse con lo leído hasta ahí dejaría una app a medias sin decirlo
+             var entries: [Entry] = []
+             var offset = 0
+-            for _ in 0..<totalEntries {
+-                guard offset + 46 <= cdData.count else { break }
+-                let magic = cdData.readUInt32LE(at: offset)
+-                guard magic == 0x02014b50 else { break }
++            while offset < cdData.count {
++                guard offset + 46 <= cdData.count, cdData.readUInt32LE(at: offset) == 0x02014b50 else {
++                    throw Archive.Error.corruptArchive(fileURL)
++                }
+ 
+                 let method = cdData.readUInt16LE(at: offset + 10)
+                 let crc = cdData.readUInt32LE(at: offset + 16)
+-                let compSize = Int64(cdData.readUInt32LE(at: offset + 20))
+-                let uncompSize = Int64(cdData.readUInt32LE(at: offset + 24))
+                 let nameLen = Int(cdData.readUInt16LE(at: offset + 28))
+                 let extraLen = Int(cdData.readUInt16LE(at: offset + 30))
+                 let commentLen = Int(cdData.readUInt16LE(at: offset + 32))
+                 let externalAttr = cdData.readUInt32LE(at: offset + 38)
+-                let localOffset = UInt64(cdData.readUInt32LE(at: offset + 42))
+ 
+                 let nameStart = offset + 46
+-                guard nameStart + nameLen <= cdData.count else { break }
+-                let nameBytes = cdData.subdata(in: nameStart..<(nameStart + nameLen))
+-                let filename = String(data: nameBytes, encoding: .utf8) ?? String(decoding: nameBytes, as: UTF8.self)
++                let nextOffset = nameStart + nameLen + extraLen + commentLen
++                guard nextOffset <= cdData.count,
++                      let sizes = zip64Sizes(
++                        uncompressed: cdData.readUInt32LE(at: offset + 24),
++                        compressed: cdData.readUInt32LE(at: offset + 20),
++                        offset: cdData.readUInt32LE(at: offset + 42),
++                        extra: cdData.subdata(in: (nameStart + nameLen)..<(nameStart + nameLen + extraLen))
++                      ) else {
++                    throw Archive.Error.corruptArchive(fileURL)
++                }
++                let filename = decodeName(cdData.subdata(in: nameStart..<(nameStart + nameLen)))
+ 
+                 entries.append(Entry(
+                     filename: filename,
+-                    uncompressedSize: uncompSize,
+-                    compressedSize: compSize,
++                    uncompressedSize: sizes.uncompressed,
++                    compressedSize: sizes.compressed,
+                     crc: crc,
+                     externalAttributes: externalAttr,
+                     compressionMethod: method,
+-                    localHeaderOffset: localOffset
++                    localHeaderOffset: sizes.offset
+                 ))
+ 
+-                offset = nameStart + nameLen + extraLen + commentLen
++                offset = nextOffset
++            }
++            guard UInt64(entries.count) == totalEntries else {
++                throw Archive.Error.corruptArchive(fileURL)
+             }
+ 
+             return entries
+         }
+ 
++        /// The numbers that do not fit in 32 bits go in a separate field, in this order and only when needed.
++        private static func zip64Sizes(uncompressed: UInt32, compressed: UInt32, offset: UInt32, extra: Data) -> (uncompressed: Int64, compressed: Int64, offset: UInt64)? {
++            var values = [uncompressed, compressed, offset].map { UInt64($0) }
++            guard values.contains(UInt64(UInt32.max)) else { return (Int64(uncompressed), Int64(compressed), UInt64(offset)) }
++            var position = 0
++            while position + 4 <= extra.count {
++                let id = extra.readUInt16LE(at: position), length = Int(extra.readUInt16LE(at: position + 2))
++                position += 4
++                guard position + length <= extra.count else { return nil }
++                if id != 1 { position += length; continue }
++                let end = position + length
++                for index in values.indices where values[index] == UInt64(UInt32.max) {
++                    guard position + 8 <= end else { return nil }
++                    values[index] = extra.readUInt64LE(at: position)
++                    position += 8
++                }
++                guard let uncompressed = Int64(exactly: values[0]), let compressed = Int64(exactly: values[1]) else { return nil }
++                return (uncompressed, compressed, values[2])
++            }
++            return nil
++        }
++
++        /// Un nombre que no está en UTF-8 lo escribió un Windows viejo con su propia tabla de letras.
++        private static func decodeName(_ bytes: Data) -> String {
++            if let name = String(data: bytes, encoding: .utf8) { return name }
++            return String(String.UnicodeScalarView(bytes.map { $0 < 0x80 ? Unicode.Scalar($0) : codePage437[Int($0) - 0x80] }))
++        }
++        private static let codePage437 = Array("ÇüéâäàåçêëèïîìÄÅÉæÆôöòûùÿÖÜ¢£¥₧ƒáíóúñÑªº¿⌐¬½¼¡«»░▒▓│┤╡╢╖╕╣║╗╝╜╛┐└┴┬├─┼╞╟╚╔╩╦╠═╬╧╨╤╥╙╘╒╓╫╪┘┌█▄▌▐▀αßΓπΣσµτΦΘΩδ∞φε∩≡±≥≤⌠⌡÷≈°∙·√ⁿ²■\u{a0}".unicodeScalars)
++
+         private func applyPermissions(_ permissions: UInt32, to url: URL) {
+             #if !os(Windows)
+             #if canImport(Darwin) || canImport(Android) || canImport(Bionic) || canImport(Glibc) || canImport(Musl)
+@@ -388,7 +554,8 @@ public enum Archive {
+ 
+         public func addFile(at fileURL: URL, pathInZip: String) throws {
+             verboseLog("[SideSign] Archive.Writer.addFile started: \(fileURL.path) -> \(pathInZip)")
+-            let data = try Data(contentsOf: fileURL)
++            // sin tenerlo entero en memoria: un juego trae archivos de más de un GB
++            let data = try Data(contentsOf: fileURL, options: .mappedIfSafe)
+             let attributes = (try? FileManager.default.attributesOfItem(atPath: fileURL.path)) ?? [:]
+             let posixPerms = (attributes[.posixPermissions] as? NSNumber)?.uint32Value ?? 0o644
+             let modDate = (attributes[.modificationDate] as? Date) ?? Date()
+@@ -403,6 +570,10 @@ public enum Archive {
+             verboseLog("[SideSign] Archive.Writer.addFile completed successfully")
+         }
+ 
++        public func addSymbolicLink(path: String, target: String) throws {
++            try writeEntry(path: path, data: Data(target.utf8), permissions: 0o777, isDir: false, isLink: true, date: Date())
++        }
++
+         public func writeFile(path: String, data: Data?, permissions: UInt32) throws {
+             verboseLog("[SideSign] Archive.Writer.writeFile started for internal path: '\(path)'")
+             let isDir = path.hasSuffix("/") || (data == nil)
+@@ -421,12 +592,19 @@ public enum Archive {
+             data: Data,
+             permissions: UInt32,
+             isDir: Bool,
++            isLink: Bool = false,
+             date: Date
+         ) throws {
+             guard !isClosed else { throw Archive.Error.writeFailed(destinationURL) }
+ 
+             let (dosDate, dosTime) = Self.dosDateTime(from: date)
+             let nameData = Data(path.utf8)
++            // Se escribe un ZIP de los de siempre: lo que no cabe en 32 bits, o pasa de 65.534 entradas, es un error y no un cierre. Con los números más
++            // altos cada lector buscaría los de verdad en otro sitio
++            guard UInt64(data.count) < UInt64(UInt32.max), currentOffset + UInt64(30 + nameData.count + data.count) < UInt64(UInt32.max),
++                  nameData.count <= Int(UInt16.max), centralDirectoryEntries.count < Int(UInt16.max) - 1 else {
++                throw Archive.Error.tooLarge(destinationURL)
++            }
+             let uncompressedSize = UInt32(data.count)
+ 
+             let crc: UInt32
+@@ -441,7 +619,8 @@ public enum Archive {
+             var method: UInt16 = 0 // Store
+             var payload = data
+ 
+-            if !isDir && !data.isEmpty && compressLevel > 0 {
++            // comprimir pide otro tanto de memoria: uno muy grande va tal cual
++            if !isDir && !isLink && !data.isEmpty && data.count <= Int(Archive.maxInMemorySize) && compressLevel > 0 {
+                 if let compressor = libdeflate_alloc_compressor(Int32(compressLevel)) {
+                     defer { libdeflate_free_compressor(compressor) }
+                     let maxBound = libdeflate_deflate_compress_bound(compressor, data.count)
+@@ -492,6 +671,8 @@ public enum Archive {
+             let externalAttr: UInt32
+             if isDir {
+                 externalAttr = (0o040000 | (permissions & 0o777)) << 16
++            } else if isLink {
++                externalAttr = (0o120000 | (permissions & 0o777)) << 16
+             } else {
+                 externalAttr = (0o100000 | (permissions & 0o777)) << 16
+             }
+@@ -514,6 +695,8 @@ public enum Archive {
+             isClosed = true
+ 
+             let cdStartOffset = currentOffset
++            let cdLength = centralDirectoryEntries.reduce(UInt64(0)) { $0 + 46 + UInt64($1.filename.utf8.count) }
++            guard cdStartOffset + cdLength < UInt64(UInt32.max) else { throw Archive.Error.tooLarge(destinationURL) }
+             for record in centralDirectoryEntries {
+                 let nameData = Data(record.filename.utf8)
+ 
+@@ -583,6 +766,9 @@ public enum Archive {
+         case readFailed(URL)
+         case writeFailed(URL)
+         case missingAppBundle(URL)
++        case unsafePath(URL, String)
++        case tooLarge(URL)
++        case notEnoughSpace(URL)
+ 
+         public var errorDescription: String? {
+             switch self {
+@@ -596,11 +782,38 @@ public enum Archive {
+                 return "Failed to write archive: \(url.lastPathComponent)"
+             case .missingAppBundle(let url):
+                 return "No .app bundle found inside \(url.lastPathComponent)"
++            case .unsafePath(let url, let path):
++                return "\(url.lastPathComponent) contains a path that leaves its folder: \(path.prefix(200).debugDescription)"
++            case .tooLarge(let url):
++                return "\(url.lastPathComponent) is too large, or contains too many files"
++            case .notEnoughSpace(let url):
++                return "Not enough free space for \(url.lastPathComponent)"
+             }
+         }
+     }
+ }
+ 
++#if !os(Windows)
++private func createFile(at path: String) -> Int32 { open(path, O_RDWR | O_CREAT | O_TRUNC, 0o600) }
++private func closeFile(_ descriptor: Int32) { _ = close(descriptor) }
++
++private func mapFile(_ descriptor: Int32, from offset: UInt64, count: Int, writable: Bool) -> UnsafeMutableRawPointer? {
++    let address = mmap(nil, count, writable ? PROT_READ | PROT_WRITE : PROT_READ, writable ? MAP_SHARED : MAP_PRIVATE, descriptor, off_t(offset))
++    return address == MAP_FAILED ? nil : address
++}
++
++/// Gives a new file its final size, with its space already taken from the disk. False when there is not enough.
++private func reserveSpace(_ size: Int, for descriptor: Int32) -> Bool {
++    #if canImport(Darwin)
++    var store = fstore_t(fst_flags: UInt32(F_ALLOCATEALL), fst_posmode: F_PEOFPOSMODE, fst_offset: 0, fst_length: off_t(size), fst_bytesalloc: 0)
++    if fcntl(descriptor, F_PREALLOCATE, &store) == -1, errno == ENOSPC { return false }
++    #else
++    if [ENOSPC, EFBIG].contains(posix_fallocate(descriptor, 0, off_t(size))) { return false }
++    #endif
++    return ftruncate(descriptor, off_t(size)) == 0
++}
++#endif
++
+ private extension Data {
+     func readUInt16LE(at offset: Int) -> UInt16 {
+         let idx = self.startIndex + offset
+@@ -618,6 +831,10 @@ private extension Data {
+         return b0 | (b1 << 8) | (b2 << 16) | (b3 << 24)
+     }
+ 
++    func readUInt64LE(at offset: Int) -> UInt64 {
++        return UInt64(self.readUInt32LE(at: offset)) | UInt64(self.readUInt32LE(at: offset + 4)) << 32
++    }
++
+     mutating func writeUInt16LE(_ value: UInt16, at offset: Int) {
+         var v = value.littleEndian
+         Swift.withUnsafeBytes(of: &v) { valBuf in
+diff --git a/Sources/Archiver/FileManagerZip.swift b/Sources/Archiver/FileManagerZip.swift
+index 46c4c89..f1ee2a6 100644
+--- a/Sources/Archiver/FileManagerZip.swift
++++ b/Sources/Archiver/FileManagerZip.swift
+@@ -11,90 +11,142 @@ import Foundation
+ extension FileManager {
+ 
+     // POSIX file type flags (external attributes in ZIP catalog are shifted by 16 bits)
+-    private static let S_IFREG: UInt32 = 0o100000 // Regular file
+     private static let S_IFDIR: UInt32 = 0o040000 // Directory
+ 
+-    // Default permissions when not defined in the source archive
+-    private static let defaultFilePermissions: UInt32 = 0o644
++    // Default permissions when the file system does not tell
+     private static let defaultDirPermissions: UInt32  = 0o755
+ 
+     public func unzipArchive(at archiveURL: URL, to directoryURL: URL, progress: Progress? = nil) throws {
++        try extractArchive(at: archiveURL, to: directoryURL, onlyApp: false, progress: progress)
++    }
++
++    /// `onlyApp`: extracts just the Payload folder, and replaces symbolic links with what they point to.
++    private func extractArchive(at archiveURL: URL, to directoryURL: URL, onlyApp: Bool, progress: Progress? = nil) throws {
+         verboseLog("[SideSign] FileManager.unzipArchive started for archive: \(archiveURL.path) to: \(directoryURL.path)")
+         let archive = try Archive.Reader.open(at: archiveURL)
+         try archive.goToFirstFile()
++        try createDirectory(at: directoryURL, withIntermediateDirectories: true)
+ 
++        var files: Set<String> = []
++        var links: [(components: [String], target: String)] = []
++        var total: Int64 = 0
+         repeat {
+ 
+-            let name = try archive.currentFilename()
++            let entry = try archive.currentEntry()
++            let name = entry.filename
+ 
+             if name.hasPrefix("__MACOSX") {
+                 verboseLog("[SideSign] FileManager.unzipArchive: skipping __MACOSX entry: \(name)")
+                 continue
+             }
+ 
+-            let outputURL =
+-                directoryURL.appendingPathComponent(name)
++            // nada se escribe fuera de la carpeta, diga lo que diga el nombre
++            guard let components = Archive.safeComponents(of: name) else { throw Archive.Error.unsafePath(archiveURL, name) }
++            if components.isEmpty || (onlyApp && components[0] != "Payload") { continue }
++            let path = components.joined(separator: "/")
++            let outputURL = directoryURL.appendingPathComponent(path, isDirectory: entry.isDirectory)
+ 
+-            let externalAttributes = archive.currentFileExternalAttributes()
+-            var permissions = (externalAttributes >> 16) & 0x01FF
+-            if permissions == 0 {
+-                permissions = name.hasSuffix("/") ? Self.defaultDirPermissions : Self.defaultFilePermissions
++            if entry.isDirectory {
++                verboseLog("[SideSign] FileManager.unzipArchive: creating directory: \(outputURL.path)")
++                try createDirectory(at: outputURL, withIntermediateDirectories: true)
++                // quien la abrió tiene que poder entrar y escribir en ella, diga lo que diga el archivo
++                try setAttributes([.posixPermissions: NSNumber(value: entry.posixPermissions | 0o700)], ofItemAtPath: outputURL.path)
++                continue
+             }
+ 
+-            if name.hasSuffix("/") {
+-                verboseLog("[SideSign] FileManager.unzipArchive: creating directory: \(outputURL.path)")
+-                try createDirectory(
+-                    at: outputURL,
+-                    withIntermediateDirectories: true,
+-                    attributes: [.posixPermissions: NSNumber(value: permissions)]
+-                )
++            // el segundo pisaría al primero sin decirlo
++            guard files.insert(path).inserted else { throw Archive.Error.corruptArchive(archiveURL) }
++
++            if entry.isSymbolicLink {
++                // se ponen al final: escribir a través de uno sería escribir donde él diga
++                guard entry.uncompressedSize <= Archive.maxLinkSize else { throw Archive.Error.unsafePath(archiveURL, name) }
++                links.append((components, String(decoding: try archive.readCurrentFile(), as: UTF8.self)))
+                 continue
+             }
+ 
+             verboseLog("[SideSign] FileManager.unzipArchive: extracting file: \(outputURL.path)")
+-            try createDirectory(
+-                at: outputURL.deletingLastPathComponent(),
+-                withIntermediateDirectories: true
+-            )
+-
+             try archive.extractCurrentFile(to: outputURL)
++            try setAttributes([.posixPermissions: NSNumber(value: entry.posixPermissions | 0o600)], ofItemAtPath: outputURL.path)
++            total += entry.uncompressedSize
++            progress?.completedUnitCount += entry.uncompressedSize
++
++        } while archive.goToNextFile()
+ 
+-            if permissions != 0 {
+-                try setAttributes([.posixPermissions: NSNumber(value: permissions)], ofItemAtPath: outputURL.path)
++        let paths = Set(links.map(\.components))
++        for link in links {
++            // uno puesto dentro de otro llevaría a un sitio distinto del que parece
++            guard let target = Archive.resolve(link: link.target, at: link.components, depth: onlyApp ? 2 : 0),
++                  !link.components.indices.dropFirst().contains(where: { paths.contains(Array(link.components[..<$0])) }) else {
++                throw Archive.Error.unsafePath(archiveURL, link.components.joined(separator: "/"))
+             }
++            verboseLog("[SideSign] FileManager.unzipArchive: link \(link.components) -> \(target)")
++        }
++        if onlyApp {
++            try copyLinkTargets(links, in: directoryURL, archiveURL: archiveURL, atMost: max(total * 2, 256 << 20))
++        } else {
++            for link in links {
++                let linkURL = directoryURL.appendingPathComponent(link.components.joined(separator: "/"))
++                try createDirectory(at: linkURL.deletingLastPathComponent(), withIntermediateDirectories: true)
++                try createSymbolicLink(atPath: linkURL.path, withDestinationPath: link.target)
++            }
++        }
++        verboseLog("[SideSign] FileManager.unzipArchive completed successfully")
++    }
+ 
+-            if let attributes = try? attributesOfItem(atPath: outputURL.path),
+-               let size = attributes[.size] as? NSNumber {
+-                progress?.completedUnitCount += size.int64Value
++    /// Un iPhone no instala una app con enlaces sueltos: en su lugar va una copia de aquello a lo que apuntan. Uno puede pasar por otro (F → Versions/Current/F,
++    /// Current → A), así que se repite mientras salga algo nuevo. Al que apunta a algo que no está no se le puede poner nada.
++    private func copyLinkTargets(_ links: [(components: [String], target: String)], in directoryURL: URL, archiveURL: URL, atMost limit: Int64) throws {
++        var pending = links, copied: Int64 = 0
++        for _ in 0..<8 where !pending.isEmpty {
++            var left: [(components: [String], target: String)] = []
++            for link in pending {
++                let linkURL = directoryURL.appendingPathComponent(link.components.joined(separator: "/"))
++                guard let target = Archive.resolve(link: link.target, at: link.components, depth: 2),
++                      case let targetURL = directoryURL.appendingPathComponent(target.joined(separator: "/")), fileExists(atPath: targetURL.path) else {
++                    left.append(link)
++                    continue
++                }
++                copied += size(of: targetURL)
++                guard copied <= limit else { throw Archive.Error.tooLarge(archiveURL) }
++                try createDirectory(at: linkURL.deletingLastPathComponent(), withIntermediateDirectories: true)
++                try copyItem(at: targetURL, to: linkURL)
+             }
++            if left.count == pending.count { break }
++            pending = left
++        }
++        if !pending.isEmpty { debugLog("[SideSign] FileManager.unzipArchive: \(pending.count) links point to something that is not in the archive") }
++    }
+ 
+-        } while archive.goToNextFile()
+-        verboseLog("[SideSign] FileManager.unzipArchive completed successfully")
++    private func size(of url: URL) -> Int64 {
++        let size = { (path: String) in ((try? self.attributesOfItem(atPath: path))?[.size] as? NSNumber)?.int64Value ?? 0 }
++        // cada archivo cuenta algo aunque esté vacío: millones de vacíos también llenan el disco
++        return size(url.path) + ((try? subpathsOfDirectory(atPath: url.path)) ?? []).reduce(0) { $0 + size(url.path + "/" + $1) + 512 }
+     }
+ 
+     public func unzipAppBundle(at ipaURL: URL, to directoryURL: URL) throws -> URL {
+         verboseLog("[SideSign] FileManager.unzipAppBundle starting for: \(ipaURL.path) to: \(directoryURL.path)")
+-        try unzipArchive(at: ipaURL, to: directoryURL)
++        try extractArchive(at: ipaURL, to: directoryURL, onlyApp: true)
+ 
+         let payload = directoryURL.appendingPathComponent("Payload")
+-        let contents = try contentsOfDirectory(atPath: payload.path)
++        let contents = (try? contentsOfDirectory(atPath: payload.path)) ?? []
+         verboseLog("[SideSign] FileManager.unzipAppBundle: checking payload folder contents: \(contents)")
+ 
+-        for file in contents where file.lowercased().hasSuffix(".app") {
+-
+-            let appURL = payload.appendingPathComponent(file)
+-            let outputURL = directoryURL.appendingPathComponent(file)
++        // con dos no se sabe cuál es la que se pidió, y quedarse con una sería elegirla al azar
++        let apps = contents.filter { $0.hasSuffix(".app") }
++        guard apps.count == 1 else {
++            verboseLog("[SideSign] FileManager.unzipAppBundle error: \(apps.count) app bundles inside Payload folder of \(ipaURL.path)")
++            throw Archive.Error.missingAppBundle(ipaURL)
++        }
+ 
+-            verboseLog("[SideSign] FileManager.unzipAppBundle: moving app bundle from \(appURL.path) to \(outputURL.path)")
+-            try moveItem(at: appURL, to: outputURL)
+-            try removeItem(at: payload)
++        let appURL = payload.appendingPathComponent(apps[0])
++        let outputURL = directoryURL.appendingPathComponent(apps[0])
+ 
+-            verboseLog("[SideSign] FileManager.unzipAppBundle completed. Return app path: \(outputURL.path)")
+-            return outputURL
+-        }
++        verboseLog("[SideSign] FileManager.unzipAppBundle: moving app bundle from \(appURL.path) to \(outputURL.path)")
++        try moveItem(at: appURL, to: outputURL)
++        try removeItem(at: payload)
+ 
+-        verboseLog("[SideSign] FileManager.unzipAppBundle error: missing app bundle inside Payload folder of \(ipaURL.path)")
+-        throw Archive.Error.missingAppBundle(ipaURL)
++        verboseLog("[SideSign] FileManager.unzipAppBundle completed. Return app path: \(outputURL.path)")
++        return outputURL
+     }
+ 
+     public func unzipAppBundle(at ipaURL: URL, toDirectory directoryURL: URL) throws -> URL {
+@@ -126,88 +178,53 @@ extension FileManager {
+             .deletingLastPathComponent()
+             .appendingPathComponent("\(name).ipa")
+ 
+-        if fileExists(atPath: ipaURL.path) {
+-            verboseLog("[SideSign] FileManager.zipAppBundle: removing existing ipa at \(ipaURL.path)")
+-            try removeItem(at: ipaURL)
+-        }
+-
+-        let writer = try Archive.Writer.create(at: ipaURL)
+-        writer.setCompressLevel(compressionLevel.rawValue)
+-
+-
+-        let canonicalBundleURL = appBundleURL.resolvingSymlinksInPath()
+-        let basePath = canonicalBundleURL.path.hasSuffix("/") ? canonicalBundleURL.path : canonicalBundleURL.path + "/"
+-
+-        let enumerator = self.enumerator(
+-            at: canonicalBundleURL,
+-            includingPropertiesForKeys: [.isDirectoryKey]
+-        )!
+-
+-        verboseLog("[SideSign] FileManager.zipAppBundle: enumerating contents of app bundle...")
+-        for case let fileURL as URL in enumerator {
+-            let canonicalFileURL = fileURL.resolvingSymlinksInPath()
+-            let isDir = (try? canonicalFileURL.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true
+-
+-            let fullPath = canonicalFileURL.path
+-            guard fullPath.hasPrefix(basePath) else { continue }
+-            let relative = String(fullPath.dropFirst(basePath.count))
+-
+-            let zipPath = "Payload/\(appBundleURL.lastPathComponent)/\(relative)" + (isDir ? "/" : "")
+-
+-            let attributes = try self.attributesOfItem(atPath: canonicalFileURL.path)
+-            let posixPermissions = (attributes[.posixPermissions] as? NSNumber)?.uint32Value ?? (isDir ? Self.defaultDirPermissions : Self.defaultFilePermissions)
+-
+-            verboseLog("[SideSign] FileManager.zipAppBundle: writing zip entry relative: \(relative), path in zip: \(zipPath), isDir: \(isDir), permissions: \(String(format: "%0o", posixPermissions))")
+-
+-            if isDir {
+-                let permissions = Self.S_IFDIR + posixPermissions
+-                try writer.writeFile(path: zipPath, data: nil, permissions: permissions)
+-            } else {
+-                try writer.addFile(at: canonicalFileURL, pathInZip: zipPath)
+-            }
+-        }
+-
++        try zip(contentsOf: appBundleURL, under: "Payload/\(appBundleURL.lastPathComponent)/", to: ipaURL, compressionLevel: compressionLevel)
+         verboseLog("[SideSign] FileManager.zipAppBundle completed. Packaged ipa path: \(ipaURL.path)")
+         return ipaURL
+     }
+ 
+     public func zipDirectory(at directoryURL: URL, to destinationZipURL: URL, compressionLevel: CompressionLevel = .standard) throws {
+         verboseLog("[SideSign] FileManager.zipDirectory starting for: \(directoryURL.path) to \(destinationZipURL.path)")
+-        if fileExists(atPath: destinationZipURL.path) {
+-            try removeItem(at: destinationZipURL)
+-        }
+-        let writer = try Archive.Writer.create(at: destinationZipURL)
+-        writer.setCompressLevel(compressionLevel.rawValue)
+-
+-        let canonicalDirURL = directoryURL.resolvingSymlinksInPath()
+-        let basePath = canonicalDirURL.path.hasSuffix("/") ? canonicalDirURL.path : canonicalDirURL.path + "/"
+-
+-        guard let enumerator = self.enumerator(
+-            at: canonicalDirURL,
+-            includingPropertiesForKeys: [.isDirectoryKey]
+-        ) else { return }
+-
+-        for case let fileURL as URL in enumerator {
+-            let canonicalFileURL = fileURL.resolvingSymlinksInPath()
+-            let isDir = (try? canonicalFileURL.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true
++        try zip(contentsOf: directoryURL, under: "", to: destinationZipURL, compressionLevel: compressionLevel)
++        verboseLog("[SideSign] FileManager.zipDirectory completed: \(destinationZipURL.path)")
++    }
+ 
+-            let fullPath = canonicalFileURL.path
+-            guard fullPath.hasPrefix(basePath) else { continue }
+-            let relative = String(fullPath.dropFirst(basePath.count))
+-            guard !relative.isEmpty else { continue }
++    /// Todo o nada: si algo no se puede leer, no cabe o el disco se llena, no queda un archivo a medias que parezca bueno.
++    private func zip(contentsOf directoryURL: URL, under prefix: String, to destinationURL: URL, compressionLevel: CompressionLevel) throws {
++        if fileExists(atPath: destinationURL.path) {
++            try removeItem(at: destinationURL)
++        }
++        var succeeded = false
++        defer { if !succeeded { try? removeItem(at: destinationURL) } }
+ 
+-            let zipPath = relative + (isDir ? "/" : "")
+-            let attributes = try self.attributesOfItem(atPath: canonicalFileURL.path)
+-            let posixPermissions = (attributes[.posixPermissions] as? NSNumber)?.uint32Value ?? (isDir ? Self.defaultDirPermissions : Self.defaultFilePermissions)
++        let writer = try Archive.Writer.create(at: destinationURL)
++        writer.setCompressLevel(compressionLevel.rawValue)
+ 
+-            if isDir {
+-                let permissions = Self.S_IFDIR + posixPermissions
+-                try writer.writeFile(path: zipPath, data: nil, permissions: permissions)
+-            } else {
+-                try writer.addFile(at: canonicalFileURL, pathInZip: zipPath)
++        // la carpeta sí se sigue si es un enlace; lo de dentro, no: un enlace se guarda como enlace
++        let base = directoryURL.resolvingSymlinksInPath()
++        var pending = [""], count = 0
++        while let folder = pending.popLast() {
++            for name in try contentsOfDirectory(atPath: base.appendingPathComponent(folder).path).sorted() {
++                let relative = folder.isEmpty ? name : folder + "/" + name
++                let url = base.appendingPathComponent(relative)
++                let attributes = try attributesOfItem(atPath: url.path)
++                let type = attributes[.type] as? FileAttributeType
++                count += 1
++                if type == .typeDirectory {
++                    let posixPermissions = (attributes[.posixPermissions] as? NSNumber)?.uint32Value ?? Self.defaultDirPermissions
++                    try writer.writeFile(path: prefix + relative + "/", data: nil, permissions: Self.S_IFDIR + posixPermissions)
++                    pending.append(relative)
++                } else if type == .typeSymbolicLink {
++                    try writer.addSymbolicLink(path: prefix + relative, target: try destinationOfSymbolicLink(atPath: url.path))
++                } else {
++                    try writer.addFile(at: url, pathInZip: prefix + relative)
++                }
+             }
+         }
+         try writer.close()
+-        verboseLog("[SideSign] FileManager.zipDirectory completed: \(destinationZipURL.path)")
++
++        let entries = try Archive.Reader.open(at: destinationURL).entries()
++        guard entries.count == count else { throw Archive.Error.writeFailed(destinationURL) }
++        succeeded = true
+     }
+ }

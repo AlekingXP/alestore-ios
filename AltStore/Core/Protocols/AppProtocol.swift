@@ -24,6 +24,8 @@ public struct AnyApp: AppProtocol
     public var bundleIdentifier: String
     public var url: URL?
     public var storeApp: StoreApp?
+    /// De un enlace solo se sabe cómo se llama el archivo. El identificador de verdad sale del paquete, al bajarlo.
+    var identificadorSupuesto = false
     
     public init(name: String, bundleIdentifier: String, url: URL?, storeApp: StoreApp?)
     {

@@ -23,7 +23,7 @@ mkdir -p submodulos && ln -sfn "$T/sidesign" submodulos/SideSign
 rm -rf paquete/Sources paquete/Tests
 mkdir -p paquete/Sources/{SideSign,SideBackup,SideStore,corte} paquete/Tests/Flujo
 for x in Models/{Account,AppBundle,AppGroup,AppID,Device,Entitlement,Errors,Feature,InfoPlistParser,KeyStore,ProvisioningProfile,Team,X509Certificate} \
-         Certificates/{CertificateParser,PKCS12Parser} CodeSigning/CodeSignerAPI Constants; do
+         Certificates/{CertificateParser,PKCS12Parser} CodeSigning/CodeSignerAPI Archiver/{Archive,FileManagerZip} Constants; do
   cp "sidesign/Sources/$x.swift" paquete/Sources/SideSign/
 done
 patch -s paquete/Sources/SideSign/Constants.swift "$AQUI/../heredado/Constants.linux.patch"
@@ -52,7 +52,7 @@ for x in "$APP"/SideStore/Core/Firma/*.swift \
          "$APP"/SideStore/Core/Logging/{OperationLogging,SideStoreLogging}.swift \
          "$APP"/SideStore/Utils/{iostreams/AbstractClassError,concurrency/TaskChainCoalescer,common/AppBundleFingerprint}.swift \
          "$APP"/AltStore/Core/{Types/AsyncManaged,Protocols/AppProtocol}.swift \
-         "$APP"/alestore/motor/Tests/FirmaPruebas/Taller.swift; do
+         "$APP"/alestore/motor/Tests/FirmaPruebas/{Taller,Inventos}.swift; do
   [ -f "$x" ] || { echo "no está $x"; continue; }
   sed -E 's/^(@preconcurrency |@testable )?import (UIKit|CoreData|Network|Nuke|Firma)$/import Foundation/; s/^import CryptoKit$/import Crypto/' "$x" > "paquete/Sources/SideStore/$(basename "$x")"
 done
@@ -79,9 +79,10 @@ let package = Package(
     dependencies: [
         .package(url: "https://github.com/mahee96/CodeSignKit", revision: "d0c67710fda9a2646b9e829cb2cf443892728371"),
         .package(url: "https://github.com/apple/swift-crypto.git", exact: "4.3.1"),
+        .package(url: "https://github.com/SideStore/libdeflate", revision: "da6c7dae03b78dc71af973664575e4209786fbfe"),
     ],
     targets: [
-        .target(name: "SideSign", dependencies: [kit]),
+        .target(name: "SideSign", dependencies: [kit, .product(name: "libdeflate", package: "libdeflate")]),
         .target(name: "SideBackup", dependencies: [.product(name: "Crypto", package: "swift-crypto")]),
         .executableTarget(name: "corte", dependencies: ["SideBackup"]),
         .target(name: "SideStore", dependencies: ["SideSign", "SideBackup", kit, .product(name: "Crypto", package: "swift-crypto"), .product(name: "CryptoExtras", package: "swift-crypto")], resources: [.copy("Muestras")]),

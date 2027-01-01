@@ -102,7 +102,7 @@ extension Firma.Valor
     /// Lee una lista de propiedades cuya raíz es un diccionario, sin confundir un sí con un 1.
     static func diccionario(plist: Data) -> [String: Self]?
     {
-        return try? PropertyListDecoder().decode([String: Self].self, from: plist)
+        return Self.sana(plist) ? try? PropertyListDecoder().decode([String: Self].self, from: plist) : nil
     }
     
     static func diccionario(_ x: [String: Any]) -> [String: Self]
@@ -115,6 +115,88 @@ extension Firma.Valor
     {
         let datos = try PropertyListSerialization.data(fromPropertyList: x.mapValues(\.plist), format: .xml, options: 0)
         return String(decoding: datos, as: UTF8.self)
+    }
+}
+
+// MARK: - Listas que no se pueden abrir
+
+extension Firma.Valor
+{
+    /// ¿Se puede leer esta lista sin que se infle? Una binaria puede repetir la misma lista dentro de otra que también se repite: con 657 bytes salen mil
+    /// millones de valores. Y una muy honda agota la pila de quien la lee. Las dos cosas cierran la app.
+    static func sana(_ lista: Data, maxValores: Int = 1_000_000, maxHondo: Int = 128) -> Bool
+    {
+        return lista.withUnsafeBytes { b in
+            b.starts(with: "bplist".utf8) ? Self.binariaSana(b, maxValores, maxHondo) : Self.escritaSana(b, maxValores, maxHondo)
+        }
+    }
+    
+    private static func binariaSana(_ b: UnsafeRawBufferPointer, _ maxValores: Int, _ maxHondo: Int) -> Bool
+    {
+        // un número de los suyos, del byte mayor al menor. Nada si no cabe
+        func numero(_ en: Int, _ bytes: Int) -> Int?
+        {
+            guard en >= 0, bytes > 0, bytes <= 8, en <= b.count - bytes else { return nil }
+            let n = b[en ..< en + bytes].reduce(UInt64(0)) { $0 << 8 | UInt64($1) }
+            return Int(exactly: n)
+        }
+        let fin = b.count - 32
+        guard fin >= 8, let cuantos = numero(fin + 8, 8), let raiz = numero(fin + 16, 8), let tabla = numero(fin + 24, 8), cuantos <= b.count, raiz < cuantos else { return false }
+        let (sitio, nombra) = (Int(b[fin + 6]), Int(b[fin + 7]))
+        
+        // de cada valor, cuántos salen al abrirlo y cuánto se hunde. Uno que todavía se está contando se contiene a sí mismo
+        var ya: [Int: (valores: Int, hondo: Int)?] = [:]
+        func contar(_ i: Int, _ hondo: Int) -> (valores: Int, hondo: Int)?
+        {
+            if let x = ya[i] { return x }
+            guard hondo <= maxHondo, i < cuantos, let (corrida, seSalta) = Optional(i.multipliedReportingOverflow(by: max(sitio, 1))), !seSalta, corrida <= b.count,
+                  let en = numero(tabla &+ corrida, sitio), en < b.count else { return nil }
+            let clase = b[en] >> 4
+            guard [0xa, 0xc, 0xd].contains(clase) else { return (1, 0) }
+            ya[i] = .some(nil)
+            var (n, desde) = (Int(b[en] & 0xf), en + 1)
+            if n == 0xf
+            {
+                guard desde < b.count, b[desde] >> 4 == 1, let largo = numero(desde + 1, 1 << Int(b[desde] & 0xf)) else { return nil }
+                (n, desde) = (largo, desde + 1 + 1 << Int(b[desde] & 0xf))
+            }
+            guard n <= b.count else { return nil }
+            var suma = (valores: 1, hondo: 0)
+            for j in 0 ..< (clase == 0xd ? n * 2 : n)
+            {
+                guard let otro = numero(desde + j * nombra, nombra), let x = contar(otro, hondo + 1) else { return nil }
+                suma = (suma.valores + x.valores, max(suma.hondo, x.hondo + 1))
+                if suma.valores > maxValores || suma.hondo + hondo > maxHondo { return nil }
+            }
+            ya[i] = suma
+            return suma
+        }
+        return contar(raiz, 0) != nil
+    }
+    
+    private static func escritaSana(_ b: UnsafeRawBufferPointer, _ maxValores: Int, _ maxHondo: Int) -> Bool
+    {
+        let esXML = b.first { ![0x20, 0x09, 0x0a, 0x0d, 0xef, 0xbb, 0xbf].contains($0) } == UInt8(ascii: "<")
+        var (hondo, valores, i) = (0, 0, 0)
+        while i < b.count
+        {
+            defer { i += 1 }
+            if !esXML
+            {
+                // las de antes del XML: listas entre paréntesis y grupos entre llaves
+                if b[i] == UInt8(ascii: "(") || b[i] == UInt8(ascii: "{") { hondo += 1 } else if b[i] == UInt8(ascii: ")") || b[i] == UInt8(ascii: "}") { hondo -= 1 }
+            }
+            else if b[i] == UInt8(ascii: "<"), i + 1 < b.count
+            {
+                valores += 1
+                let cierra = b[i + 1] == UInt8(ascii: "/"), nombre = b[min(i + (cierra ? 2 : 1), b.count)...]
+                if nombre.starts(with: "array".utf8) || nombre.starts(with: "dict".utf8) { hondo += cierra ? -1 : 1 }
+                // «<array/>» se abre y se cierra a la vez
+                if !cierra, let fin = nombre.prefix(8).firstIndex(of: UInt8(ascii: ">")), b[fin - 1] == UInt8(ascii: "/"), nombre.starts(with: "array".utf8) || nombre.starts(with: "dict".utf8) { hondo -= 1 }
+            }
+            if hondo > maxHondo || valores > maxValores * 2 { return false }
+        }
+        return true
     }
 }
 
