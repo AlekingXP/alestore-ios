@@ -157,37 +157,6 @@ public struct DirectoryExplorerView: View {
                 },
                 secondaryButton: .cancel()
             )
-        case .rename(let item):
-            return Alert(
-                title: Text("Rename “\(item.name)”"),
-                message: Text("Enter a new name for this item:"),
-                primaryButton: .default(Text("Rename")) {
-                    vm.rename(item: item, to: vm.renameInput)
-                },
-                secondaryButton: .cancel()
-            )
-        case .bulkRename:
-            let count = vm.selectedURLs.count
-            let input = vm.renameInput
-            return Alert(
-                title: Text(count == 1 ? "Rename Item" : "Bulk Rename \(count) Items"),
-                message: Text(count == 1 ? "Enter a new name:" : "Enter a base name (items will be renamed Name_1, Name_2...):"),
-                primaryButton: .default(Text("Rename")) {
-                    vm.bulkRenameSelected(to: input)
-                },
-                secondaryButton: .cancel()
-            )
-        case .pasteConflict(let conflict):
-            return Alert(
-                title: Text("File Already Exists"),
-                message: Text("An item named “\(conflict.existingName)” already exists in this folder. Enter a new name to copy:"),
-                primaryButton: .default(Text("Copy as New Name")) {
-                    vm.resolveConflictWithNewName()
-                },
-                secondaryButton: .cancel(Text("Cancel All")) {
-                    vm.cancelRemainingConflicts()
-                }
-            )
         case .error(let message):
             return Alert(
                 title: Text("Storage Explorer Error"),
@@ -353,14 +322,7 @@ private struct SelectionActionBarView: View {
             .disabled(selectedURLs.isEmpty)
             
             SwiftUI.Button {
-                if !selectedURLs.isEmpty {
-                    if count == 1, let firstURL = selectedURLs.first, let item = viewModel.items.first(where: { $0.url == firstURL }) {
-                        viewModel.renameInput = item.name
-                    } else {
-                        viewModel.renameInput = ""
-                    }
-                    viewModel.activeAlert = .bulkRename
-                }
+                viewModel.askNewNameForSelected()
             } label: {
                 Label(renameTitle, systemImage: "pencil")
                     .font(.caption.bold())
@@ -588,9 +550,7 @@ private struct ItemContextMenuView: View {
             }
             
             SwiftUI.Button {
-                viewModel.renameInput = item.name
-                viewModel.itemToRename = item
-                viewModel.activeAlert = .rename(item)
+                viewModel.askNewName(for: item)
             } label: {
                 Label("Rename", systemImage: "pencil")
             }

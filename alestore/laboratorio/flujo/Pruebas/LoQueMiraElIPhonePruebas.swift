@@ -130,8 +130,8 @@ import Testing
     @Test func elPaqueteSeAnalizaAntesDeLeerSusPermisos() throws
     {
         let pasos = PipelineStepDefinition.install.map(\.step)
-        let (analiza, compara) = (try #require(pasos.firstIndex(of: .analizarPaquete)), try #require(pasos.firstIndex(of: .verifyApp)))
-        #expect(analiza < compara && compara < (try #require(pasos.firstIndex(of: .fetchProvisioningProfiles))))
+        let analiza = try #require(pasos.firstIndex(of: .analizarPaquete)), compara = try #require(pasos.firstIndex(of: .verifyApp)), perfiles = try #require(pasos.firstIndex(of: .fetchProvisioningProfiles))
+        #expect(analiza < compara && compara < perfiles)
     }
     
     // MARK: Sin nadie delante

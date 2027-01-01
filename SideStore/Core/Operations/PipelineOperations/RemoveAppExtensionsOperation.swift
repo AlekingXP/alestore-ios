@@ -125,7 +125,7 @@ final class RemoveAppExtensionsOperation: BasePipelineOperation<InstallAppOperat
         let porAjuste = UserDefaults.standard.customizeAppExtensions == .removeAll
         for x in extensions {
             let ruta = x.fileURL.resolvingSymlinksInPath().path.replacingOccurrences(of: app.fileURL.resolvingSymlinksInPath().path + "/", with: "")
-            let quien = quien ?? (porAjuste ? "Lo pide tu ajuste «Customize Extensions»." : "Se decidió al instalar.")
+            let quien = quien ?? (porAjuste ? "Lo pide tu ajuste «Extensiones», en Personalización." : "Se decidió al instalar.")
             self.context.registroDeFirma.quitada(ruta, Firma.Hallazgo("IPA-004", parte: ruta, detalle: "\(x.name) (\(x.bundleIdentifier)). \(quien)"))
         }
     }

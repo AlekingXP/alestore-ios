@@ -36,9 +36,9 @@ final class ScheduleExpirationWarningNotificationOperation: BaseStandaloneOperat
         }
 
         let milestones: [(id: String, timeBeforeExp: TimeInterval, title: String, body: String)] = [
-            ("24h", 24 * 60 * 60, "AleStore Expiring Soon", "AleStore will expire in 24 hours. Open the app and refresh it to prevent it from expiring."),
-            ("6h",   6 * 60 * 60, "AleStore Expiring Extremely Soon", "AleStore will expire in 6 hours! Refresh now to prevent expiration."),
-            ("0h",   0,           "AleStore Expired", "AleStore has expired. Please refresh or reinstall the app.")
+            ("24h", 24 * 60 * 60, NSLocalizedString("AleStore Expiring Soon", comment: ""), NSLocalizedString("AleStore will expire in 24 hours. Open the app and refresh it to prevent it from expiring.", comment: "")),
+            ("6h",   6 * 60 * 60, NSLocalizedString("AleStore Expiring Extremely Soon", comment: ""), NSLocalizedString("AleStore will expire in 6 hours! Refresh now to prevent expiration.", comment: "")),
+            ("0h",   0,           NSLocalizedString("AleStore Expired", comment: ""), NSLocalizedString("AleStore has expired. Please refresh or reinstall the app.", comment: ""))
         ]
 
         let allIdentifiers = milestones.map { "\(AppManager.expirationWarningNotificationID).\($0.id)" }

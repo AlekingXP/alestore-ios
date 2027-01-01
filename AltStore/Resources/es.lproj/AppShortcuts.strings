@@ -1,0 +1,7 @@
+/* Lo que se le puede decir a Siri. La clave es la frase en inglés de AppShortcuts.swift, y todas llevan el nombre de la app: sin él, Apple no las acepta. */
+"Refresh ${applicationName}" = "Renueva ${applicationName}";
+"Refresh ${applicationName} apps" = "Renueva las apps de ${applicationName}";
+"Refresh my ${applicationName} apps" = "Renueva mis apps de ${applicationName}";
+"Refresh apps with ${applicationName}" = "Renueva apps con ${applicationName}";
+"Install IPA with ${applicationName}" = "Instala IPA con ${applicationName}";
+"Install an IPA with ${applicationName}" = "Instala un IPA con ${applicationName}";

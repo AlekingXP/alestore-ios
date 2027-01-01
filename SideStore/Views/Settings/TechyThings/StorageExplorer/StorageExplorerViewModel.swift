@@ -115,29 +115,20 @@ public final class StorageExplorerViewModel: ObservableObject {
     @Published public var freeDiskSpaceString: String = ""
     
     @Published public var activeAlert: ActiveAlert? = nil
-    @Published public var itemToRename: StorageExplorerItem? = nil
-    @Published public var renameInput: String = ""
     @Published public var shareURL: URL? = nil
     
     @Published public var pendingConflicts: [PasteConflict] = []
     @Published public var currentConflict: PasteConflict? = nil
-    @Published public var conflictNewNameInput: String = ""
     
     public enum ActiveAlert: Identifiable {
         case confirmSingleDelete(StorageExplorerItem)
         case confirmBulkDelete
-        case rename(StorageExplorerItem)
-        case bulkRename
-        case pasteConflict(PasteConflict)
         case error(String)
         
         public var id: String {
             switch self {
             case .confirmSingleDelete(let item): return "singleDelete-\(item.url.path)"
             case .confirmBulkDelete: return "bulkDelete"
-            case .rename(let item): return "rename-\(item.url.path)"
-            case .bulkRename: return "bulkRename"
-            case .pasteConflict(let c): return "conflict-\(c.sourceURL.path)"
             case .error(let msg): return "error-\(msg)"
             }
         }
@@ -341,6 +332,45 @@ public final class StorageExplorerViewModel: ObservableObject {
         }
     }
     
+    public func askNewName(for item: StorageExplorerItem) {
+        askForName(title: String(format: NSLocalizedString("Rename “%@”", comment: ""), item.name), message: NSLocalizedString("Enter a new name for this item:", comment: ""),
+                   current: item.name, action: NSLocalizedString("Rename", comment: ""), onDone: { self.rename(item: item, to: $0) })
+    }
+    
+    public func askNewNameForSelected() {
+        let selected = items.filter { selectedURLs.contains($0.url) }
+        guard let first = selected.first else { return }
+        if selected.count == 1 {
+            askForName(title: NSLocalizedString("Rename Item", comment: ""), message: NSLocalizedString("Enter a new name:", comment: ""), current: first.name, action: NSLocalizedString("Rename", comment: ""), onDone: { self.bulkRenameSelected(to: $0) })
+        } else {
+            askForName(title: String(format: NSLocalizedString("Bulk Rename %lld Items", comment: ""), selected.count), message: NSLocalizedString("Enter a base name (items will be renamed Name_1, Name_2...):", comment: ""),
+                       current: "", action: NSLocalizedString("Rename", comment: ""), onDone: { self.bulkRenameSelected(to: $0) })
+        }
+    }
+    
+    /// Un aviso con dónde escribir: los de SwiftUI no lo tienen hasta iOS 16. Con una barra el archivo se iría a otra carpeta.
+    private func askForName(title: String, message: String, current: String, action: String, cancel: String = NSLocalizedString("Cancel", comment: ""), onCancel: @escaping () -> Void = {}, onDone: @escaping (String) -> Void) {
+        guard let top = UIApplication.shared.topViewController() else { return onCancel() }
+        let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
+        alert.addTextField { field in
+            field.text = current
+            field.clearButtonMode = .whileEditing
+            field.autocapitalizationType = .none
+            field.autocorrectionType = .no
+        }
+        alert.addAction(UIAlertAction(title: cancel, style: .cancel) { _ in onCancel() })
+        alert.addAction(UIAlertAction(title: action, style: .default) { [weak self, weak alert] _ in
+            let name = (alert?.textFields?.first?.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            if name.contains("/") || name == "." || name == ".." {
+                self?.activeAlert = .error(NSLocalizedString("A name can't contain “/” or be only dots.", comment: ""))
+                onCancel()
+            } else {
+                onDone(name)
+            }
+        })
+        top.present(alert, animated: true)
+    }
+    
     public func rename(item: StorageExplorerItem, to newName: String) {
         let trimmed = newName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, trimmed != item.name else { return }
@@ -458,27 +488,25 @@ public final class StorageExplorerViewModel: ObservableObject {
             return
         }
         self.currentConflict = next
-        self.conflictNewNameInput = next.existingName
-        self.activeAlert = .pasteConflict(next)
+        self.askNewName(for: next, message: String(format: NSLocalizedString("An item named “%@” already exists in this folder. Enter a new name to copy:", comment: ""), next.existingName), current: next.existingName)
     }
     
-    public func resolveConflictWithNewName() {
-        guard let conflict = currentConflict else { return }
-        let trimmed = conflictNewNameInput.trimmingCharacters(in: .whitespacesAndNewlines)
-        
-        guard !trimmed.isEmpty else { return }
-        
-        let destURL = conflict.destinationDirectory.appendingPathComponent(trimmed)
-        if FileManager.default.fileExists(atPath: destURL.path) {
-            // Name still conflicts!
-            self.activeAlert = .error(String(format: NSLocalizedString("There is already a “%@” in this folder. Write another name.", comment: ""), trimmed))
-            return
+    private func askNewName(for conflict: PasteConflict, message: String, current: String) {
+        askForName(title: NSLocalizedString("File Already Exists", comment: ""), message: message, current: current, action: NSLocalizedString("Copy as New Name", comment: ""),
+                   cancel: NSLocalizedString("Cancel All", comment: ""), onCancel: { self.cancelRemainingConflicts() }, onDone: { self.resolve(conflict, named: $0) })
+    }
+    
+    private func resolve(_ conflict: PasteConflict, named name: String) {
+        let destURL = conflict.destinationDirectory.appendingPathComponent(name)
+        if name.isEmpty || FileManager.default.fileExists(atPath: destURL.path) {
+            return self.askNewName(for: conflict, message: String(format: NSLocalizedString("There is already a “%@” in this folder. Write another name.", comment: ""), name.isEmpty ? conflict.existingName : name), current: name)
         }
         
         do {
             try FileManager.default.copyItem(at: conflict.sourceURL, to: destURL)
         } catch {
-            debugLog("Error copying conflict item: \(error)")
+            self.activeAlert = .error(NSLocalizedString("These weren't copied:", comment: "") + "\n\(conflict.existingName): \(error.localizedDescription)")
+            return self.cancelRemainingConflicts()
         }
         
         if !pendingConflicts.isEmpty {

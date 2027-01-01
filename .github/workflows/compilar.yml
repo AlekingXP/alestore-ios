@@ -17,6 +17,10 @@ on:
         description: "Solo con beta: el certificado de quien la va a abrir, en base64"
         type: string
         default: ""
+      en:
+        description: "En qué corredor: xcode-27, o macos-26 si GitHub no da el primero (compila con su Xcode, el 26)"
+        type: string
+        default: xcode-27
   push:
     tags: ["v[0-9]+.[0-9]+.[0-9]+"]
 permissions:
@@ -27,7 +31,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   compilar:
-    runs-on: xcode-27
+    runs-on: ${{ inputs.en || 'xcode-27' }}
     timeout-minutes: 60
     env: { BETA: "${{ inputs.beta }}" }
     steps:
@@ -46,10 +50,11 @@ jobs:
         run: |
           python3 alestore/pruebas_guiones.py
           python3 alestore/revisar_codigo.py
+          python3 alestore/laboratorio/textos.py
           python3 alestore/buscar_secretos.py --git .
       - run: brew install ldid xcbeautify
       - uses: maxim-lobanov/setup-xcode@v1.7.0
-        with: { xcode-version: "27.2" }
+        with: { xcode-version: "${{ startsWith(inputs.en, 'macos') && 'latest-stable' || '27.2' }}" }
       # Los submódulos son de otros repositorios: lo que les cambiamos vive aquí como parches
       - run: alestore/parches/aplicar.sh
       - name: Versión

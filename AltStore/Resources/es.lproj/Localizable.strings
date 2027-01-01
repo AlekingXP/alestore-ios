@@ -2054,6 +2054,7 @@
 "These weren't renamed:" = "No cambiaron de nombre:";
 "These weren't copied:" = "No se copiaron:";
 "There is already a “%@” in this folder. Write another name." = "En esta carpeta ya hay un «%@». Escribe otro nombre.";
+"A name can't contain “/” or be only dots." = "Un nombre no puede llevar «/» ni ser solo puntos.";
 
 /* Ajustes › Ver errores › Registro */
 "Console Log" = "Registro de AleStore";
@@ -2335,7 +2336,10 @@
 "JIT Successfully Enabled" = "JIT activado";
 "JIT Enabled For %@" = "JIT activado para %@";
 
-/* Ya listo para cuando su código (en SideStore/Core) lo pase por NSLocalizedString */
+/* La versión de pruebas */
+"The test version of AleStore does not delete or revoke anything in your Apple account, because the AleStore you use every day shares it. Do it from that one." = "La AleStore de pruebas no borra ni anula nada en tu cuenta de Apple, porque la comparte con tu AleStore de siempre. Hazlo desde esa.";
+
+/* Avisos de vencimiento, JIT, certificados, VPN y Anisette */
 "AleStore Expiring Soon" = "AleStore vence mañana";
 "AleStore will expire in 24 hours. Open the app and refresh it to prevent it from expiring." = "Le quedan 24 horas. Abre AleStore y renuévala.";
 "AleStore Expiring Extremely Soon" = "AleStore vence hoy";
@@ -2348,6 +2352,15 @@
 "The certificate was revoked by Apple." = "Apple anuló el certificado.";
 "Failed to parse the certificate data." = "No se pudo leer el certificado.";
 "Failed to fetch Apple WWDR intermediate certificate." = "No se pudo traer el certificado intermedio de Apple. Revisa tu conexión y prueba otra vez.";
+"Apple's certificate server answered with an error: %@" = "El servidor de certificados de Apple contestó con un error: %@";
+"Use It" = "Usarlo";
+"WireGuard VPN is not supported with Cellular Refresh because iOS pauses the WireGuard tunnel when cellular data is toggled off." = "WireGuard no sirve para renovar con datos móviles: el iPhone pausa su túnel al apagarlos. Usa la VPN de AleStore o renueva con wifi.";
+"Invalid JSON format." = "El archivo no es un JSON válido.";
+"Missing or empty required keys (clientInfo, userAgent)." = "Al archivo le faltan clientInfo o userAgent, o están vacíos.";
+"Invalid JSON format in imported file." = "El archivo que elegiste no es un JSON válido.";
+"No raw imported backup found to reset." = "No hay ninguna lista importada a la que volver.";
+"Request failed with HTTP status %lld." = "El servidor contestó con el error HTTP %lld.";
+"Invalid JSON format returned from '%@'." = "Lo que contestó «%@» no es una lista de servidores.";
 
 /* Al guardar una app en la base de datos */
 "The app has no valid profile. Install it again from its IPA." = "La app no tiene un perfil válido. Instálala otra vez desde su IPA.";

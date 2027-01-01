@@ -7,6 +7,8 @@
 //
 
 import Foundation
+import Minimuxer
+import MinimuxerCommon
 
 public extension UserDefaults
 {

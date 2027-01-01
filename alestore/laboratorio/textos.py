@@ -9,8 +9,8 @@ frase salga en inglés sin que nadie se entere, y se buscan las tres:
 Y una cuarta, que no es una frase sino un enum: `Text(modo.rawValue)` enseña su valor en inglés. Tiene que ser `Text(LocalizedStringKey(modo.rawValue))`, con cada valor en el archivo de español.
 Además mira el archivo de español: claves repetidas, huecos que no cuadran con los de su frase y rayas largas.
 
-Uso: textos.py            las carpetas de LISTAS tienen que estar enteras. Dice también lo que queda pendiente (PENDIENTES) y cuánto falta en lo que cambia otra persona (DE_OTROS)
-     textos.py --todo     enseña además, frase por frase, lo que falta en DE_OTROS, sin fallar por ello
+Uso: textos.py            las carpetas de LISTAS tienen que estar enteras. Dice también lo que queda pendiente (PENDIENTES) y cuánto falta donde casi todo es del registro (DE_REGISTRO)
+     textos.py --todo     enseña además, frase por frase, lo que falta en DE_REGISTRO, sin fallar por ello
      textos.py --sueltos  enseña también lo que se dejó pasar, con su razón
 """
 import collections
@@ -25,8 +25,8 @@ APARTE = {"AltWidget": "AltWidget/es.lproj/Localizable.strings"}
 
 # Lo que ya tiene que estar entero en español.
 LISTAS = ["AltStore", "SideStore", "Shared", "AltWidget"]
-# Menos esto, que lo está cambiando otra persona: aquí solo se cuenta lo que falta (con --todo sale frase por frase). Cuando se pase al español, se quita de aquí.
-DE_OTROS = ["SideStore/Core", "AltStore/Managing Apps"]
+# Menos esto, donde casi todo son mensajes del registro y detalles técnicos que no son para una persona: solo se cuenta lo que falta (con --todo sale frase por frase).
+DE_REGISTRO = ["SideStore/Core", "AltStore/Managing Apps"]
 SI_ESTA = ["SideStore/Core/Operations/Errors/OperationError.swift"]
 # Solo en español: lo que cuentan sale del contrato de los dos motores, que no está en otro idioma.
 SOLO_ESPANOL = ["SideStore/Views/Firma", "Shared/Respaldo/Respaldo.swift"]
@@ -126,10 +126,9 @@ TECNICAS = {
 # Listas de frases que la pantalla enseña después con LocalizedStringKey: cada una tiene que estar en el archivo de español.
 LISTAS_DE_CLAVES = {("OperationsLoggingControlView.swift", "pipelineStepToggles"), ("OperationsLoggingControlView.swift", "standaloneStepToggles")}
 # Falta su español y aquí no se puede poner: no hace fallar, pero se dice siempre, con su razón. Cuando se pueda, se arregla y se quita.
-PENDIENTES = {
-    "PipelineHandler.swift": ("el archivo lo está cambiando otra persona", ["Upload Custom App Icon", "✓ Ready", "Expired", "No Key", "\0 (\0, exp: \0)"]),
-    "AppShortcuts.swift": ("las frases de Siri van en un AppShortcuts.strings, que solo se comprueba compilando con Xcode", ["Refresh \0", "Refresh my \0", "Refresh apps with \0", "Install IPA with \0", "Install an IPA with \0"]),
-}
+PENDIENTES = {}
+# Las frases de Siri van en su propio archivo, con el nombre de la app como ${applicationName}.
+SIRI = ("AltStore/Intents/App Intents/AppShortcuts.swift", "AltStore/Resources/es.lproj/AppShortcuts.strings")
 
 Texto = collections.namedtuple("Texto", "archivo linea clave huecos clase donde")
 
@@ -450,7 +449,13 @@ def main():
     aparte = {c: revisa_espanol(r) for c, r in APARTE.items()}
     for _, _, f in aparte.values(): fallas += f
 
-    faltan = [r for r in LISTAS + DE_OTROS + SI_ESTA + SOLO_ESPANOL if not os.path.exists(os.path.join(RAIZ, r))]
+    frases = {x.replace("\\(.applicationName)", "${applicationName}") for x in re.findall(r'"([^"\n]*\\\(\.applicationName\)[^"\n]*)"', leer(os.path.join(RAIZ, SIRI[0])))}
+    siri, _, f = revisa_espanol(SIRI[1])
+    fallas += f + [f"{SIRI[1]}: falta «{x}»" for x in sorted(frases - set(siri))] + [f"{SIRI[1]}:{siri[x]}: «{x}» ya no está en el código" for x in sorted(set(siri) - frases)]
+    pares = lee_espanol(os.path.join(RAIZ, SIRI[1]), SIRI[1])[0]
+    fallas += [f"{SIRI[1]}:{n}: sin ${{applicationName}} Apple no acepta la frase" for _, v, n in pares if v.count("${applicationName}") != 1]
+
+    faltan = [r for r in LISTAS + DE_REGISTRO + SI_ESTA + SOLO_ESPANOL if not os.path.exists(os.path.join(RAIZ, r))]
     fallas += [f"no está {r}: corrige la lista de textos.py" for r in faltan]
 
     toda = [p for p in archivos(LISTAS) if "/Tests/" not in p]
@@ -459,7 +464,7 @@ def main():
     for k, v in propias(fuentes.values()).items(): claves.setdefault(k, set()).update(v)
 
     solas = set(archivos(SOLO_ESPANOL))
-    mias = set(archivos(LISTAS)) - set(archivos(DE_OTROS)) - solas | set(archivos(SI_ESTA))
+    mias = set(archivos(LISTAS)) - set(archivos(DE_REGISTRO)) - solas | set(archivos(SI_ESTA))
     cuentas, resto, dejados, ajenos = collections.Counter(), collections.defaultdict(collections.Counter), [], []
     for p in toda:
         tecnicos = list(rangos(p, fuentes[p]))
@@ -471,6 +476,9 @@ def main():
                     if t.clave in vistos or INGLES.search(t.clave.replace("\0", " ")): fallas.append(f"{sitio}: esta pantalla va solo en español: {t.clave!r}")
                 continue
             if t.clase == "nada" or not frase(t.clave, t.clase == "clave"): continue
+            if de(p) == SIRI[0] and t.clave.replace("\0", "${applicationName}") in siri:
+                cuentas["en español"] += 1
+                continue
             porque = next((x for a, b, x in tecnicos if a <= t.linea <= b), None)
             if porque:
                 dejados.append(f"{sitio}: {t.clave!r}: {porque}")
@@ -481,8 +489,9 @@ def main():
             esta, porque = busca(t, *aparte.get(t.archivo.split("/")[0], (vistos, porforma))[1::-1]) if t.clase == "clave" else (False, "")
             que = "en español" if esta else "sin español" if t.clase == "clave" else "que no se traducen"
             if p not in mias:
-                carpeta = next(x for x in DE_OTROS if de(p).startswith(x))
+                carpeta = next(x for x in DE_REGISTRO if de(p).startswith(x))
                 resto[carpeta][que] += 1
+                if que == "sin español": fallas.append(f"{sitio}: falta su español: {t.clave.replace(chr(0), '…')!r}")
                 if todo and not esta: ajenos.append(f"{sitio}: {que}: {t.clave.strip()!r}".replace("\\x00", "…"))
                 continue
             cuentas[que] += 1
@@ -496,7 +505,7 @@ def main():
     print("\n".join(fallas))
     if ajenos: print("Pendiente:\n  " + "\n  ".join(ajenos))
     junta = lambda c: ", ".join(f"{v} {k}" for k, v in sorted(c.items())) or "ningún texto"
-    for carpeta in DE_OTROS: print(f"{carpeta}, que cambia otra persona: {junta(resto[carpeta])}".replace("que no se traducen", "sin pasar por el traductor (lo de Firma ya va en español, y casi todo lo demás es del registro)"))
+    for carpeta in DE_REGISTRO: print(f"{carpeta}, donde casi todo es del registro: {junta(resto[carpeta])}".replace("que no se traducen", "sin pasar por el traductor"))
     print(junta(cuentas))
     print(f"{len(fallas)} por arreglar" if fallas else "Todo en español, menos lo que se dice arriba" if ajenos or resto else "Todo en español")
     return 1 if fallas else 0

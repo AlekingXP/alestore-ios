@@ -1,0 +1,53 @@
+#!/usr/bin/env python3
+"""Ordena lo que dejó el recorrido y dice qué frases salieron en inglés y qué encontró la revisión de accesibilidad.
+
+Uso: mira.py adjuntos salida     adjuntos es lo que saca «xcresulttool export attachments»
+En las pestañas no se falla por el inglés: las noticias y las apps las escribe cada fuente. En Ajustes todo es de la app.
+"""
+import collections
+import json
+import os
+import re
+import shutil
+import sys
+
+DE_FUENTES = {"Novedades", "Fuentes", "Explorar", "Mis apps"}
+INGLES = re.compile(r"\b(?:the|and|with|your|you|this|that|from|not|are|was|were|will|can|cannot|failed|tap|installed|unknown|loading|settings|search|cancel|back|done|delete|edit|share|source|sources|refresh|sign|expires|enabled|disabled|"
+                    r"connection|server|servers|certificate|certificates|profile|profiles|signer|status|name|type|key|keys|none|default|overview|ready|missing|total|details|app's|developer|options|customizations?|logs?|files?|folder|size)\b", re.I)
+# Lo que dice el propio iPhone al leer la pantalla, y los nombres de cosas.
+NO_CUENTAN = re.compile(r"^(?:https?://\S+|[\w.\-/]+|.*\bMIT\b.*|.*(?:License|Copyright|Permission is hereby).*)$", re.S)
+
+
+def main(adjuntos, salida):
+    lista = json.load(open(os.path.join(adjuntos, "manifest.json")))
+    mal, cuantas, avisos = [], 0, collections.defaultdict(list)
+    for prueba in lista:
+        cual = "grande" if "LetraGrande" in prueba["testIdentifier"] else "normal"
+        for x in prueba["attachments"]:
+            de = os.path.join(adjuntos, x["exportedFileName"])
+            nombre = re.sub(r"_\d+_[0-9A-F-]{36}(?=\.\w+$)", "", x["suggestedHumanReadableName"])
+            if nombre.endswith(".json"):
+                for p in json.load(open(de)):
+                    if p.get("cerrada"):
+                        mal.append(f"{cual}: la app se cerró sola en «{p['pantalla']}»")
+                        continue
+                    cuantas += 1
+                    for a in p["avisos"]: avisos[(a["que"], p["pantalla"])].append((cual, a["quien"][:70]))
+                    if p["pantalla"] in DE_FUENTES or p["pantalla"] == "Licencias": continue
+                    for t in p["textos"]:
+                        if INGLES.search(t) and not NO_CUENTAN.match(t): mal.append(f"{cual}: inglés en «{p['pantalla']}»: {t[:140]!r}")
+                shutil.copy(de, os.path.join(salida, f"{cual}-pantallas.json"))
+            elif nombre.lower().endswith((".png", ".jpg", ".jpeg", ".heic")):
+                shutil.copy(de, os.path.join(salida, f"{cual}-{nombre}".replace("/", "-")))
+    print(f"{cuantas} pantallas abiertas")
+    print("Accesibilidad, según Xcode:")
+    for (que, pantalla), quien in sorted(avisos.items()):
+        print(f"  {pantalla}: {que} ({len(quien)}): " + "; ".join(sorted({q or '(sin nombre)' for _, q in quien})[:4]))
+    if not avisos: print("  nada")
+    for x in dict.fromkeys(mal): print("FALLA  " + x)
+    if not cuantas: print("FALLA  no se abrió ninguna pantalla")
+    return 1 if mal or not cuantas else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(*sys.argv[1:3]))
