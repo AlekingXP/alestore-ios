@@ -10,6 +10,12 @@ import Foundation
 import SideSign
 import CodeSignKit
 
+extension Bundle.Info {
+    /// Donde AleStore apunta, al firmarse, el número de serie del certificado con que se firmó. Está aquí y no con los demás nombres porque esos van también en el
+    /// widget, y en su programa no tiene que haber nada de una llave.
+    static let certificateID = "ALTCertificateID"
+}
+
 public struct ActiveSigningCertificate: Sendable {
     public let certificate: ALTCertificate
     public let p12Data: Data

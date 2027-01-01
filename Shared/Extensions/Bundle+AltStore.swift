@@ -50,7 +50,6 @@ public extension Bundle
             return x
         }
  
-        public static let certificateID = "ALTCertificateID"
      
         public static let urlTypes = "CFBundleURLTypes"
         public static let exportedUTIs = "UTExportedTypeDeclarations"

@@ -351,6 +351,14 @@ class ElCodigo(Carpeta):
         self.pon("es.lproj/L.strings", '"a" = "1";\n/* otro */\n"b" = "2";\n"a" = "3";')
         self.assertEqual(revisar_codigo.textos_repetidos(self.sitio), ['es.lproj/L.strings: "a" está dos veces'])
 
+    def test_lo_que_acaba_en_el_widget(self):
+        self.pon("SideStore/Core/Certificates/C.swift", 'let clave = "ALTCertificateID", archivo = "ALTCertificate.p12"')
+        self.pon("Shared/Extensions/B.swift", 'let otra = "ALTBeta" // ALTCertificateID va en la app')
+        self.assertEqual(revisar_codigo.widget(self.sitio), [])
+        for malo in ('let clave = "ALTCertificateID"', 'let a = "x.p12"', "PairingFileManager.shared"):
+            self.pon("Shared/Extensions/B.swift", "let otra = 1\n" + malo)
+            self.assertEqual(len(revisar_codigo.widget(self.sitio)), 1, malo)
+
     def test_lo_que_la_app_no_usa(self):
         self.pon("SideStore/Core/Firma/A.swift", 'func usada() {}\nfunc suelta() {}\nfunc deReferencia(_ x: Int) -> Int { x }\nfunc enUnTexto() -> String { "" }')
         self.pon("SideStore/Views/B.swift", 'let a = usada()\nlet b = [1].map(deReferencia)\nlet c = "\\(enUnTexto())" // suelta()')

@@ -5,6 +5,7 @@
 - No quedan mecanismos para saltarse el tope de apps de una cuenta gratuita, ni fuentes de jailbreak.
 - Al registro no va entero un UDID, un correo, un código, una clave ni el enlace con que otra app abre AleStore.
 - Las pantallas con secretos no los copian al portapapeles que comparten todos los aparatos de la persona.
+- Lo que entra en el widget no nombra dónde hay una llave. Lo mismo lo mira revisar_ipa.py en el programa ya hecho, pero para eso hace falta un Mac.
 - En los textos en español no hay claves repetidas.
 - Lo que está escrito en el motor de firma y en los respaldos lo usa la app, y no solo sus pruebas.
 - El que contesta las preguntas de la app las contesta todas. Las pruebas en Linux llevan el suyo, y si al de verdad le falta una no se enteran.
@@ -153,6 +154,12 @@ def portapapeles(raiz):
             for n, r in enumerate(sin_comentarios(leer(raiz, x)).split("\n"), 1) if re.search(COPIAR_SECRETO, r)]
 
 
+def widget(raiz):
+    """Las carpetas que se compilan también dentro del widget."""
+    return [f"{x}:{n}: {m.group()} acaba dentro del widget" for x in archivos(raiz, ".swift") if x.startswith(("Shared/", "AltWidget/"))
+            for n, r in enumerate(sin_comentarios(leer(raiz, x)).split("\n"), 1) if (m := re.search(r"ALTCertificate\w*|\.p12|[Pp]airing[Ff]ile\w*", r))]
+
+
 def textos_repetidos(raiz):
     males = []
     for x in archivos(raiz, ".strings"):
@@ -207,6 +214,7 @@ REVISIONES = {
     "no queda nada para saltarse el tope de apps, ni fuentes de jailbreak, ni el modo que entrega el emparejamiento": prohibido,
     "al registro no va ningún secreto entero": registros,
     "los secretos no van al portapapeles compartido": portapapeles,
+    "el widget no sabe dónde puede haber una llave": widget,
     "no hay textos repetidos": textos_repetidos,
     "lo que tiene el motor lo usa la app": sin_llamar,
     "la app contesta todas sus preguntas": preguntas,
