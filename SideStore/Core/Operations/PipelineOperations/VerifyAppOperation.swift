@@ -8,7 +8,6 @@
 
 
 import Foundation
-import CryptoKit
 import SideSign
 
 import RegexBuilder
@@ -53,18 +52,7 @@ final class VerifyAppOperation: BasePipelineOperation<InstallAppOperationContext
         
         self.setProgress(10)
 
-        // 1. Bundle ID Verification
-        if UserDefaults.standard.isBundleIDVerificationEnabled {
-            if !["ny.litritt.ignited", "com.litritt.ignited"].contains(where: { $0 == appBundle.bundleIdentifier }) {
-                guard appBundle.bundleIdentifier == self.context.bundleIdentifier else {
-                    throw VerificationError.mismatchedBundleIdentifiers(sourceBundleID: self.context.bundleIdentifier, appBundle: appBundle)
-                }
-            }
-        } else {
-            debugLog("[VerifyAppOperation] Bundle ID verification disabled, skipping check.")
-        }
-        
-        // 2. iOS Version Compatibility Check
+        // 1. iOS Version Compatibility Check
         if UserDefaults.standard.isiOSVersionVerificationEnabled {
             guard ProcessInfo.processInfo.isOperatingSystemAtLeast(appBundle.minimumiOSVersion) else {
                 throw VerificationError.iOSVersionNotSupported(app: appBundle, requiredOSVersion: appBundle.minimumiOSVersion)
@@ -78,28 +66,7 @@ final class VerifyAppOperation: BasePipelineOperation<InstallAppOperationContext
             return false
         }
         
-        guard let ipaURL = context.ipaURL else {
-            throw OperationError.invalidParameters("Missing IPA URL for '\(appBundle.name)' in operation context")
-        }
-        self.setProgress(30)
-                            
-        // 3. Checksum (SHA-256) Verification
-        if UserDefaults.standard.isChecksumVerificationEnabled {
-            try await self.verifyHash(of: appBundle, at: ipaURL, matches: appVersion)
-        } else {
-            debugLog("[VerifyAppOperation] Checksum verification disabled for \(appBundle.bundleIdentifier), skipping hash check.")
-        }
-        self.setProgress(50)
-        
-        // 4. File Size Verification
-        if UserDefaults.standard.isFileSizeVerificationEnabled {
-            try await self.verifyFileSize(of: appBundle, at: ipaURL, matches: appVersion)
-        } else {
-            debugLog("[VerifyAppOperation] File size verification disabled for \(appBundle.bundleIdentifier), skipping size check.")
-        }
-        self.setProgress(70)
-        
-        // 5. Version & Build Version Verification
+        // 2. Version & Build Version Verification
         if UserDefaults.standard.isAppVersionVerificationEnabled {
             try await self.verifyDownloadedVersion(of: appBundle, matches: appVersion)
         } else {
@@ -107,7 +74,7 @@ final class VerifyAppOperation: BasePipelineOperation<InstallAppOperationContext
         }
         self.setProgress(85)
         
-        // 6. Permissions & Entitlements Verification (for V2+ sources)
+        // 3. Permissions & Entitlements Verification (for V2+ sources)
         if !UserDefaults.standard.permissionCheckingDisabled,
            let source = appVersion.app?.source,
            source.isSourceAtLeastV2
@@ -116,33 +83,6 @@ final class VerifyAppOperation: BasePipelineOperation<InstallAppOperationContext
         }
         self.setProgress(100)
         return true
-    }
-    
-    private func verifyHash(of appBundle: ALTApplication, at ipaURL: URL, @AsyncManaged matches appVersion: AppVersion) async throws {
-        // Do nothing if source doesn't provide hash.
-        guard let expectedHash = await $appVersion.sha256 else { return }
-
-        let data = try Data(contentsOf: ipaURL, options: .alwaysMapped)
-        let sha256Hash = SHA256.hash(data: data)
-        let hashString = sha256Hash.compactMap { String(format: "%02x", $0) }.joined()
-        
-        verboseLog("[VerifyAppOperation] Comparing app hash (\(hashString)) against expected hash (\(expectedHash))...")
-        
-        guard hashString == expectedHash else { throw VerificationError.mismatchedHash(hashString, expectedHash: expectedHash, app: appBundle) }
-    }
-    
-    private func verifyFileSize(of appBundle: ALTApplication, at ipaURL: URL, @AsyncManaged matches appVersion: AppVersion) async throws {
-        let expectedSize = await $appVersion.size
-        guard expectedSize > 0 else { return }
-
-        let resourceValues = try ipaURL.resourceValues(forKeys: [.fileSizeKey])
-        guard let fileSize = resourceValues.fileSize else { return }
-        
-        verboseLog("[VerifyAppOperation] Comparing app file size (\(fileSize) bytes) against expected size (\(expectedSize) bytes)...")
-        
-        guard Int64(fileSize) == expectedSize else {
-            throw VerificationError.mismatchedSize(Int64(fileSize), expectedSize: expectedSize, app: appBundle)
-        }
     }
     
     private func verifyDownloadedVersion(of appBundle: ALTApplication, @AsyncManaged matches appVersion: AppVersion) async throws {
@@ -184,10 +124,10 @@ final class VerifyAppOperation: BasePipelineOperation<InstallAppOperationContext
             }
             
         case .added:
-            guard let installedApp = self.context.installedApp else {
+            // al actualizar, la operación trae la versión nueva y no la app instalada
+            guard let installedAppURL = await $appVersion.perform({ ($0.app?.installedApp ?? self.context.installedApp)?.fileURL }) else {
                 throw OperationError.missingAppBundle(reason: "Could not locate installed app for '\(appBundle.name)' to verify added permissions.")
             }
-            let installedAppURL = installedApp.fileURL
             guard let previousApp = ALTApplication(fileURL: installedAppURL) else {
                 throw OperationError.missingAppBundle(reason: "Could not locate installed bundle for '\(appBundle.name)' at '\(installedAppURL.lastPathComponent)'")
             }

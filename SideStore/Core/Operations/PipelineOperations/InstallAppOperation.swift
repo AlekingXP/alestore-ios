@@ -189,7 +189,7 @@ final class InstallAppOperation: BasePipelineOperation<InstallAppOperationContex
         if isSideBackup { self.context.ponerAyudante(resignedAppBundle.bundleIdentifier) }
         
         // Phase 2: App installation
-        if UserDefaults.standard.preferResignedIPA {
+        if self.context.seMandaElIPA {
             try await installIPA(bundleID)
         } else {
             try await installAppBundle(bundleID, appName: resignedAppBundle.fileURL.lastPathComponent)

@@ -7,7 +7,6 @@
 //
 
 import Foundation
-import UniformTypeIdentifiers
 import SideSign
 
 final class DownloadAppOperation: BasePipelineOperation<InstallAppOperationContext, ALTApplication>, @unchecked Sendable {
@@ -15,10 +14,8 @@ final class DownloadAppOperation: BasePipelineOperation<InstallAppOperationConte
 
     private let appName: String
     private let bundleIdentifier: String
-    private var sourceURL: URL?
     private let destinationURL: URL
 
-    private let session = URLSession(configuration: .default)
     private let temporaryDirectory = FileManager.default.uniqueTemporaryURL()
     private var activeDownloadTask: URLSessionDownloadTask?
 
@@ -32,7 +29,6 @@ final class DownloadAppOperation: BasePipelineOperation<InstallAppOperationConte
 
         self.appName = app.name
         self.bundleIdentifier = context.bundleIdentifier
-        self.sourceURL = app.url
         self.destinationURL = destinationURL
 
         try super.init(context: context)
@@ -128,214 +124,101 @@ final class DownloadAppOperation: BasePipelineOperation<InstallAppOperationConte
     }
     
     private func download(@Managed _ app: AppProtocol) async throws -> ALTApplication {
-        guard let sourceURL = self.sourceURL else {
+        guard let sourceURL = $app.url else {
             throw OperationError.invalidParameters("Missing download URL for '\(self.appName)'.")
         }
+        
+        let archivo: URL
+        if sourceURL.isFileURL {
+            archivo = sourceURL
+        } else {
+            // en la carpeta de la operación, que se borra entera al terminar
+            archivo = self.context.temporaryDirectory.appendingPathComponent("App.ipa")
+            try await self.downloadFile(from: sourceURL, to: archivo)
+        }
+        self.setProgress(75)
+        
         if let appVersion = app as? AppVersion {
             // All downloads go through this path, and `app` is
             // always an AppVersion if downloading from a source,
             // so context.appVersion != nil means downloading from source.
             self.context.appVersion = appVersion
+            // antes de abrirlo: si no es lo que publicó la fuente, no hay nada que mirar dentro
+            try await self.comprobar(archivo, es: appVersion)
         }
         
-        let appBundle = try await downloadIPA(from: sourceURL)
-        
-        if self.context.bundleIdentifier == StoreApp.dolphinAppID, self.context.bundleIdentifier != appBundle.bundleIdentifier {
-            // Manually update the app's bundle identifier to match the one specified in the source.
-            // This allows people who previously installed the app to still update and refresh normally.
-            try? appBundle.updateInfoPlist(with: [kCFBundleIdentifierKey as String: StoreApp.dolphinAppID])
-        }
-        
-        let dependencies = try await self.downloadDependencies(for: appBundle)
-        if !dependencies.isEmpty {
-            self.debugLog("[DownloadAppOperation] Downloaded \(dependencies.count) dependencies for \(appBundle.name): \(dependencies.map(\.lastPathComponent))")
-        }
-        
-        debugLog("[DownloadAppOperation] Moving extracted bundle from \(appBundle.fileURL.path) to destination \(self.destinationURL.path)")
-        try FileManager.default.moveItem(at: appBundle.fileURL, to: self.destinationURL, shouldReplace: true)
-        debugLog("[DownloadAppOperation] Moving bundle to destination succeeded")
-        
-        guard let movedAppBundle = ALTApplication(fileURL: self.destinationURL) else {
-            throw OperationError.missingAppBundle(reason: "Could not load moved app bundle at '\(self.destinationURL.lastPathComponent)'")
+        let appBundle = try self.context.recibir(archivo, de: app, temporal: self.temporaryDirectory, en: self.destinationURL)
+        self.setProgress(95)
+        if UserDefaults.standard.isBundleIDVerificationEnabled {
+            try await self.context.resolverIdentificador(appBundle, yaInstalada: $app.perform { Self.identificadorDeLaInstalada($0) })
+        } else {
+            debugLog("[DownloadAppOperation] Bundle ID verification disabled, skipping check.")
         }
         self.setProgress(100)
-        return movedAppBundle
-    }
-    
-    func downloadIPA(from sourceURL: URL) async throws -> ALTApplication {
-        let fileURL: URL
-        
-        if sourceURL.isFileURL {
-            fileURL = sourceURL
-            self.setProgress(75)
-        } else {
-            // Regular app
-            fileURL = try await downloadFile(from: sourceURL)
-        }
-        
-        defer {
-            if !sourceURL.isFileURL && FileManager.default.fileExists(atPath: fileURL.path) {
-                try? FileManager.default.removeItem(at: fileURL)
-            }
-        }
-        
-        guard let resourceValues = try? fileURL.resourceValues(forKeys: [.isDirectoryKey]) else {
-            throw OperationError.missingAppBundle(reason: "File does not exist at '\(fileURL.lastPathComponent)'")
-        }
-        
-        try FileManager.default.createDirectory(at: self.temporaryDirectory, withIntermediateDirectories: true, attributes: nil)
-        
-        let appBundleURL: URL
-        
-        if resourceValues.isDirectory == true {
-            // Directory, so assuming this is .app bundle.
-            guard ALTApplication(fileURL: fileURL) != nil else {
-                throw OperationError.missingAppBundle(reason: "Directory at '\(fileURL.lastPathComponent)' is not a valid bundle directory")
-            }
-            
-            appBundleURL = self.temporaryDirectory.appendingPathComponent(fileURL.lastPathComponent)
-            try FileManager.default.copyItem(at: fileURL, to: appBundleURL)
-        } else {
-            // File, so assuming this is a .ipa file.
-            appBundleURL = try FileManager.default.unzipAppBundle(at: fileURL, toDirectory: self.temporaryDirectory)
-            
-            // Use context's temporaryDirectory to ensure .ipa isn't deleted before we're done installing.
-            let ipaURL = self.context.temporaryDirectory.appendingPathComponent("App.ipa")
-            try FileManager.default.copyItem(at: fileURL, to: ipaURL)
-            
-            self.context.ipaURL = ipaURL
-        }
-        
-        guard let appBundle = ALTApplication(fileURL: appBundleURL) else {
-            throw OperationError.missingAppBundle(reason: "Could not load unzipped app bundle at '\(appBundleURL.lastPathComponent)'")
-        }
-
-        // perform cleanup of the temp files
-        if !sourceURL.isFileURL && FileManager.default.fileExists(atPath: fileURL.path) {
-            verboseLog("[DownloadAppOperation] Removing downloaded temp file at: \(fileURL.path)")
-            do {
-                try FileManager.default.removeItem(at: fileURL)
-            } catch {
-                verboseLog("[DownloadAppOperation] Removing downloaded temp error: \(error)")
-            }
-        }
-
         return appBundle
     }
     
-    func downloadFile(from downloadURL: URL) async throws -> URL {
+    /// El identificador que traía el paquete de la app ya instalada, antes de firmarla.
+    private static func identificadorDeLaInstalada(_ app: AppProtocol) -> String? {
+        guard let instalada = app as? InstalledApp ?? app.storeApp?.installedApp else { return nil }
+        return ALTApplication(fileURL: instalada.fileURL)?.bundleIdentifier
+    }
+    
+    /// Lo que la fuente dice del archivo: cuánto mide y su huella.
+    private func comprobar(_ archivo: URL, @AsyncManaged es version: AppVersion) async throws {
+        let ajustes = UserDefaults.standard
+        guard !ajustes.appVerificationDisabled else { return }
+        let (suya, mide) = await $version.perform { ($0.sha256?.lowercased(), $0.size) }
+        
+        if ajustes.isFileSizeVerificationEnabled, mide > 0 {
+            let tiene = Int64(try archivo.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0)
+            guard tiene == mide else { throw VerificationError.mismatchedSize(tiene, expectedSize: mide, app: version) }
+        }
+        if ajustes.isChecksumVerificationEnabled, let suya {
+            guard let huella = Firma.sha256(archivo.path)?.hex else { throw CocoaError(.fileReadUnknown) }
+            verboseLog("[DownloadAppOperation] Comparing file hash (\(huella)) against expected hash (\(suya))...")
+            guard huella == suya else { throw VerificationError.mismatchedHash(huella, expectedHash: suya, app: version) }
+        }
+    }
+    
+    private func downloadFile(from downloadURL: URL, to destination: URL) async throws {
         debugLog("[DownloadAppOperation] download started: \(downloadURL)")
-        let fileURL: URL = try await withCheckedThrowingContinuation { continuation in
-            let delegate = DownloadProgressDelegate(progress: self.progress) { result in
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            let delegate = DownloadProgressDelegate(progress: self.progress, destination: destination) { result in
                 continuation.resume(with: result)
             }
             let session = URLSession(configuration: .default, delegate: delegate, delegateQueue: nil)
             let task = session.downloadTask(with: downloadURL)
-            delegate.task = task
             self.activeDownloadTask = task
             task.resume()
-        }
-        self.setProgress(75)
-        return fileURL
-    }
-    
-    
-    private func downloadDependencies(for appBundle: ALTApplication) async throws -> Set<URL> {
-        guard FileManager.default.fileExists(atPath: appBundle.bundle.altstorePlistURL.path) else {
-            return []
-        }
-        
-        let data = try Data(contentsOf: appBundle.bundle.altstorePlistURL)
-        let altstorePlist = try PropertyListDecoder().decode(AltStorePlist.self, from: data)
-                    
-        var dependencyURLs = Set<URL>()
-        
-        for dependency in altstorePlist.dependencies {
-            let fileURL = try await self.download(dependency, for: appBundle)
-            dependencyURLs.insert(fileURL)
-        }
-        
-        return dependencyURLs
-    }
-    
-    private func download(_ dependency: Dependency, for appBundle: ALTApplication) async throws -> URL {
-        do {
-            let (fileURL, _) = try await self.session.download(from: dependency.downloadURL)
-            defer { try? FileManager.default.removeItem(at: fileURL) }
-            
-            let path = dependency.path ?? dependency.preferredFilename
-            let destinationURL = appBundle.fileURL.appendingPathComponent(path)
-            
-            let directoryURL = destinationURL.deletingLastPathComponent()
-            if !FileManager.default.fileExists(atPath: directoryURL.path) {
-                try FileManager.default.createDirectory(at: directoryURL, withIntermediateDirectories: true)
-            }
-            
-            try FileManager.default.copyItem(at: fileURL, to: destinationURL, shouldReplace: true)
-            return destinationURL
-        } catch let error as NSError {
-            let localizedFailure = String(format: NSLocalizedString("The dependency '%@' could not be downloaded.", comment: ""), dependency.preferredFilename)
-            throw error.withLocalizedFailure(localizedFailure)
-        }
-    }
-}
-
-
-extension DownloadAppOperation {
-    struct AltStorePlist: Decodable {
-        private enum CodingKeys: String, CodingKey {
-            case dependencies = "ALTDependencies"
-        }
-
-        var dependencies: [Dependency]
-    }
-    
-    struct Dependency: Decodable {
-        var downloadURL: URL
-        var path: String?
-        
-        var preferredFilename: String {
-            let preferredFilename = self.path.map { ($0 as NSString).lastPathComponent } ?? self.downloadURL.lastPathComponent
-            return preferredFilename
-        }
-        
-        init(from decoder: Decoder) throws {
-            enum CodingKeys: String, CodingKey {
-                case downloadURL
-                case path
-            }
-            
-            let container = try decoder.container(keyedBy: CodingKeys.self)
-            
-            let urlString = try container.decode(String.self, forKey: .downloadURL)
-            let path = try container.decodeIfPresent(String.self, forKey: .path)
-            
-            guard let downloadURL = URL(string: urlString) else {
-                throw DecodingError.dataCorruptedError(forKey: .downloadURL, in: container, debugDescription: "downloadURL is not a valid URL.")
-            }
-            
-            self.downloadURL = downloadURL
-            self.path = path
         }
     }
 }
 
 private final class DownloadProgressDelegate: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
     let progress: Progress
-    weak var task: URLSessionDownloadTask?
+    private let destination: URL
     private var lastLoggedPercent: Int = -1
     private var lastLogTime: CFAbsoluteTime = 0
-    private var continuation: ((Result<URL, Error>) -> Void)?
+    private var continuation: ((Result<Void, Error>) -> Void)?
     private var hasResumed = false
     private let lock = NSLock()
     
-    init(progress: Progress, completion: @escaping (Result<URL, Error>) -> Void) {
+    init(progress: Progress, destination: URL, completion: @escaping (Result<Void, Error>) -> Void) {
         self.progress = progress
+        self.destination = destination
         self.continuation = completion
         super.init()
     }
     
     func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData bytesWritten: Int64, totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
+        // no hace falta llenar el disco para saber que no se va a aceptar
+        let limit = Firma.Limites().maxPaquete
+        if max(totalBytesWritten, totalBytesExpectedToWrite) > limit {
+            finish(with: .failure(Firma.NoSePudo(codigo: "IPA-009", detalle: "El archivo mide más de \(Firma.megas(limit)), que es el tope.")))
+            session.invalidateAndCancel()
+            return
+        }
         if totalBytesExpectedToWrite > 0 {
             let fraction = Double(totalBytesWritten) / Double(totalBytesExpectedToWrite)
             self.progress.completedUnitCount = Int64(fraction * 75.0)
@@ -373,11 +256,16 @@ private final class DownloadProgressDelegate: NSObject, URLSessionDownloadDelega
                 finish(with: .failure(error))
                 return
             }
+            // una página de error no es un paquete dañado
+            guard (200 ..< 300).contains(resp.statusCode) else {
+                let reason = "\(downloadTask.originalRequest?.url?.host ?? "") \(resp.statusCode) \(HTTPURLResponse.localizedString(forStatusCode: resp.statusCode))"
+                finish(with: .failure(URLError(.badServerResponse, userInfo: [NSLocalizedFailureReasonErrorKey: reason])))
+                return
+            }
         }
-        let tempDestination = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".tmp")
         do {
-            try FileManager.default.moveItem(at: location, to: tempDestination)
-            finish(with: .success(tempDestination))
+            try FileManager.default.moveItem(at: location, to: self.destination)
+            finish(with: .success(()))
         } catch {
             finish(with: .failure(error))
         }
@@ -390,7 +278,7 @@ private final class DownloadProgressDelegate: NSObject, URLSessionDownloadDelega
         }
     }
     
-    private func finish(with result: Result<URL, Error>) {
+    private func finish(with result: Result<Void, Error>) {
         lock.lock()
         defer { lock.unlock() }
         guard !hasResumed else { return }

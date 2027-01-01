@@ -28,6 +28,7 @@ final class CacheAppOperation: BasePipelineOperation<InstallAppOperationContext,
 
         self.setProgress(40)
         let (signature, targetFileURL) = try Self.cachePayload(for: appBundle.fileURL)
+        self.context.copiaEnUso = CopiaEnUso(signature)
         self.context.appBundleFingerprint = signature
         self.setProgress(100)
         return targetFileURL
@@ -42,9 +43,13 @@ final class CacheAppOperation: BasePipelineOperation<InstallAppOperationContext,
         let targetFileURL = InstalledApp.payloadURL(forSignature: signature)
         if !FileManager.default.fileExists(atPath: targetFileURL.path) {
             let parentDir = targetFileURL.deletingLastPathComponent()
-            try FileManager.default.createDirectory(at: parentDir, withIntermediateDirectories: true, attributes: nil)
+            // se copia al lado y se cambia de nombre: si AleStore se cierra a la mitad, no queda una copia incompleta con el nombre de la entera
+            let halfway = parentDir.deletingLastPathComponent().appendingPathComponent(UUID().uuidString), enUso = CopiaEnUso(halfway.lastPathComponent)
+            defer { withExtendedLifetime(enUso) { try? FileManager.default.removeItem(at: halfway) } }
+            try FileManager.default.createDirectory(at: halfway, withIntermediateDirectories: true, attributes: nil)
             SideStore.debugLog("[CacheAppOperation] Caching app bundle for signature \(signature) to \(targetFileURL.path)")
-            try FileManager.default.copyItem(at: bundleURL, to: targetFileURL, shouldReplace: true)
+            try FileManager.default.copyItem(at: bundleURL, to: halfway.appendingPathComponent(targetFileURL.lastPathComponent))
+            try FileManager.default.moveItem(at: halfway, to: parentDir, shouldReplace: true)
         } else {
             SideStore.debugLog("[CacheAppOperation] Payload already cached for signature \(signature), skipping copy.")
         }
@@ -64,7 +69,7 @@ final class CacheAppOperation: BasePipelineOperation<InstallAppOperationContext,
                 do {
                     let resourceValues = try payloadDir.resourceValues(forKeys: [.isDirectoryKey, .nameKey])
                     guard let isDirectory = resourceValues.isDirectory, let signature = resourceValues.name else { continue }
-                    if isDirectory && !activeSignatures.contains(signature) {
+                    if isDirectory && !activeSignatures.contains(signature) && !CopiaEnUso.hay(signature) {
                         SideStore.debugLog("[CacheAppOperation] DELETING UNUSED CACHED PAYLOAD: \(signature)")
                         try FileManager.default.removeItem(at: payloadDir)
                     }
@@ -99,4 +104,25 @@ final class CacheAppOperation: BasePipelineOperation<InstallAppOperationContext,
             SideStore.debugLog("[CacheAppOperation] Failed to remove cached apps: \(error)")
         }
     }
+}
+
+/// Hasta que una app se instala, la base de datos no sabe que su copia guardada hace falta, y la limpieza se la llevaría. Mientras la operación la tenga, no.
+final class CopiaEnUso: @unchecked Sendable {
+    private static let candado = NSLock()
+    nonisolated(unsafe) private static var todas: [String: Int] = [:]
+    private let firma: String
+
+    init(_ firma: String) {
+        self.firma = firma
+        Self.candado.withLock { Self.todas[firma, default: 0] += 1 }
+    }
+
+    deinit {
+        Self.candado.withLock {
+            let quedan = Self.todas[self.firma, default: 1] - 1
+            Self.todas[self.firma] = quedan > 0 ? quedan : nil
+        }
+    }
+
+    static func hay(_ firma: String) -> Bool { self.candado.withLock { self.todas[firma] != nil } }
 }

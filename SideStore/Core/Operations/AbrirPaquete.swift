@@ -45,20 +45,31 @@ extension Firma
         }
     }
     
-    /// El nombre y el identificador de una app, sin abrir el paquete entero.
-    static func quienEs(_ ipa: URL) throws -> (identificador: String, nombre: String)
+    /// El nombre y el identificador de una app, sin abrir el paquete entero. Vale un IPA o la carpeta de la app.
+    static func quienEs(_ paquete: URL) throws -> (identificador: String, nombre: String)
+    {
+        let suyo = try Self.esCarpeta(paquete) ? Self.leer(paquete, "Info.plist") : Self.infoPlist(deIPA: paquete)
+        guard let info = suyo.flatMap(Valor.diccionario(plist:)), let id = info["CFBundleIdentifier"]?.comoTexto, !id.isEmpty else
+        {
+            throw NoSePudo(codigo: "IPA-001", detalle: "Su Info.plist no se puede leer, o no dice su identificador.")
+        }
+        let nombre = [info["CFBundleDisplayName"], info["CFBundleName"]].lazy.compactMap { $0?.comoTexto }.first { !$0.isEmpty }
+        return (id, nombre ?? paquete.deletingPathExtension().lastPathComponent)
+    }
+    
+    private static func infoPlist(deIPA ipa: URL) throws -> Data?
     {
         let sitio = try Paquete.revisar(ipa).app + "/Info.plist"
         let lector = try Archive.Reader.open(at: ipa)
         try lector.goToFirstFile()
-        repeat
-        {
-            guard try lector.currentFilename().hasSuffix(sitio) else { continue }
-            guard let info = Valor.diccionario(plist: try lector.readCurrentFile()), let id = info["CFBundleIdentifier"]?.comoTexto, !id.isEmpty else { break }
-            let nombre = [info["CFBundleDisplayName"], info["CFBundleName"]].lazy.compactMap { $0?.comoTexto }.first { !$0.isEmpty }
-            return (id, nombre ?? ipa.deletingPathExtension().lastPathComponent)
-        } while lector.goToNextFile()
-        throw NoSePudo(codigo: "IPA-001", detalle: "Su Info.plist no se puede leer, o no dice su identificador.")
+        repeat { if try lector.currentFilename().hasSuffix(sitio) { return try lector.readCurrentFile() } } while lector.goToNextFile()
+        return nil
+    }
+    
+    fileprivate static func esCarpeta(_ x: URL) -> Bool
+    {
+        var es: ObjCBool = false
+        return FileManager.default.fileExists(atPath: x.path, isDirectory: &es) && es.boolValue
     }
 }
 
@@ -67,18 +78,21 @@ extension InstallAppOperationContext
     /// Deja en `destino` la app de un archivo: un IPA, o su carpeta. `temporal`: dónde abrirlo; quien llama la borra.
     func recibir(_ archivo: URL, de app: AppProtocol, temporal: URL, en destino: URL) throws -> ALTApplication
     {
-        var esCarpeta: ObjCBool = false
-        guard FileManager.default.fileExists(atPath: archivo.path, isDirectory: &esCarpeta) else { throw OperationError.missingAppBundle(reason: "File does not exist at '\(archivo.lastPathComponent)'") }
+        guard FileManager.default.fileExists(atPath: archivo.path) else { throw OperationError.missingAppBundle(reason: "File does not exist at '\(archivo.lastPathComponent)'") }
         try FileManager.default.createDirectory(at: temporal, withIntermediateDirectories: true)
         
         let abierta: URL
-        if esCarpeta.boolValue
+        if Firma.esCarpeta(archivo)
         {
             try Firma.revisarListas(de: archivo)
             abierta = temporal.appendingPathComponent(archivo.lastPathComponent)
             try FileManager.default.copyItem(at: archivo, to: abierta)
         }
-        else { abierta = try Firma.abrir(archivo, en: temporal) }
+        else
+        {
+            self.ipaURL = archivo
+            abierta = try Firma.abrir(archivo, en: temporal)
+        }
         
         guard ALTApplication(fileURL: abierta) != nil else { throw Firma.NoSePudo(codigo: "IPA-001", detalle: "\(abierta.lastPathComponent) no es una app.") }
         // traía un mecanismo de AltStore para bajar bibliotecas de un servidor al instalar. No se usa: lo que se instala es lo que venía en el paquete
@@ -109,15 +123,5 @@ extension InstallAppOperationContext
         case .keepSourceID: break // al preparar la firma se le pone el de la fuente, y a sus extensiones con ella
         case .cancel: throw OperationError.cancelled
         }
-    }
-    
-    /// Dónde se deja la app en el iPhone cuando va como carpeta. El nombre sale de su firma: si un envío se corta y el siguiente lleva otra cosa, no se mezcla
-    /// con lo que quedó allí.
-    var carpetaDeLlegada: String
-    {
-        guard let app = self.resignedAppBundle?.fileURL, let programa = Firma.leer(app, "Info.plist").flatMap(Firma.Valor.diccionario(plist:))?["CFBundleExecutable"]?.comoTexto,
-              let huella = Firma.leer(app, programa).flatMap({ Firma.Programa($0, comprobar: false, resumir: false) })?.cdhash, !huella.isEmpty
-        else { return self.targetBundleIdentifier }
-        return "\(self.targetBundleIdentifier)-\(huella.prefix(12))"
     }
 }

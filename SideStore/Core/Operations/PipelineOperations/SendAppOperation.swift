@@ -32,7 +32,7 @@ final class SendAppOperation: BasePipelineOperation<InstallAppOperationContext, 
         do {
             await CellularRefreshManager.shared.turnOffDataIfNeeded()
             
-            if UserDefaults.standard.preferResignedIPA, let ipaURL = self.context.ipaURL {
+            if self.context.seMandaElIPA, let ipaURL = self.context.ipaFirmado {
                 debugLog("[SendAppOperation] Sending IPA at \(ipaURL.path) via AFC...")
                 let rawBytes = try Data(contentsOf: ipaURL, options: .mappedIfSafe)
                 try await sendIpaAfc(bundleIdentifier, rawBytes)
@@ -44,7 +44,7 @@ final class SendAppOperation: BasePipelineOperation<InstallAppOperationContext, 
         } catch {
             await CellularRefreshManager.shared.turnOnDataIfNeeded()
 
-            debugLog("[SendAppOperation] Failed to send app at \(self.context.ipaURL?.path ?? appURL.path): \(error)")
+            debugLog("[SendAppOperation] Failed to send app at \((self.context.seMandaElIPA ? self.context.ipaFirmado : nil)?.path ?? appURL.path): \(error)")
             throw error
         }
         return resignedAppBundle

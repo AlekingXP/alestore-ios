@@ -481,48 +481,14 @@ final class AppManager: ObservableObject, @unchecked Sendable
         case .app(let app):
             return app
         case .url(let url):
-            if url.isFileURL,
-               let packageType = PackageType(url: url),
-               let (bundleID, appName) = try? Self.readAppMetadata(from: url, packageType: packageType) {
+            if url.isFileURL, let (bundleID, appName) = try? Firma.quienEs(url) {
                 return AnyApp(name: appName, bundleIdentifier: bundleID, url: url, storeApp: nil)
             }
+            // de un enlace, o de un archivo que no se deja leer, todavía no se sabe qué app es: sale del paquete al abrirlo, o sale por qué no se puede
             let name = url.deletingPathExtension().lastPathComponent
-            return AnyApp(name: name, bundleIdentifier: name, url: url, storeApp: nil)
-        }
-    }
-
-    private static func readAppMetadata(from url: URL, packageType: PackageType) throws -> (bundleIdentifier: String, name: String) {
-        switch packageType {
-        case .ipa:
-            let reader = try Archive.Reader.open(at: url)
-            try reader.goToFirstFile()
-            var plistData: Data?
-            repeat {
-                let filename = try reader.currentFilename()
-                let components = filename.components(separatedBy: "/")
-                if components.count == 3 && components[0] == "Payload" && components[1].hasSuffix(".app") && components[2] == "Info.plist" {
-                    plistData = try reader.readCurrentFile()
-                    break
-                }
-            } while reader.goToNextFile()
-
-            guard let data = plistData else {
-                throw OperationError.invalidApp(reason: "Archive missing valid Payload/*.app/Info.plist")
-            }
-            let parser = try InfoPlistParser(data: data)
-            guard let bundleIdentifier = parser.bundleIdentifier, !bundleIdentifier.isEmpty else {
-                throw OperationError.invalidApp(reason: "Archive missing valid bundle identifier in Info.plist")
-            }
-            let appName = parser.displayName ?? parser.bundleName ?? url.deletingPathExtension().lastPathComponent
-            return (bundleIdentifier, appName)
-
-        case .app:
-            let parser = try InfoPlistParser(bundleURL: url)
-            guard let bundleIdentifier = parser.bundleIdentifier, !bundleIdentifier.isEmpty else {
-                throw OperationError.invalidApp(reason: "Invalid Info.plist in app directory")
-            }
-            let appName = parser.displayName ?? parser.bundleName ?? url.lastPathComponent
-            return (bundleIdentifier, appName)
+            var app = AnyApp(name: name, bundleIdentifier: name, url: url, storeApp: nil)
+            app.identificadorSupuesto = true
+            return app
         }
     }
     

@@ -159,9 +159,7 @@ final class PipelineExecutor: @unchecked Sendable {
             case .createIPA:
                 loggerType = CreateIpaOperation.self
                 let step = try CreateIpaOperation(context: context)
-                let ipaURL = try await step.execute(parentProgress: progress)
-                context.ipaURL = ipaURL
-                result = ipaURL
+                result = try await step.execute(parentProgress: progress)
                 return nil
                 
             case .sendApp:

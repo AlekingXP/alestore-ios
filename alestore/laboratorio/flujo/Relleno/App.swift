@@ -56,6 +56,11 @@ extension UserDefaults
     var isClearCustomizationsOnUninstallEnabled: Bool { true }
     var isLegacyDeactivationSupported: Bool { false }
     var isiOSVersionVerificationEnabled: Bool { false } // aquí «el iOS del teléfono» sería la versión de Linux
+    // los de «Verificación», como vienen de fábrica
+    var isBundleIDVerificationEnabled: Bool { true }
+    var isChecksumVerificationEnabled: Bool { true }
+    var isFileSizeVerificationEnabled: Bool { Mundo.actual.miraElTamano }
+    var appVerificationDisabled: Bool { false }
     var preferResignedIPA: Bool { Mundo.actual.mandaIPA }
     var isExportResignedAppEnabled: Bool { Mundo.actual.exporta }
     var customizeAppExtensions: AppExtensionCustomization { .promptUser }
@@ -165,8 +170,19 @@ func sendIpaAfc(_ id: String, _ ipa: Data) async throws { try Mundo.actual.telef
 // MARK: - Lo que la app guarda de cada app instalada
 
 public class ReleaseTrack: NSManagedObject {}
-public class AppVersion: NSManagedObject { public var app: StoreApp?; public var (appBundleID, version, downloadURL) = ("", "", URL(fileURLWithPath: "/")); public var sha256: String? }
-public class StoreApp: NSManagedObject { static let altstoreAppID = Bundle.Info.appbundleIdentifier; public var (name, bundleIdentifier) = ("", ""); public var latestAvailableVersion: AppVersion? }
+public enum ALTAppPermissionType: String { case unknown, entitlement, privacy; var localizedName: String? { nil } }
+public protocol ALTAppPermission: Hashable { var rawValue: String { get }; var type: ALTAppPermissionType { get }; var localizedName: String? { get } }
+public class AppVersion: NSManagedObject
+{
+    public var app: StoreApp?
+    public var (appBundleID, version, downloadURL) = ("", "", URL(fileURLWithPath: "/"))
+    /// Lo que dice la fuente del archivo.
+    public var (sha256, size): (String?, Int64) = (nil, 0)
+    var (minOSVersion, maxOSVersion): (OperatingSystemVersion?, OperatingSystemVersion?)
+    var releaseTrack: ReleaseTrack?
+    var localizedVersion: String { self.version }
+}
+public class StoreApp: NSManagedObject { static let altstoreAppID = Bundle.Info.appbundleIdentifier; public var (name, bundleIdentifier) = ("", ""); public var latestAvailableVersion: AppVersion?; var latestSupportedVersion: AppVersion?; var installedApp: InstalledApp? }
 enum AppsApuntadas { static func estaPuesta(_ id: String) async -> Bool { Mundo.actual.instaladas.contains { $0.resignedBundleIdentifier == id && ($0.isActive || $0.isOnDevice) } } }
 public class LoggedError: NSManagedObject { public enum Operation: String { case install, update, refresh, activate, deactivate, backup, restore, sideload, signIn, resign, remove, unknown } }
 
@@ -208,6 +224,8 @@ public class InstalledApp: NSManagedObject, InstalledAppProtocol
     public var certificateStatus = CertificateStatus.valid(isCrossSigned: false)
     public var appExtensions: Set<InstalledExtension> = []
     public var storeApp: StoreApp?
+    public var (version, hasUpdate) = ("", false)
+    var localizedVersion: String { self.version }
     public var team: ALTTeam?
     var expirationDate = Date.distantPast
     
@@ -230,7 +248,6 @@ public class InstalledApp: NSManagedObject, InstalledAppProtocol
 // MARK: - Los pasos que no firman: aquí solo están sus nombres
 
 final class DeactivateAppOperation {}
-final class DownloadAppOperation {}
 final class InstallAppOperation {}
 final class ChangeAppIconOperation {}
 final class RemoveAppOperation {}

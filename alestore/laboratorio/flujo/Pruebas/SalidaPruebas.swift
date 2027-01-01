@@ -67,6 +67,74 @@ import Testing
         try FileManager.default.removeItem(at: guardadas)
     }
     
+    /// Si va el IPA o la carpeta se decide al hacerlo. Cambiar el ajuste a mitad de una operación no puede mandar una cosa y pedir que se instale otra.
+    @Test func siVaElIPAOLaCarpetaSeDecideUnaVez() async throws
+    {
+        for (al, del) in [(false, true), (true, false)]
+        {
+            for paso in [PipelineStep.exportResignedIPA, .sendApp, .installApp]
+            {
+                let m = try Mundo()
+                (m.exporta, m.mandaIPA) = (true, al)
+                m.antesDe = { x, _, c in if x == paso { m.mandaIPA = del } }
+                try await m.hacer(.install(self.app(m)))
+                try m.telefono.abrir(self.id)
+                #expect(m.telefono.llegadas("com.ejemplo.d") == [al ? "app.ipa" : "App.app"], "\(al), \(paso)")
+                try FileManager.default.removeItem(at: FileManager.default.documentsDirectory.appendingPathComponent("ResignedApps"))
+            }
+        }
+    }
+    
+    /// Un envío que se corta deja en el iPhone lo que llegó. El siguiente no se mezcla con eso.
+    @Test func unEnvioCortadoNoSeMezclaConElSiguiente() async throws
+    {
+        let m = try Mundo(), app = try self.app(m)
+        let cuantos = Firma.archivos(de: app.fileURL).count
+        m.telefono.cortaElEnvio = cuantos // con la firma lleva más: ya están las extensiones
+        #expect(await self.codigo(m, .install(app))?.contains("broken pipe") == true)
+        #expect(m.telefono.llegadas("com.ejemplo.d") == ["App.app"] && m.telefono.intentos == 0)
+        m.quita = { _ in true }
+        try await m.hacer(.install(app))
+        try m.telefono.abrir(self.id)
+        #expect(m.telefono.apps[self.id]?.count == 1 && !Firma.archivos(de: m.telefono.carpetas[self.id]!).contains { $0.hasPrefix("PlugIns") })
+    }
+    
+    /// Dos versiones que solo se distinguen en lo que lleva dentro un archivo del mismo tamaño son dos: cada una con su copia guardada.
+    @Test func laCopiaGuardadaEsLaDeEstaVersion() async throws
+    {
+        let m = try Mundo()
+        func conDato(_ x: String) throws -> ALTApplication
+        {
+            let app = try self.app(m)
+            try Data(x.utf8).write(to: app.fileURL.appendingPathComponent("dato.txt"))
+            return app
+        }
+        var huellas: [String] = []
+        for x in ["version-1", "version-2"]
+        {
+            try await m.hacer(.install(conDato(x)))
+            try await m.hacer(.resign(m.instaladas[0])) // se firma otra vez desde la copia guardada
+            #expect(try String(contentsOf: m.telefono.carpetas[self.id]!.appendingPathComponent("dato.txt"), encoding: .utf8) == x)
+            huellas.append(m.instaladas[0].appBundleFingerprint!)
+        }
+        #expect(Set(huellas).count == 2 && huellas.allSatisfy { $0.hasPrefix("v2-") })
+    }
+    
+    /// Hasta que la app se instala, la base de datos no sabe que su copia guardada hace falta: la limpieza, que corre al volver a AleStore, no se la puede llevar.
+    @Test func laLimpiezaNoSeLlevaLaCopiaDeLoQueSeEstaInstalando() async throws
+    {
+        let m = try Mundo(), copias = InstalledApp.appsDirectoryURL.appendingPathComponent("Payloads")
+        func limpia() { CacheAppOperation.pruneUnusedCaches(activeSignatures: Set(m.instaladas.compactMap(\.appBundleFingerprint)), activeBundleIDs: [], isActivelyManaging: { _ in true }) }
+        m.antesDe = { _, _, _ in limpia() }
+        try await m.hacer(.install(self.app(m)))
+        m.antesDe = { _, _, _ in }
+        try await m.hacer(.resign(m.instaladas[0]))
+        // y lo que dejó a medias una copia interrumpida sí se va, igual que la de una app que ya no está
+        for x in ["a-medias", "v2-de-nadie"] { try FileManager.default.createDirectory(at: copias.appendingPathComponent(x), withIntermediateDirectories: true) }
+        limpia()
+        #expect(try FileManager.default.contentsOfDirectory(atPath: copias.path) == [m.instaladas[0].appBundleFingerprint!])
+    }
+    
     /// La persona sabe qué pierde antes de que la app llegue al teléfono. Si dice que no, no pasa nada.
     @Test func siNoAceptaPerderAlgoNoSeInstala() async throws
     {

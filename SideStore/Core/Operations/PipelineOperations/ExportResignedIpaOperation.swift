@@ -23,13 +23,13 @@ final class ExportResignedIpaOperation: BasePipelineOperation<InstallAppOperatio
 
         guard UserDefaults.standard.isExportResignedAppEnabled else {
             self.setProgress(100)
-            return context.ipaURL
+            return context.ipaFirmado
         }
 
         let resignedAppBundle = try self.context.exigirAprobada()
 
-        guard let sourceURL = self.context.ipaURL else {
-            debugLog("[ExportResignedIpaOperation] context.ipaURL is nil, skipping export")
+        guard let sourceURL = self.context.ipaFirmado else {
+            debugLog("[ExportResignedIpaOperation] There is no signed IPA, skipping export")
             self.setProgress(100)
             return nil
         }

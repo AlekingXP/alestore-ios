@@ -20,6 +20,7 @@ final class CreateIpaOperation: BasePipelineOperation<InstallAppOperationContext
         }
         try await super.executePreconditionCheck(parentProgress: parentProgress)
         self.setProgress(10)
+        (self.context.ipaFirmado, self.context.seMandaElIPA) = (nil, false)
 
         guard UserDefaults.standard.preferResignedIPA || UserDefaults.standard.isExportResignedAppEnabled else {
             debugLog("[CreateIpaOperation] Skipping: preferResignedIPA and isExportResignedAppEnabled are disabled")
@@ -33,8 +34,17 @@ final class CreateIpaOperation: BasePipelineOperation<InstallAppOperationContext
         debugLog("[CreateIpaOperation] Packaging app bundle at \(appURL.path)...")
         self.setProgress(30)
 
+        // una más grande no cabe en un IPA de los que sabe hacer: va la carpeta
+        guard Firma.Paquete.cabe(appURL) else {
+            debugLog("[CreateIpaOperation] \(appURL.lastPathComponent) does not fit in an IPA: the folder will be sent instead.")
+            self.setProgress(100)
+            return nil
+        }
         let ipaURL = try FileManager.default.zipAppBundle(at: appURL, compressionLevel: .none)
-        self.context.ipaURL = ipaURL
+        self.setProgress(80)
+        // lo que se revisó fue la carpeta
+        try Firma.Paquete.comparar(ipaURL, con: appURL)
+        (self.context.ipaFirmado, self.context.seMandaElIPA) = (ipaURL, UserDefaults.standard.preferResignedIPA)
         self.setProgress(100)
         debugLog("[CreateIpaOperation] Packaged IPA created at \(ipaURL.path)")
         return ipaURL

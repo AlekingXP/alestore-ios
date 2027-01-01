@@ -15,6 +15,8 @@ extension Mundo
         /// Lo que contesta la persona si un archivo quiere ocupar el lugar de AleStore, y las huellas que se le enseñaron.
         var confirma = true
         var huellasPreguntadas: [String?] = []
+        /// El ajuste de comparar también cuánto mide el archivo. De fábrica, apagado.
+        var miraElTamano = false
         /// La ficha de la versión que se baja, si viene de una fuente.
         var version: AppVersion?
         /// Mirar después de cada paso, y no solo al terminar. Es lento: lo piden las pruebas de llaves.
@@ -34,6 +36,7 @@ extension Mundo
     var vigila: Bool { get { Self.ajustes.vigila } set { Self.ajustes.vigila = newValue } }
     var confirma: Bool { get { Self.ajustes.confirma } set { Self.ajustes.confirma = newValue } }
     var huellasPreguntadas: [String?] { Self.ajustes.huellasPreguntadas }
+    var miraElTamano: Bool { get { Self.ajustes.miraElTamano } set { Self.ajustes.miraElTamano = newValue } }
     var version: AppVersion? { get { Self.ajustes.version } set { Self.ajustes.version = newValue } }
     var enTemporales: [String] { get { Self.ajustes.enTemporales } set { Self.ajustes.enTemporales = newValue } }
     
@@ -46,7 +49,7 @@ extension Mundo
     /// Lo que DownloadAppOperation deja apuntado: el archivo, si lo que se baja es un IPA y no una carpeta, y la ficha de su versión.
     func apuntarDescarga(_ op: AppOperation, _ c: InstallAppOperationContext) throws
     {
-        guard !(op.app is InstalledApp) else { return }
+        guard !(op.app is InstalledApp), op.app.url!.isFileURL else { return }
         let ipa = c.temporaryDirectory.appendingPathComponent("App.ipa")
         try FileManager.default.moveItem(at: FileManager.default.zipAppBundle(at: op.app.url!, compressionLevel: .none), to: ipa)
         if self.version?.sha256 == "la suya" { self.version?.sha256 = Firma.sha256(ipa.path)!.hex }

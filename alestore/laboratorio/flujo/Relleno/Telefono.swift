@@ -38,33 +38,49 @@ final class Telefono: @unchecked Sendable
     var rechaza: String?
     /// Cuántas veces se le pidió instalar algo.
     private(set) var intentos = 0
-    /// Lo que se le manda espera aquí hasta que se le pide instalarlo.
-    private var recibida: URL?
+    /// Cuántos archivos de una carpeta llegan antes de que se corte el envío.
+    var cortaElEnvio: Int?
+    
+    /// Lo que se le manda espera aquí, en una carpeta por app, hasta que se le pide instalarlo. El IPA se escribe encima del anterior, y la carpeta se vacía
+    /// antes de mandarle otra (alestore/parches/minimuxer-envio.patch).
+    private func llegada(_ id: String) -> URL { Self.raiz.appendingPathComponent("PublicStaging").appendingPathComponent(id) }
+    
+    /// Lo que hay esperando de una app.
+    func llegadas(_ id: String) -> [String] { ((try? FileManager.default.contentsOfDirectory(atPath: self.llegada(id).path)) ?? []).sorted() }
     
     func recibir(_ carpeta: URL, de id: String) throws
     {
-        let sitio = Self.raiz.appendingPathComponent("recibido").appendingPathComponent(id).appendingPathComponent(carpeta.lastPathComponent)
-        try FileManager.default.createDirectory(at: sitio.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try FileManager.default.copyItem(at: carpeta, to: sitio, shouldReplace: true)
-        self.recibida = sitio
+        let suya = self.llegada(id)
+        try? FileManager.default.removeItem(at: suya)
+        for (i, x) in Firma.archivos(de: carpeta).enumerated()
+        {
+            if i == self.cortaElEnvio
+            {
+                self.cortaElEnvio = nil
+                throw Rechazo("InvalidVPN: broken pipe")
+            }
+            let sitio = suya.appendingPathComponent(carpeta.lastPathComponent).appendingPathComponent(x)
+            try FileManager.default.createDirectory(at: sitio.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try FileManager.default.copyItem(at: carpeta.appendingPathComponent(x), to: sitio)
+        }
     }
     
     func recibir(ipa: Data, de id: String) throws
     {
-        let sitio = Self.raiz.appendingPathComponent("recibido").appendingPathComponent(UUID().uuidString)
-        try FileManager.default.createDirectory(at: sitio, withIntermediateDirectories: true)
-        try ipa.write(to: sitio.appendingPathComponent("App.ipa"))
-        _ = try Taller.corre(["unzip", "-q", sitio.appendingPathComponent("App.ipa").path, "-d", sitio.path])
-        let carga = sitio.appendingPathComponent("Payload")
-        self.recibida = carga.appendingPathComponent(try FileManager.default.contentsOfDirectory(atPath: carga.path).first { $0.hasSuffix(".app") } ?? "")
+        try FileManager.default.createDirectory(at: self.llegada(id), withIntermediateDirectories: true)
+        try ipa.write(to: self.llegada(id).appendingPathComponent("app.ipa"))
     }
     
-    /// Instala lo último que se le mandó.
-    func instalarLoRecibido() throws
+    /// Instala lo que se le mandó. `app`: la carpeta de la app; nada, si es el IPA.
+    func instalarLoRecibido(_ id: String, app: String?) throws
     {
-        guard let x = self.recibida else { throw Rechazo("No hay nada que instalar") }
-        defer { self.recibida = nil }
-        try self.instalar(x)
+        let suya = self.llegada(id)
+        if let app { return try self.instalar(suya.appendingPathComponent(app)) }
+        let abierto = Self.raiz.appendingPathComponent("abriendo")
+        defer { try? FileManager.default.removeItem(at: abierto) }
+        guard try Taller.corre(["unzip", "-q", suya.appendingPathComponent("app.ipa").path, "-d", abierto.path]).bien else { throw Rechazo("PackageExtractionFailed") }
+        let carga = abierto.appendingPathComponent("Payload")
+        try self.instalar(carga.appendingPathComponent(try FileManager.default.contentsOfDirectory(atPath: carga.path).first { $0.hasSuffix(".app") } ?? ""))
     }
     
     func instalar(_ carpeta: URL) throws

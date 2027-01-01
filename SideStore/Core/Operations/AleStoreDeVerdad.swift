@@ -80,6 +80,8 @@ extension InstallAppOperationContext
     /// si dice ser AleStore y no viene de donde se publica, se pregunta: iOS la trataría como una actualización.
     func revisarLoDescargado() async throws
     {
+        // ya está abierto, y mientras se firma hay varias copias de la app a la vez en el disco
+        defer { if let x = self.ipaURL, x.path.hasPrefix(self.temporaryDirectory.path + "/") { try? FileManager.default.removeItem(at: x) } }
         guard let app = self.targetAppBundle else { return }
         try self.quitarLlaves(de: app.fileURL)
         guard app.isAltStoreApp else { return }

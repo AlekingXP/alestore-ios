@@ -54,11 +54,11 @@ for x in "$APP"/SideStore/Core/Firma/*.swift \
          "$APP"/$O/PipelineOperations/{AnalizarPaquete,CacheApp,CacheResignedMetadata,CleanStagedApp,EmbedSigningCert,FetchProvisioningProfiles,PatchInfoPlist,PerformBackupRestore,PreflightChecks,PrepareAppExtensionBundleIDs,RefreshApp}Operation.swift \
          "$APP"/$O/PipelineOperations/{RemoveAppExtensions,RemoveBackupData,ResignApp,StageApp,StageBackupApp,UpdateAppCertificate}Operation.swift \
          "$APP"/$O/PipelineOperations/{CacheSigningCert,CreateIpa,ExportResignedIpa,MarkAppInactive,SendApp,SwapSignedApp,UninstallApp}Operation.swift \
-         "$APP"/$O/StandaloneOperations/{ClearAppCache,InjectBatchProfiles}Operation.swift "$APP"/Shared/Errors/{ALTLocalizedError,UserInfoValue}.swift \
+         "$APP"/$O/StandaloneOperations/{ClearAppCache,DownloadApp,InjectBatchProfiles}Operation.swift "$APP"/$O/Errors/VerificationError.swift "$APP"/Shared/Extensions/OperatingSystemVersion+Comparable.swift "$APP"/Shared/Errors/{ALTLocalizedError,UserInfoValue}.swift \
          "$APP"/Shared/Extensions/{FileManager+SharedDirectories,GruposDeRespaldo}.swift "$APP"/Shared/Respaldo/Respaldo.swift "$APP"/AltStore/Core/Extensions/FileManager+Backups.swift \
          "$APP"/SideStore/Core/Logging/{OperationLogging,SideStoreLogging}.swift \
          "$APP"/SideStore/Utils/{iostreams/AbstractClassError,concurrency/TaskChainCoalescer,common/AppBundleFingerprint}.swift \
-         "$APP"/AltStore/Core/{Types/AsyncManaged,Protocols/AppProtocol}.swift \
+         "$APP"/AltStore/Core/{Types/AsyncManaged,Types/Managed,Protocols/AppProtocol}.swift \
          "$APP"/SideStore/Utils/dignostics/errors/ErrorProcessing.swift "$APP"/SideStore/Views/MyApps/TextosDeRespaldo.swift \
          "$APP"/alestore/motor/Tests/FirmaPruebas/{Taller,Inventos}.swift; do
   [ -f "$x" ] || { echo "no está $x"; continue; }
@@ -67,6 +67,8 @@ done
 # cómo se reconoce AleStore a sí misma
 { echo 'import Foundation'; sed -n '/^public extension String {/,$p' "$APP/Shared/Extensions/Bundle+AltStore.swift"; } > paquete/Sources/SideStore/IdDeAleStore.swift
 grep -q isAltStoreAppID paquete/Sources/SideStore/IdDeAleStore.swift
+sed -i '1i #if canImport(FoundationNetworking)\nimport FoundationNetworking\n#endif' paquete/Sources/SideStore/DownloadAppOperation.swift
+sed -i '1i import Foundation' paquete/Sources/SideStore/VerificationError.swift
 # aquí dentro están también las llaves inventadas: que solo vacíe lo de la app
 sed -i 's/FileManager\.default\.temporaryDirectory/Mundo.raiz.appendingPathComponent("tmp")/' paquete/Sources/SideStore/ClearAppCacheOperation.swift
 F=paquete/Sources/SideStore/FetchProvisioningProfilesOperation.swift

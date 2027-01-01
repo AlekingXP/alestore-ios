@@ -176,10 +176,8 @@ final class Mundo: @unchecked Sendable
         switch paso
         {
         case .downloadApp:
-            // lo que hace DownloadAppOperation cuando el archivo ya está en el teléfono
-            c.targetAppBundle = try c.recibir(op.app.url!, de: op.app, temporal: c.temporaryDirectory.appendingPathComponent("abrir"), en: c.temporaryDirectory.appendingPathComponent("App.app"))
+            c.targetAppBundle = try await DownloadAppOperation(app: op.app, destinationURL: c.temporaryDirectory.appendingPathComponent("App.app"), context: c).execute()
             try self.apuntarDescarga(op, c)
-            try await c.resolverIdentificador(c.targetAppBundle!, yaInstalada: nil)
             try await c.revisarLoDescargado()
         case .analizarPaquete:             _ = try await AnalizarPaqueteOperation(context: c).execute()
         case .cacheApp:                    _ = try await CacheAppOperation(context: c).execute()
@@ -195,7 +193,7 @@ final class Mundo: @unchecked Sendable
         case .resignApp:
             c.resignedAppBundle = try await ResignAppOperation(context: c).execute()
             try self.segundaOpinion(c)
-        case .createIPA:                   c.ipaURL = try await CreateIpaOperation(context: c).execute()
+        case .createIPA:                   _ = try await CreateIpaOperation(context: c).execute()
         case .exportResignedIPA:           _ = try await ExportResignedIpaOperation(context: c).execute()
         case .setAsideSignedApp:           try await SwapSignedAppOperation(.setAside, context: c).execute()
         case .useBackupApp:                try await SwapSignedAppOperation(.use(.backupApp), context: c).execute()
@@ -289,7 +287,7 @@ final class Mundo: @unchecked Sendable
         let nueva = try c.exigirAprobada()
         let esElAyudante = ((nueva.infoPlist["UTExportedTypeDeclarations"] as? [[String: Any]])?.first?["UTTypeDescription"] as? String) == "SideStore Backup App"
         if esElAyudante { c.ponerAyudante(nueva.bundleIdentifier) }
-        try self.telefono.instalarLoRecibido()
+        try self.telefono.instalarLoRecibido(c.targetBundleIdentifier, app: c.seMandaElIPA ? nil : nueva.fileURL.lastPathComponent)
         if !esElAyudante { c.quitarAyudante(nueva.bundleIdentifier) }
         if !esElAyudante
         {

@@ -311,10 +311,15 @@ class InstallAppOperationContext: PipelineOperationContext
         return temporaryDirectory
     }()
 
+    /// El archivo que se descargó, tal cual llegó.
     var ipaURL: URL?
+    /// El que se hizo con la app ya firmada y revisada. Si es lo que se manda al iPhone o va la carpeta se decide una sola vez, al hacerlo.
+    var ipaFirmado: URL?
+    var seMandaElIPA = false
     var resignedAppBundle: ALTApplication?
     var installedApp: InstalledApp?
     var appBundleFingerprint: String?
+    var copiaEnUso: CopiaEnUso?
     var releaseTrack: ReleaseTrack?
     var additionalEntitlements: [ALTEntitlement: any Sendable] = [:]
 

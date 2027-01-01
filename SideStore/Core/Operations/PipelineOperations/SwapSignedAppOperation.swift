@@ -14,6 +14,7 @@ struct SignedApp {
     let target: ALTApplication?
     let profiles: [String: ALTProvisioningProfile]?
     let ipa: URL?
+    let sendsIPA: Bool
     var report: Firma.Informe?
     let approved: Firma.Aprobada
 }
@@ -36,12 +37,12 @@ final class SwapSignedAppOperation: BasePipelineOperation<InstallAppOperationCon
         case .setAside:
             let signed = try self.context.exigirAprobada()
             self.context.apartadas[self.context.firmaElRespaldo ? .backupApp : .app] = SignedApp(signed: signed, target: self.context.targetAppBundle, profiles: self.context.provisioningProfiles,
-                                                                                                ipa: self.context.ipaURL, report: self.context.informeDeFirma, approved: self.context.aprobada!)
-            (self.context.resignedAppBundle, self.context.aprobada, self.context.ipaURL, self.context.informeDeFirma) = (nil, nil, nil, nil)
+                                                                                                ipa: self.context.ipaFirmado, sendsIPA: self.context.seMandaElIPA, report: self.context.informeDeFirma, approved: self.context.aprobada!)
+            (self.context.resignedAppBundle, self.context.aprobada, self.context.ipaFirmado, self.context.seMandaElIPA, self.context.informeDeFirma) = (nil, nil, nil, false, nil)
         case .use(let role):
             guard let x = self.context.apartadas[role] else { throw OperationError.invalidParameters("SwapSignedAppOperation: nothing was set aside for \(role)") }
             (self.context.resignedAppBundle, self.context.targetAppBundle, self.context.provisioningProfiles) = (x.signed, x.target, x.profiles)
-            (self.context.aprobada, self.context.ipaURL, self.context.informeDeFirma) = (x.approved, x.ipa, x.report)
+            (self.context.aprobada, self.context.ipaFirmado, self.context.seMandaElIPA, self.context.informeDeFirma) = (x.approved, x.ipa, x.sendsIPA, x.report)
         }
         self.setProgress(100)
     }
