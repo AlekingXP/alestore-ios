@@ -443,7 +443,9 @@ private extension SettingsViewController
         let iosVersion = "iOS \(UIDevice.current.systemVersion) (\(ProcessInfo.processInfo.operatingSystemBuild))"
         let fullText = "\(appVersion)\n\(iosVersion)"
         #if !os(tvOS)
-        UIPasteboard.general.string = fullText.hasPrefix("Version ") ? String(fullText.dropFirst("Version ".count)) : fullText
+        // se copia solo el número, sin la palabra que lleva delante en cada idioma
+        let palabra = String(format: NSLocalizedString("Version %@", comment: ""), "")
+        UIPasteboard.general.string = fullText.hasPrefix(palabra) ? String(fullText.dropFirst(palabra.count)) : fullText
         #endif
         
         let paragraphStyle = NSMutableParagraphStyle()

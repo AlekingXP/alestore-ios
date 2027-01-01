@@ -20,35 +20,38 @@ import sys
 
 RAIZ = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../.."))
 ESPANOL = "AltStore/Resources/es.lproj/Localizable.strings"
+# El widget es otro programa: lleva su propio archivo de español y no ve el de la app.
+APARTE = {"AltWidget": "AltWidget/es.lproj/Localizable.strings"}
 
 # Lo que ya tiene que estar entero en español.
-LISTAS = ["AltStore", "SideStore"]
+LISTAS = ["AltStore", "SideStore", "Shared", "AltWidget"]
 # Menos esto, que lo está cambiando otra persona: aquí solo se cuenta lo que falta (con --todo sale frase por frase). Cuando se pase al español, se quita de aquí.
 DE_OTROS = ["SideStore/Core", "AltStore/Managing Apps"]
 SI_ESTA = ["SideStore/Core/Operations/Errors/OperationError.swift"]
 # Solo en español: lo que cuentan sale del contrato de los dos motores, que no está en otro idioma.
-SOLO_ESPANOL = ["SideStore/Views/Firma"]
+SOLO_ESPANOL = ["SideStore/Views/Firma", "Shared/Respaldo/Respaldo.swift"]
 
 # Con quién se llama, y qué argumento suyo es una clave que se traduce. "" es el primero, sin nombre.
 CLAVES = {
     "Text": {""}, "Label": {""}, "Button": {""}, "Toggle": {""}, "TextField": {"", "prompt"}, "SecureField": {""}, "Picker": {""}, "Section": {""}, "NavigationLink": {""}, "Menu": {""},
     "ProgressView": {""}, "Link": {""}, "ColorPicker": {""}, "DisclosureGroup": {""}, "Stepper": {""}, "DatePicker": {""}, "NSLocalizedString": {""}, "LocalizedStringKey": {""},
     "navigationTitle": {""}, "navigationBarTitle": {""}, "alert": {""}, "confirmationDialog": {""}, "searchable": {"prompt"}, "accessibilityLabel": {""}, "accessibilityValue": {""}, "accessibilityHint": {""},
-    "String": {"localized"}, "AttributedString": {"localized"}, "IntentDescription": {""}, "Summary": {""}, "Parameter": {"title"}, "AppShortcut": {"shortTitle"}, "DisplayRepresentation": {"title"}, "result": {"dialog"},
+    "String": {"localized"}, "AttributedString": {"localized"}, "IntentDescription": {""}, "Summary": {""}, "Parameter": {"title", "description"}, "AppShortcut": {"shortTitle"}, "DisplayRepresentation": {"title"}, "result": {"dialog"},
+    "configurationDisplayName": {""}, "description": {""},
 }
-TIPOS_CLAVE = ("LocalizedStringKey", "LocalizedStringResource")
+TIPOS_CLAVE = ("LocalizedStringKey", "LocalizedStringResource", "TypeDisplayRepresentation")
 # Lo que nunca llega a una pantalla: registros, nombres de iconos y de archivos, claves de ajustes, comparaciones de texto.
 NO_SE_VEN = set("""debugLog verboseLog print NSLog log fatalError precondition preconditionFailure assert assertionFailure Name Selector NSPredicate NSSortDescriptor Image UIImage UTType UTTypeReference
     appendingPathComponent appendingPathExtension hasPrefix hasSuffix contains range replacingOccurrences components split joined firstIndex index Regex NSRegularExpression string bool integer object data
     set removeObject value setValue register dequeueReusableCell instantiateViewController performSegue URL Bundle Color UIColor removingPercentEncoding trimmingCharacters CharacterSet folding
-    addingTimeInterval Logger OSLog DispatchQueue signpost withIdentifier TemporaryFile invalidParameters logDetails logErrorToStderr ELOG disableGroup UIStoryboard UISceneConfiguration DataCache NSFetchRequest systemLocalizedString dropFirst getData""".split())
+    addingTimeInterval Logger OSLog DispatchQueue signpost withIdentifier TemporaryFile namedColor invalidParameters logDetails logErrorToStderr ELOG disableGroup UIStoryboard UISceneConfiguration DataCache NSFetchRequest systemLocalizedString dropFirst getData""".split())
 NO_SE_VEN_ETIQUETAS = set("""systemName systemImage image icon named forKey forKeys identifier withIdentifier key domain separator with withReuseIdentifier keyPath ofType forResource withExtension comment category subsystem
     of options label qos specifier table tableName rawValue extension fileExtension mimeType dateFormat id file function headerKey verbatim debugDescription entityName forEntityName""".split())
 # Un identificador, una ruta, un dominio o una sola palabra en minúsculas: no es una frase para una persona.
 # En una clave, una palabra en mayúsculas es un título de sección: ahí sí cuenta.
 NO_ES_FRASE = re.compile(r"^(?:[a-z]{2}_[A-Z]{2}|[a-z0-9_.\-/:%?&=+*#@\\]+|(?P<titulo>[A-Z0-9_\-.]+)|[a-z]+(?:[A-Z][a-z0-9]*)+|[A-Z][a-z0-9]+(?:[A-Z][A-Za-z0-9]*)+|[A-Z]{2,}[a-z]\w*|\W+|https?://\S+|-----BEGIN .*|\s*-----END .*|[\w\0]+(?:\.[\w\0]+)+|(?:yyyy|HH)[-_yMdHhmsSZ:.'T ]*|\S+\.(?:plist|xml|p12|cer|mobileprovision|ipa|json|txt|zip|conf|appex|app|framework|dylib))$", re.S)
 # Nombres de verdad: se escriben igual en español.
-NOMBRES = {"Wi-Fi", "Ethernet", "IPv4 & IPv6"}
+NOMBRES = {"Wi-Fi", "Ethernet", "IPv4 & IPv6", "iOS 16", "iOS 17"}
 HUECO = re.compile(r"%(?:\d+\$)?[-+ 0#]*\d*(?:\.\d+)?(?:ll|l|h|q|z)?[@dDuUxXoOfFeEgGcCsSpaA]")
 INGLES = re.compile(r"\b(?:the|and|with|your|you|this|that|from|not|for|are|was|were|will|can|cannot|failed|signing|signed|app's|apps? (?:is|was|are)|report|tap|install(?:ed)?|kept|group name|unknown|error)\b", re.I)
 
@@ -67,6 +70,11 @@ PERDONADOS = {
     ("HealthCheckViewModel.swift", "Lockdown"): "como el de arriba",
     ("HealthCheckViewModel.swift", "Unknown"): "como el de arriba",
     ("DeveloperOptionsView.swift", "WidgetLogs/\0"): "una ruta",
+    ("Bundle+AltStore.swift", "(\\.[A-Z0-9]{10})?(\\.AltWidget)?\\z"): "un patrón",
+    ("GruposDeRespaldo.swift", "App"): "el nombre de una carpeta del respaldo",
+    ("AppSnapshot.swift", "Delta"): "una app de muestra para las vistas previas",
+    ("AppSnapshot.swift", "Clip"): "como la de arriba",
+    ("ActiveAppsWidget.swift", "ActiveApps - \0"): "el identificador del widget",
     ("MergePolicy.swift", "Unknown"): "va en un assert",
     ("StoreApp.swift", "Side Team"): "el nombre de quien la hizo",
     ("StoreApp.swift", "AppIcon76x76@2x~ipad"): "un archivo",
@@ -107,6 +115,7 @@ TECNICAS = {
     ("StorageExplorerViewModel.swift", "id"): "distingue un aviso de otro, no se enseña",
     ("AppDelegate.swift", "setupCrashHandler"): "va al registro cuando la app se cae",
     ("WidgetLogManager.swift", "rotateLog"): "la cabecera del archivo de registro",
+    ("AltWidgetLogging.swift", "logToFile"): "la cabecera del archivo de registro",
     ("ConsoleLog.swift", "createLogFileHandle"): "la cabecera del archivo de registro",
     ("PairingFileManagementViewModel.swift", "id"): "distingue un aviso de otro, no se enseña",
     ("BonjourDiscoveryViewModel.swift", "copyAllResolvedInfo"): "no la llama nadie: lo que se copia sale de copyAsJSON",
@@ -362,7 +371,7 @@ def tipo_de(T, i):
 
 # --- El archivo de español ---
 
-def lee_espanol(ruta):
+def lee_espanol(ruta, nombre):
     s = open(ruta, encoding="utf-8").read()
     limpio = re.sub(r"/\*.*?\*/", lambda m: "\n" * m.group().count("\n"), s, flags=re.S)
     pares, fallas, i = [], [], 0
@@ -371,7 +380,7 @@ def lee_espanol(ruta):
         m = linea.match(limpio, i)
         n = limpio.count("\n", 0, i) + 1
         if not m:
-            fallas.append(f"{ESPANOL}:{n}: no se entiende")
+            fallas.append(f"{nombre}:{n}: no se entiende")
             i = (limpio.find("\n", i + 1) + 1) or len(limpio)
             continue
         quita = lambda x: re.sub(r"\\(U[0-9a-fA-F]{4}|.)", lambda e: chr(int(e.group(1)[1:], 16)) if len(e.group(1)) == 5 else {"n": "\n", "t": "\t", "r": "\r"}.get(e.group(1), e.group(1)), x, flags=re.S)
@@ -417,27 +426,34 @@ def archivos(rutas):
                 if f.endswith(".swift"): yield os.path.join(d, f)
 
 
+def revisa_espanol(ruta):
+    """Las claves de un archivo de español, con el renglón de cada una, y lo que tenga mal."""
+    pares, fallas = lee_espanol(os.path.join(RAIZ, ruta), ruta)
+    vistos = {}
+    for clave, valor, n in pares:
+        if clave in vistos: fallas.append(f"{ruta}:{n}: «{clave[:60]}» ya estaba en la línea {vistos[clave]}")
+        vistos[clave] = n
+        if sorted(huecos(clave)) != sorted(huecos(valor)): fallas.append(f"{ruta}:{n}: los huecos no son los de su frase: {clave[:60]!r}")
+        elif huecos(clave) != huecos(valor) and "$" not in valor: fallas.append(f"{ruta}:{n}: los huecos cambian de orden y no van numerados: {clave[:60]!r}")
+        if "—" in valor: fallas.append(f"{ruta}:{n}: lleva una raya larga")
+        if not valor.strip() and clave.strip(): fallas.append(f"{ruta}:{n}: está vacía")
+    porforma = collections.defaultdict(list)
+    for clave in vistos: porforma[HUECO.sub("\0", clave)].append(clave)
+    return vistos, porforma, fallas
+
+
 def main():
     todo, sueltos = "--todo" in sys.argv, "--sueltos" in sys.argv
     leer = lambda p: open(p, encoding="utf-8").read()
     de = lambda p: os.path.relpath(p, RAIZ)
-    pares, fallas = lee_espanol(os.path.join(RAIZ, ESPANOL))
-
-    vistos = {}
-    for clave, valor, n in pares:
-        if clave in vistos: fallas.append(f"{ESPANOL}:{n}: «{clave[:60]}» ya estaba en la línea {vistos[clave]}")
-        vistos[clave] = n
-        if sorted(huecos(clave)) != sorted(huecos(valor)): fallas.append(f"{ESPANOL}:{n}: los huecos no son los de su frase: {clave[:60]!r}")
-        elif huecos(clave) != huecos(valor) and "$" not in valor: fallas.append(f"{ESPANOL}:{n}: los huecos cambian de orden y no van numerados: {clave[:60]!r}")
-        if "—" in valor: fallas.append(f"{ESPANOL}:{n}: lleva una raya larga")
-        if not valor.strip() and clave.strip(): fallas.append(f"{ESPANOL}:{n}: está vacía")
-    porforma = collections.defaultdict(list)
-    for clave in vistos: porforma[HUECO.sub("\0", clave)].append(clave)
+    vistos, porforma, fallas = revisa_espanol(ESPANOL)
+    aparte = {c: revisa_espanol(r) for c, r in APARTE.items()}
+    for _, _, f in aparte.values(): fallas += f
 
     faltan = [r for r in LISTAS + DE_OTROS + SI_ESTA + SOLO_ESPANOL if not os.path.exists(os.path.join(RAIZ, r))]
     fallas += [f"no está {r}: corrige la lista de textos.py" for r in faltan]
 
-    toda = [p for p in archivos(["AltStore", "SideStore"]) if "/Tests/" not in p]
+    toda = [p for p in archivos(LISTAS) if "/Tests/" not in p]
     fuentes = {p: leer(p) for p in toda}
     claves = {k: set(v) for k, v in CLAVES.items()}
     for k, v in propias(fuentes.values()).items(): claves.setdefault(k, set()).update(v)
@@ -462,7 +478,7 @@ def main():
             if (os.path.basename(p), t.clave) in PERDONADOS:
                 dejados.append(f"{sitio}: {t.clave!r}: {PERDONADOS[(os.path.basename(p), t.clave)]}")
                 continue
-            esta, porque = busca(t, porforma, vistos) if t.clase == "clave" else (False, "")
+            esta, porque = busca(t, *aparte.get(t.archivo.split("/")[0], (vistos, porforma))[1::-1]) if t.clase == "clave" else (False, "")
             que = "en español" if esta else "sin español" if t.clase == "clave" else "que no se traducen"
             if p not in mias:
                 carpeta = next(x for x in DE_OTROS if de(p).startswith(x))

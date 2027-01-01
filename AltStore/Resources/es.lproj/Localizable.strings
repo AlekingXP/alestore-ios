@@ -2253,6 +2253,24 @@
 "Search FAQ" = "Buscar ayuda";
 "View More Details" = "Ver los detalles";
 
+/* Ajustes › Ver errores › Detalles: los nombres de cada dato */
+"Debug Description" = "Detalle técnico";
+"Failure Reason" = "Por qué";
+"Recovery Suggestion" = "Qué hacer";
+"Title" = "Título";
+"Source File" = "Archivo del código";
+"Source Line" = "Línea del código";
+"Underlying Error" = "Error de origen";
+"Underlying Errors" = "Errores de origen";
+
+/* Un programa que AleStore puso a trabajar */
+"The process" = "El proceso";
+"The process '%@'" = "El proceso «%@»";
+"%@ failed with code %@." = "%@ falló con el código %@.";
+"%@ timed out." = "%@ tardó demasiado.";
+"%@ unexpectedly quit." = "%@ se cerró de golpe.";
+"%@ returned unexpected output." = "%@ contestó algo que no se entiende.";
+
 /* Ajustes › Servidores Anisette */
 "Fetching Anisette Servers..." = "Trayendo los servidores…";
 "Reaching catalog source '%@'..." = "Abriendo «%@»…";

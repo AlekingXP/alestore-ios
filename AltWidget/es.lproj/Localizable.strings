@@ -1,0 +1,41 @@
+/* Textos de los widgets en español. El widget es otro programa: no ve el Localizable.strings de la app. */
+
+/* La lista de widgets de iOS */
+"Active Apps" = "Apps activas";
+"View remaining days until your active apps expire. Tap the countdown timers to refresh them in the background." = "Cuántos días les quedan a tus apps. Toca el contador para renovarlas en segundo plano.";
+"App Status" = "Estado de una app";
+"View remaining days until your sideloaded apps expire. Tap the countdown timer to refresh them in the background." = "Cuántos días le quedan a una app. Toca el contador para renovarla en segundo plano.";
+"AltWidget (Text)" = "AleStore (texto)";
+"AltWidget (Icon)" = "AleStore (ícono)";
+"View remaining days until AleStore expires." = "Cuántos días le quedan a AleStore.";
+"Requires iOS 16 or later." = "Necesita iOS 16 o más nuevo.";
+"Requires iOS 17 or later." = "Necesita iOS 17 o más nuevo.";
+
+/* Lo que dice cada widget */
+"Expired" = "Vencida";
+"Expires in %lld " = "Vence en %lld ";
+"Expires in\n" = "Vence en\n";
+"day" = "día";
+"days" = "días";
+"1 day" = "1 día";
+"%lld days" = "%lld días";
+"DAY" = "DÍA";
+"DAYS" = "DÍAS";
+"Open AleStore" = "Abre AleStore";
+"Launch app to update widget" = "Así se actualiza el widget";
+"Unsupported iOS" = "iOS no compatible";
+"Requires %@ or later" = "Necesita %@ o más nuevo";
+
+/* Al mantener presionado el widget y elegir «Editar widget» */
+"Select App" = "Elegir app";
+"Choose which app to display." = "Elige qué app se muestra.";
+"App" = "App";
+"Installed App" = "App instalada";
+"Widget ID update Intent" = "Número del widget";
+"ID" = "Número";
+"Provide a numeric ID to identify the widget" = "Un número distinto para cada widget.";
+
+/* Lo que hacen sus botones. No salen en Atajos */
+"Refresh Apps via Widget" = "Renovar apps desde el widget";
+"Page Navigation Intent" = "Cambiar de página";
+"Direction" = "Hacia dónde";
