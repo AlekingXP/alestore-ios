@@ -17,6 +17,8 @@ extension TimeInterval
 extension ToastView
 {
     static let openErrorLogNotification = Notification.Name("ALTOpenErrorLogNotification")
+    /// Se tocó un aviso cuyo error tiene informe de firma. Lleva el identificador firmado de la app.
+    static let openSigningReportNotification = Notification.Name("ALEOpenSigningReportNotification")
     static let willShowNotification = Notification.Name("ToastViewWillShowNotification")
     static let didShowNotification = Notification.Name("ToastViewDidShowNotification")
     static let willDismissNotification = Notification.Name("ToastViewWillDismissNotification")
@@ -54,6 +56,14 @@ class ToastView: UIControl
     private(set) var isShown = false
     var preferredDuration: TimeInterval
     var opensErrorLog: Bool = false
+    /// De qué app es el informe de firma que cuenta este error. Si lo hay, tocar el aviso lo abre en vez del registro.
+    private var signingReportID: String?
+
+    /// Quien lo enseña le puso algo que hacer al tocarlo.
+    private var hasOwnAction = false
+
+    /// Tocarlo lleva a algún sitio: al registro de errores, a un informe o a lo que haya puesto quien lo enseña.
+    private var isTappable: Bool { self.opensErrorLog || self.signingReportID != nil || self.hasOwnAction }
 
     private let dimmingView = UIView()
     private let stackView = UIStackView()
@@ -79,7 +89,9 @@ class ToastView: UIControl
         }
         else
         {
-            self.preferredDuration = .longToastViewDuration
+            // a quien lee despacio no le alcanzaban ocho segundos para la explicación y lo que hay que hacer
+            let letras = text.count + (detailedText?.count ?? 0)
+            self.preferredDuration = min(max(.longToastViewDuration, TimeInterval(letras) / 15), 20)
         }
 
         super.init(frame: .zero)
@@ -89,9 +101,10 @@ class ToastView: UIControl
         self.textLabel.text = text
         self.detailTextLabel.text = detailedText
 
-        self.backgroundColor = .altPrimary
-        self.textLabel.textColor = .white
-        self.detailTextLabel.textColor = .white
+        let fondo = UIColor.altPrimary
+        self.backgroundColor = fondo
+        self.textLabel.textColor = fondo.legibleInk
+        self.detailTextLabel.textColor = fondo.legibleInk
 
         self.isAccessibilityElement = true
 
@@ -101,7 +114,7 @@ class ToastView: UIControl
         self.labelsStackView.spacing = (detailedText != nil) ? 4.0 : 0.0
         self.labelsStackView.alignment = .leading
 
-        self.addTarget(self, action: #selector(ToastView.showErrorLog), for: .touchUpInside)
+        self.addTarget(self, action: #selector(ToastView.open), for: .touchUpInside)
     }
 
     public override init(frame: CGRect) {
@@ -130,10 +143,13 @@ class ToastView: UIControl
         let mode = mode == .fullError ? ErrorProcessing.InfoMode.fullError : ErrorProcessing.InfoMode.localizedDescription
 
         let text = error.localizedTitle ?? NSLocalizedString("Operation Failed", comment: "")
-        let detailText = ErrorProcessing(mode).getDescription(error: error)
+        let informe = error.userInfo[Firma.claveDeInforme] as? String
+        var detailText = ErrorProcessing(mode).getDescription(error: error)
+        if informe != nil { detailText += "\n" + NSLocalizedString("Tap to see its report.", comment: "") }
 
         self.init(text: text, detailText: detailText)
         self.esError = true
+        self.signingReportID = informe
     }
 
     required init(coder aDecoder: NSCoder) {
@@ -315,7 +331,12 @@ class ToastView: UIControl
     {
         dismissTimer?.invalidate()
 
-        if duration > 0 {
+        let isTappable = self.isTappable
+        self.accessibilityTraits = isTappable ? .button : .staticText
+        self.accessibilityCustomActions = [UIAccessibilityCustomAction(name: NSLocalizedString("Close", comment: ""), target: self, selector: #selector(ToastView.closeFromVoiceOver))]
+
+        // con VoiceOver, uno que se puede tocar no se va solo: llegar hasta él lleva más de unos segundos
+        if duration > 0, !(isTappable && UIAccessibility.isVoiceOverRunning) {
             dismissTimer = Timer.scheduledTimer(withTimeInterval: duration, repeats: false) { [weak self] _ in
                 self?.dismiss()
             }
@@ -333,9 +354,9 @@ class ToastView: UIControl
             Sonidos.shared.suena(.mal)
         }
 
-        if opensErrorLog, case let configuration = UIImage.SymbolConfiguration(font: self.textLabel.font),
+        if isTappable, case let configuration = UIImage.SymbolConfiguration(font: self.textLabel.font),
            let icon = UIImage(systemName: "chevron.right.circle", withConfiguration: configuration) {
-            let tintedIcon = icon.withTintColor(.white, renderingMode: .alwaysOriginal)
+            let tintedIcon = icon.withTintColor(self.textLabel.textColor, renderingMode: .alwaysOriginal)
             let moreIconImageView = UIImageView(image: tintedIcon)
             moreIconImageView.translatesAutoresizingMaskIntoConstraints = false
             self.addSubview(moreIconImageView)
@@ -438,6 +459,21 @@ class ToastView: UIControl
         }
     }
 
+    override func addTarget(_ target: Any?, action: Selector, for controlEvents: UIControl.Event) {
+        if (target as? ToastView) !== self { self.hasOwnAction = true }
+        super.addTarget(target, action: action, for: controlEvents)
+    }
+
+    override func addAction(_ action: UIAction, for controlEvents: UIControl.Event) {
+        self.hasOwnAction = true
+        super.addAction(action, for: controlEvents)
+    }
+
+    override func accessibilityPerformEscape() -> Bool {
+        self.dismiss()
+        return true
+    }
+
     override var isHighlighted: Bool {
         get { return super.isHighlighted }
         set {
@@ -457,10 +493,36 @@ class ToastView: UIControl
 
 private extension ToastView
 {
-    @objc func showErrorLog()
+    /// Al tocarlo se cierra, y abre lo que cuenta el error entero: su informe de firma si lo tiene, o el registro.
+    @objc func open()
     {
-        guard self.opensErrorLog else { return }
+        self.dismiss()
 
-        NotificationCenter.default.post(name: ToastView.openErrorLogNotification, object: self)
+        if let signingReportID = self.signingReportID
+        {
+            NotificationCenter.default.post(name: ToastView.openSigningReportNotification, object: signingReportID)
+        }
+        else if self.opensErrorLog
+        {
+            NotificationCenter.default.post(name: ToastView.openErrorLogNotification, object: self)
+        }
+    }
+
+    @objc func closeFromVoiceOver() -> Bool
+    {
+        self.dismiss()
+        return true
+    }
+}
+
+private extension UIColor
+{
+    /// Blanco o negro, el que mejor se lee encima. El color del aviso es el del tema, y con uno claro el texto blanco no se veía.
+    var legibleInk: UIColor {
+        var (red, green, blue): (CGFloat, CGFloat, CGFloat) = (0, 0, 0)
+        guard self.getRed(&red, green: &green, blue: &blue, alpha: nil) else { return .white }
+        let lineal = { (x: CGFloat) -> CGFloat in x <= 0.03928 ? x / 12.92 : pow((x + 0.055) / 1.055, 2.4) }
+        let luminancia = 0.2126 * lineal(red) + 0.7152 * lineal(green) + 0.0722 * lineal(blue)
+        return 1.05 / (luminancia + 0.05) >= 4.5 ? .white : .black
     }
 }

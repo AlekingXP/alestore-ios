@@ -18,149 +18,64 @@ struct DeveloperServicesView: View {
     }
 
     var body: some View {
-        ZStack {
-            List {
-                if let team = viewModel.team {
-                    Section(header: Text("Developer Account")) {
-                        HStack(spacing: 12) {
-                            Image(systemName: "person.crop.circle.fill")
-                                .font(.system(size: 36))
-                                .foregroundColor(.accentColor)
+        List {
+            if let team = viewModel.team {
+                SeccionDeAjustes(titulo: "Developer Account") {
+                    HStack(spacing: 12) {
+                        Image(systemName: "person.crop.circle.fill")
+                            .font(.largeTitle)
+                            .foregroundColor(.white)
+                            .accessibilityHidden(true)
 
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(team.name)
-                                    .font(.headline)
-                                Text("Team ID: \(team.identifier)")
-                                    .font(.subheadline)
-                                    .foregroundColor(.secondary)
-                            }
-
-                            Spacer()
-
-                            Text(team.type.displayName)
-                                .font(.caption)
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 4)
-                                .background(Color.secondary.opacity(0.15))
-                                .foregroundColor(.secondary)
-                                .cornerRadius(8)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(team.name)
+                                .font(.headline)
+                            Text("Team ID: \(team.identifier)")
+                                .font(.subheadline)
+                                .foregroundColor(.apoyo)
+                            Etiqueta(texto: LocalizedStringKey(team.type.displayName))
                         }
-                        .padding(.vertical, 4)
                     }
-                }
-
-                Section(header: Text("Developer Portal Services")) {
-                    NavigationLink(destination: AppIDsListView(viewModel: viewModel, presentingViewController: presentingViewController)) {
-                        HStack(spacing: 14) {
-                            Image(systemName: "app.badge.checkmark")
-                                .font(.system(size: 20))
-                                .foregroundColor(.blue)
-                                .frame(width: 28)
-
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("App IDs")
-                                    .font(.body)
-                                Text("\(viewModel.appIDs.count) registered")
-                                    .font(.caption)
-                                    .foregroundColor(.secondary)
-                            }
-                        }
-                        .padding(.vertical, 4)
-                    }
-
-                    NavigationLink(destination: ProfilesListView(viewModel: viewModel, presentingViewController: presentingViewController)) {
-                        HStack(spacing: 14) {
-                            Image(systemName: "doc.plaintext")
-                                .font(.system(size: 20))
-                                .foregroundColor(.orange)
-                                .frame(width: 28)
-
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("Provisioning Profiles")
-                                    .font(.body)
-                                Text("\(viewModel.profiles.count) active on portal")
-                                    .font(.caption)
-                                    .foregroundColor(.secondary)
-                            }
-                        }
-                        .padding(.vertical, 4)
-                    }
-
-                    NavigationLink(destination: CertificatesPortalListView(viewModel: viewModel, presentingViewController: presentingViewController)) {
-                        HStack(spacing: 14) {
-                            Image(systemName: "rosette")
-                                .font(.system(size: 20))
-                                .foregroundColor(.red)
-                                .frame(width: 28)
-
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("Certificates")
-                                    .font(.body)
-                                Text("\(viewModel.certificates.count) registered on portal")
-                                    .font(.caption)
-                                    .foregroundColor(.secondary)
-                            }
-                        }
-                        .padding(.vertical, 4)
-                    }
-
-                    NavigationLink(destination: AppGroupsListView(viewModel: viewModel, presentingViewController: presentingViewController)) {
-                        HStack(spacing: 14) {
-                            Image(systemName: "person.2")
-                                .font(.system(size: 20))
-                                .foregroundColor(.green)
-                                .frame(width: 28)
-
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("App Groups")
-                                    .font(.body)
-                                Text("\(viewModel.appGroups.count) configured")
-                                    .font(.caption)
-                                    .foregroundColor(.secondary)
-                            }
-                        }
-                        .padding(.vertical, 4)
-                    }
-
-                    NavigationLink(destination: DevicesListView(viewModel: viewModel, presentingViewController: presentingViewController)) {
-                        HStack(spacing: 14) {
-                            Image(systemName: "iphone.and.arrow.forward")
-                                .font(.system(size: 20))
-                                .foregroundColor(.purple)
-                                .frame(width: 28)
-
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("Registered Devices")
-                                    .font(.body)
-                                Text("\(viewModel.devices.count) devices")
-                                    .font(.caption)
-                                    .foregroundColor(.secondary)
-                            }
-                        }
-                        .padding(.vertical, 4)
-                    }
+                    .padding(.vertical, 4)
+                    .accessibilityElement(children: .combine)
                 }
             }
-            #if !os(tvOS)
-            .listStyle(InsetGroupedListStyle())
-            #else
-            .listStyle(GroupedListStyle())
-            #endif
 
-            if viewModel.isLoading && viewModel.appIDs.isEmpty && viewModel.profiles.isEmpty {
-                Color.black.opacity(0.15)
-                    .edgesIgnoringSafeArea(.all)
-                ProgressView("Connecting to Developer Portal...")
-                    .padding()
-                    #if !os(tvOS)
-                    .background(Color(UIColor.secondarySystemGroupedBackground))
-                    #else
-                    .background(Color(uiColor: .settingsBackground))
-                    #endif
-                    .cornerRadius(12)
-                    .shadow(radius: 6)
+            SeccionDeAjustes(titulo: "What's in your account") {
+                NavigationLink(destination: AppIDsListView(viewModel: viewModel, presentingViewController: presentingViewController)) {
+                    row("App IDs", icon: "app.badge.checkmark", list: .appIDs, count: "\(viewModel.appIDs.count) registered")
+                }
+
+                NavigationLink(destination: ProfilesListView(viewModel: viewModel, presentingViewController: presentingViewController)) {
+                    row("Provisioning Profiles", icon: "doc.plaintext", list: .profiles, count: "\(viewModel.profiles.count) registered")
+                }
+
+                NavigationLink(destination: CertificatesPortalListView(viewModel: viewModel, presentingViewController: presentingViewController)) {
+                    row("Certificates", icon: "rosette", list: .certificates, count: "\(viewModel.certificates.count) registered")
+                }
+
+                NavigationLink(destination: AppGroupsListView(viewModel: viewModel, presentingViewController: presentingViewController)) {
+                    row("App Groups", icon: "person.2", list: .appGroups, count: "\(viewModel.appGroups.count) registered")
+                }
+
+                NavigationLink(destination: DevicesListView(viewModel: viewModel, presentingViewController: presentingViewController)) {
+                    row("Registered Devices", icon: "iphone.and.arrow.forward", list: .devices, count: "\(viewModel.devices.count) registered")
+                }
+            }
+
+            if !viewModel.isLoading && !viewModel.loadErrors.isEmpty {
+                SeccionDeAjustes {
+                    BotonDeFila(texto: "Try Again", icono: "arrow.clockwise") {
+                        Task { await viewModel.loadAll(presentingViewController: presentingViewController) }
+                    }
+                }
             }
         }
+        #if !os(tvOS)
+        .listStyle(InsetGroupedListStyle())
+        #else
+        .listStyle(GroupedListStyle())
+        #endif
         .navigationTitle("Developer Portal")
         .onAppear {
             if viewModel.appIDs.isEmpty && viewModel.profiles.isEmpty {
@@ -172,59 +87,32 @@ struct DeveloperServicesView: View {
         .refreshable {
             await viewModel.loadAll(presentingViewController: presentingViewController, isPullToRefresh: true)
         }
-        .alert(isPresented: $viewModel.showErrorAlert) {
-            Alert(
-                title: Text("Developer Portal Error"),
-                message: Text(viewModel.errorMessage ?? "An unknown error occurred."),
-                dismissButton: .default(Text("OK"))
-            )
-        }
-        .developerServicesToast(viewModel: viewModel)
+        .pantallaDelPortal(viewModel)
     }
-}
 
-extension View {
-    func developerServicesToast(viewModel: DeveloperServicesViewModel) -> some View {
-        self.overlay(
-            DeveloperServicesToastView(isShowing: Binding(
-                get: { viewModel.showToast },
-                set: { viewModel.showToast = $0 }
-            ), message: viewModel.toastMessage)
-        )
-    }
-}
+    private func row(_ title: LocalizedStringKey, icon: String, list: DeveloperServicesViewModel.PortalList, count: LocalizedStringKey) -> some View {
+        HStack(spacing: 14) {
+            IconoDeFirma(nombre: icon, color: .white)
 
-struct DeveloperServicesToastView: View {
-    @Binding var isShowing: Bool
-    let message: String
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.body)
 
-    var body: some View {
-        VStack {
-            Spacer()
-            if isShowing {
-                Text(message)
-                    .font(.subheadline)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 10)
-                    .background(Color(UIColor.label).opacity(0.85))
-                    #if !os(tvOS)
-                    .foregroundColor(Color(UIColor.systemBackground))
-                    #else
-                    .foregroundColor(Color(uiColor: .settingsBackground))
-                    #endif
-                    .cornerRadius(20)
-                    .shadow(radius: 5)
-                    .transition(.opacity.combined(with: .move(edge: .bottom)))
-                    .onAppear {
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
-                            withAnimation {
-                                isShowing = false
-                            }
-                        }
+                Group {
+                    if viewModel.loadErrors[list] != nil {
+                        Text("The list couldn't be loaded")
+                            .foregroundColor(.mal)
+                    } else if viewModel.loadedLists.contains(list) {
+                        Text(count)
+                            .foregroundColor(.apoyo)
+                    } else {
+                        Text("Asking Apple…")
+                            .foregroundColor(.apoyo)
                     }
+                }
+                .font(.footnote)
             }
         }
-        .padding(.bottom, 24)
-        .animation(.easeInOut, value: isShowing)
+        .padding(.vertical, 4)
     }
 }

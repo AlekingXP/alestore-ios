@@ -33,19 +33,11 @@ struct ProfilesListView: View {
 
     var body: some View {
         List {
-            Section(header: Text("Provisioning Profiles (\(viewModel.profiles.count))"), footer: Text("Deleting profiles on the developer portal allows Apple to issue fresh profiles with updated certificates and unflagged UUIDs.")) {
+            SeccionDeAjustes(titulo: "Provisioning Profiles (\(viewModel.profiles.count))", nota: "If you delete one, Apple makes a new one, with your current certificates, the next time the app is signed.") {
                 if filteredProfiles.isEmpty {
-                    if viewModel.isLoading {
-                        HStack {
-                            Spacer()
-                            ProgressView()
-                            Spacer()
-                        }
-                        .padding(.vertical, 8)
-                    } else {
-                        Text(searchText.isEmpty ? "No Provisioning Profiles found on Developer Portal." : "No matching Provisioning Profiles found.")
-                            .foregroundColor(.secondary)
-                            .font(.subheadline)
+                    FilaSinLista(cargando: viewModel.isLoading, motivo: viewModel.profiles.isEmpty ? viewModel.loadErrors[.profiles] : nil,
+                                 vacia: searchText.isEmpty ? "There are no profiles in this account." : "No profile matches the search.") {
+                        await viewModel.fetchProfiles(presentingViewController: presentingViewController)
                     }
                 } else {
                     ForEach(filteredProfiles, id: \.uuid) { profile in
@@ -60,6 +52,7 @@ struct ProfilesListView: View {
                             } label: {
                                 Label("Delete", systemImage: "trash")
                             }
+                            .tint(.borrar)
                         }
                         #endif
                         .contextMenu {
@@ -75,17 +68,9 @@ struct ProfilesListView: View {
             }
 
             if !viewModel.profiles.isEmpty {
-                Section {
-                    SwiftUI.Button(role: .destructive) {
+                SeccionDeAjustes {
+                    BotonDeFila(texto: "Delete All Profiles", icono: "trash", color: .mal, trabajando: viewModel.isActionLoading) {
                         showPurgeAllConfirmation = true
-                    } label: {
-                        HStack {
-                            Spacer()
-                            Image(systemName: "trash")
-                            Text("Delete All Profiles on Portal")
-                                .fontWeight(.semibold)
-                            Spacer()
-                        }
                     }
                 }
             }
@@ -103,6 +88,7 @@ struct ProfilesListView: View {
                     showCreateProfileSheet = true
                 } label: {
                     Image(systemName: "plus")
+                        .accessibilityLabel(Text("New Profile"))
                 }
             }
         }
@@ -115,7 +101,7 @@ struct ProfilesListView: View {
         .alert(isPresented: $showDeleteConfirmation) {
             Alert(
                 title: Text("Delete Provisioning Profile?"),
-                message: Text("Are you sure you want to delete '\(profileToDelete?.name ?? "this profile")' from the Apple Developer Portal?"),
+                message: Text("“\(profileToDelete?.name ?? "")” will be deleted from your Apple account. This can't be undone."),
                 primaryButton: .destructive(Text("Delete")) {
                     if let target = profileToDelete {
                         Task {
@@ -123,10 +109,10 @@ struct ProfilesListView: View {
                         }
                     }
                 },
-                secondaryButton: .cancel()
+                secondaryButton: .cancel(Text("Cancel"))
             )
         }
-        .alert("Purge All Profiles?", isPresented: $showPurgeAllConfirmation) {
+        .alert("Delete All Profiles?", isPresented: $showPurgeAllConfirmation) {
             SwiftUI.Button("Delete All (\(viewModel.profiles.count))", role: .destructive) {
                 Task {
                     _ = await viewModel.deleteAllProfiles(presentingViewController: presentingViewController)
@@ -134,14 +120,14 @@ struct ProfilesListView: View {
             }
             SwiftUI.Button("Cancel", role: .cancel) {}
         } message: {
-            Text("This will permanently delete all \(viewModel.profiles.count) provisioning profile(s) for team '\(viewModel.team?.name ?? "")' on Apple's developer portal. AleStore will automatically generate fresh profiles on next app install or refresh.")
+            Text("All the profiles of “\(viewModel.team?.name ?? "")” will be deleted from your Apple account. AleStore asks for new ones the next time you install or refresh an app.")
         }
-        .developerServicesToast(viewModel: viewModel)
+        .pantallaDelPortal(viewModel)
     }
 
     private func formatDate(_ date: Date) -> String {
         let formatter = DateFormatter()
-        formatter.dateStyle = .short
+        formatter.dateStyle = .medium
         formatter.timeStyle = .none
         return formatter.string(from: date)
     }
@@ -157,58 +143,36 @@ private struct ProfileRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            HStack {
-                Text(profile.name)
-                    .font(.headline)
-                Spacer()
-                if isExpired {
-                    Text("Expired")
-                        .font(.caption2)
-                        .fontWeight(.medium)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(Color.red.opacity(0.15))
-                        .foregroundColor(.red)
-                        .cornerRadius(6)
-                }
-                Text("Expires: \(formatDate(profile.dateExpire))")
-                    .font(.caption)
-                    .foregroundColor(isExpired ? .red : .secondary)
+            Text(profile.name)
+                .font(.headline)
+
+            if let bundleID = profile.bundleIdentifier {
+                Text(bundleID)
+                    .font(.subheadline)
+                    .foregroundColor(.apoyo)
             }
 
-            HStack {
-                if let bundleID = profile.bundleIdentifier {
-                    Text(bundleID)
-                        .font(.subheadline)
-                        .foregroundColor(.secondary)
+            HStack(spacing: 8) {
+                if isExpired {
+                    Etiqueta(texto: "Out of date", color: .mal)
                 }
-                Spacer()
                 if let type = profile.profileType {
-                    Text(type.rawValue.uppercased())
-                        .font(.caption2)
-                        .fontWeight(.semibold)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(Color.secondary.opacity(0.12))
-                        .foregroundColor(.secondary)
-                        .cornerRadius(6)
+                    Etiqueta(texto: LocalizedStringKey(type.rawValue.uppercased()))
                 }
                 if let isTeam = profile.isTeamProfile {
-                    Text(isTeam ? "Xcode Managed" : "Manual")
-                        .font(.caption2)
-                        .fontWeight(.medium)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(isTeam ? Color.blue.opacity(0.12) : Color.purple.opacity(0.12))
-                        .foregroundColor(isTeam ? .blue : .purple)
-                        .cornerRadius(6)
+                    Etiqueta(texto: isTeam ? "Made by Xcode" : "Made by hand")
                 }
             }
 
+            Text(isExpired ? "Expired on \(formatDate(profile.dateExpire))" : "Expires on \(formatDate(profile.dateExpire))")
+                .font(.footnote)
+                .foregroundColor(isExpired ? .mal : .apoyo)
+
             Text(profile.uuid.uuidString)
-                .font(.system(.caption2, design: .monospaced))
-                .foregroundColor(.secondary.opacity(0.8))
+                .font(.system(.caption, design: .monospaced))
+                .foregroundColor(.apoyo)
         }
         .padding(.vertical, 2)
+        .accessibilityElement(children: .combine)
     }
 }

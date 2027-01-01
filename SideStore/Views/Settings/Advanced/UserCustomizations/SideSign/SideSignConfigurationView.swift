@@ -96,12 +96,12 @@ class SideSignConfigurationViewModel: ObservableObject {
         let headers = buildHeadersFromState()
         await SideSignConfigManager.shared.saveConfig(headers)
         updateRawEditableJSON()
-        showToast(text: "Saved SideSign headers successfully.")
+        showToast(text: NSLocalizedString("Saved SideSign headers successfully.", comment: ""))
     }
 
     func saveRawJSON() async {
         guard let data = rawEditableJSON.data(using: .utf8) else {
-            showToast(text: "Encoding Failed", detailText: "Unable to encode JSON as UTF-8.")
+            showToast(text: NSLocalizedString("The JSON couldn't be saved.", comment: ""), detailText: NSLocalizedString("It has characters that can't be written as UTF-8.", comment: ""))
             return
         }
 
@@ -109,9 +109,10 @@ class SideSignConfigurationViewModel: ObservableObject {
             let headers = try JSONDecoder().decode(SideSignHeaders.self, from: data)
             applyHeadersToState(headers)
             await SideSignConfigManager.shared.saveConfig(headers)
-            showToast(text: "SideSign JSON configuration saved successfully!")
+            showToast(text: NSLocalizedString("Saved SideSign headers successfully.", comment: ""))
         } catch {
-            showToast(text: "Invalid JSON Structure", error: error)
+            debugLog("[SideSignConfiguration] Invalid JSON: \(error)")
+            showToast(text: NSLocalizedString("The JSON couldn't be saved.", comment: ""), detailText: NSLocalizedString("A field is missing or something is badly written. Reset to Defaults shows how it should look.", comment: ""))
         }
     }
 
@@ -119,7 +120,7 @@ class SideSignConfigurationViewModel: ObservableObject {
         let headers = SideSignConfigManager.shared.resetToDefaults()
         applyHeadersToState(headers)
         updateRawEditableJSON()
-        showToast(text: "Reset to default SideSign configuration.")
+        showToast(text: NSLocalizedString("The SideSign headers are back to their defaults.", comment: ""))
     }
 
     func importJSON(url: URL) async {
@@ -137,9 +138,9 @@ class SideSignConfigurationViewModel: ObservableObject {
             let headers = try await SideSignConfigManager.shared.importFromFile(url: url)
             applyHeadersToState(headers)
             updateRawEditableJSON()
-            showToast(text: "Imported successfully", detailText: url.lastPathComponent)
+            showToast(text: NSLocalizedString("The configuration was imported.", comment: ""), detailText: url.lastPathComponent)
         } catch {
-            showToast(text: "Import Failed", error: error)
+            showToast(text: NSLocalizedString("The configuration couldn't be imported.", comment: ""), error: error)
         }
     }
 
@@ -150,7 +151,7 @@ class SideSignConfigurationViewModel: ObservableObject {
             try data.write(to: tempURL, options: .atomic)
             return tempURL
         } catch {
-            showToast(text: "Export Failed", error: error)
+            showToast(text: NSLocalizedString("The configuration couldn't be exported.", comment: ""), error: error)
             return nil
         }
     }
@@ -158,7 +159,7 @@ class SideSignConfigurationViewModel: ObservableObject {
     func showToast(text: String, detailText: String? = nil, error: Error? = nil) {
         let toast: ToastView
         if let error = error {
-            toast = ToastView(error: error, opensLog: true)
+            toast = ToastView(error: (error as NSError).withLocalizedTitle(text), opensLog: true)
         } else {
             toast = ToastView(text: text, detailText: detailText)
         }
@@ -312,12 +313,12 @@ struct SideSignConfigurationView: View {
                         HStack {
                             Spacer()
                             Label("Save Overrides", systemImage: "checkmark.circle.fill")
-                                .font(.system(size: 17, weight: .bold))
-                                .foregroundColor(.white)
+                                .font(.body.weight(.bold))
+                                .foregroundColor(.morado)
                             Spacer()
                         }
-                        .frame(height: 50)
-                        .background(Color.accentColor)
+                        .frame(minHeight: 50)
+                        .background(Color.white)
                         .cornerRadius(14)
                     }
                 } else {
@@ -327,12 +328,13 @@ struct SideSignConfigurationView: View {
 
                         VStack(spacing: 12) {
                             TextEditor(text: $viewModel.rawEditableJSON)
-                                .font(.system(size: 12, design: .monospaced))
-                                .foregroundColor(.primary)
+                                .font(.system(.footnote, design: .monospaced))
+                                .foregroundColor(.white)
                                 .frame(minHeight: 320)
                                 .padding(8)
-                                .background(Color.white.opacity(0.06))
+                                .aspectoDeEscribir()
                                 .cornerRadius(10)
+                                .accessibilityLabel(Text("RAW CONFIGURATION JSON"))
 
                             SwiftUI.Button {
                                 Task {
@@ -342,12 +344,12 @@ struct SideSignConfigurationView: View {
                                 HStack {
                                     Spacer()
                                     Label("Save Raw JSON", systemImage: "square.and.arrow.down.fill")
-                                        .font(.system(size: 16, weight: .bold))
-                                        .foregroundColor(.white)
+                                        .font(.callout.weight(.bold))
+                                        .foregroundColor(.morado)
                                     Spacer()
                                 }
-                                .frame(height: 48)
-                                .background(Color.accentColor)
+                                .frame(minHeight: 48)
+                                .background(Color.white)
                                 .cornerRadius(12)
                             }
                             .disabled(viewModel.rawEditableJSON.isEmpty)
@@ -370,7 +372,7 @@ struct SideSignConfigurationView: View {
                             if let topVC = UIApplication.shared.topViewController() {
                                 TVWebFileTransferManager.shared.startImport(
                                     acceptedExtensions: ["json"],
-                                    title: "Import SideSign Config JSON",
+                                    title: NSLocalizedString("Import Config JSON", comment: ""),
                                     presentingVC: topVC
                                 ) { fileURL in
                                     guard let fileURL = fileURL else { return }
@@ -383,15 +385,15 @@ struct SideSignConfigurationView: View {
                         } label: {
                             HStack {
                                 Label("Import Config JSON", systemImage: "square.and.arrow.down")
-                                    .font(.system(size: 16, weight: .bold))
+                                    .font(.callout.weight(.bold))
                                     .foregroundColor(.white)
                                 Spacer()
                                 Image(systemName: "chevron.right")
-                                    .font(.system(size: 14, weight: .semibold))
-                                    .foregroundColor(Color.white.opacity(0.4))
+                                    .font(.footnote.weight(.semibold))
+                                    .foregroundColor(.apoyo)
                             }
                             .padding(.horizontal, 16)
-                            .frame(height: 50)
+                            .frame(minHeight: 50)
                         }
 
                         divider
@@ -405,15 +407,15 @@ struct SideSignConfigurationView: View {
                         } label: {
                             HStack {
                                 Label("Export Config JSON", systemImage: "square.and.arrow.up")
-                                    .font(.system(size: 16, weight: .bold))
+                                    .font(.callout.weight(.bold))
                                     .foregroundColor(.white)
                                 Spacer()
                                 Image(systemName: "chevron.right")
-                                    .font(.system(size: 14, weight: .semibold))
-                                    .foregroundColor(Color.white.opacity(0.4))
+                                    .font(.footnote.weight(.semibold))
+                                    .foregroundColor(.apoyo)
                             }
                             .padding(.horizontal, 16)
-                            .frame(height: 50)
+                            .frame(minHeight: 50)
                         }
 
                         divider
@@ -423,12 +425,12 @@ struct SideSignConfigurationView: View {
                         } label: {
                             HStack {
                                 Label("Reset to Defaults", systemImage: "arrow.circlepath")
-                                    .font(.system(size: 16, weight: .bold))
-                                    .foregroundColor(.red)
+                                    .font(.callout.weight(.bold))
+                                    .foregroundColor(.mal)
                                 Spacer()
                             }
                             .padding(.horizontal, 16)
-                            .frame(height: 50)
+                            .frame(minHeight: 50)
                         }
                         .alert("Reset to Defaults?", isPresented: $showingResetAlert) {
                             SwiftUI.Button("Reset", role: .destructive) {
@@ -478,7 +480,7 @@ struct SideSignConfigurationView: View {
                     }
                 }
             case .failure(let error):
-                viewModel.showToast(text: "File Selection Failed", error: error)
+                viewModel.showToast(text: NSLocalizedString("The configuration couldn't be imported.", comment: ""), error: error)
             }
         }
         #endif
@@ -492,57 +494,60 @@ struct SideSignConfigurationView: View {
         }
     }
 
-    private func sectionHeader(_ title: String) -> some View {
+    private func sectionHeader(_ title: LocalizedStringKey) -> some View {
         Text(title)
-            .font(.system(size: 13, weight: .semibold))
-            .foregroundColor(Color.white.opacity(0.6))
+            .font(.footnote.weight(.semibold))
+            .foregroundColor(.apoyo)
             .padding(.horizontal, 16)
+            .accessibilityAddTraits(.isHeader)
     }
 
     private func headerFieldRow(
-        title: String,
+        title: LocalizedStringKey,
         headerKey: String,
         text: Binding<String>,
         placeholder: String,
         isMultiline: Bool = false
     ) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack {
+            FilaDeFirma {
                 Text(title)
-                    .font(.system(size: 15, weight: .bold))
+                    .font(.subheadline.weight(.bold))
                     .foregroundColor(.white)
-                Spacer()
+            } derecha: {
                 Text(headerKey)
-                    .font(.system(size: 11, design: .monospaced))
-                    .foregroundColor(Color.white.opacity(0.45))
+                    .font(.system(.caption, design: .monospaced))
+                    .foregroundColor(.apoyo)
             }
 
             if isMultiline {
                 #if !os(tvOS)
                 TextEditor(text: text)
-                    .font(.system(size: 12, design: .monospaced))
-                    .foregroundColor(.primary)
+                    .font(.system(.footnote, design: .monospaced))
+                    .foregroundColor(.white)
                     .frame(minHeight: 64)
                     .padding(6)
-                    .background(Color.white.opacity(0.06))
+                    .aspectoDeEscribir()
                     .cornerRadius(8)
+                    .accessibilityLabel(Text(title))
                 #else
                 TextField(placeholder, text: text)
-                    .font(.system(size: 13, design: .monospaced))
-                    .foregroundColor(.primary)
+                    .font(.system(.footnote, design: .monospaced))
                     .padding(8)
-                    .background(Color.white.opacity(0.06))
+                    .aspectoDeEscribir()
                     .cornerRadius(8)
+                    .accessibilityLabel(Text(title))
                 #endif
             } else {
                 TextField(placeholder, text: text)
-                    .font(.system(size: 13, design: .monospaced))
-                    .foregroundColor(.primary)
+                    .font(.system(.footnote, design: .monospaced))
                     .autocapitalization(.none)
                     .disableAutocorrection(true)
                     .padding(8)
-                    .background(Color.white.opacity(0.06))
+                    .frame(minHeight: 44)
+                    .aspectoDeEscribir()
                     .cornerRadius(8)
+                    .accessibilityLabel(Text(title))
             }
         }
         .padding(.horizontal, 16)

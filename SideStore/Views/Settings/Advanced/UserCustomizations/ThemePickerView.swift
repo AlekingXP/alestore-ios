@@ -54,25 +54,25 @@ struct ThemePickerView: View {
     private var previewSection: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("LIVE INTERFACE PREVIEW")
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundColor(Color.white.opacity(0.6))
+                .font(.footnote.weight(.semibold))
+                .foregroundColor(.apoyo)
                 .padding(.horizontal, 16)
             
             VStack(spacing: 16) {
                 HStack {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("AleStore")
-                            .font(.system(size: 18, weight: .bold))
+                        Text(verbatim: "AleStore")
+                            .font(.body.weight(.bold))
                             .foregroundColor(.white)
-                        Text("v0.6.0 • Installed")
-                            .font(.system(size: 13, weight: .medium))
-                            .foregroundColor(Color.white.opacity(0.6))
+                        Text("This is how it looks")
+                            .font(.footnote.weight(.medium))
+                            .foregroundColor(.apoyo)
                     }
                     Spacer()
                     
                     // Mock Pill Button
                     Text("7 DAYS")
-                        .font(.system(size: 13, weight: .bold))
+                        .font(.footnote.weight(.bold))
                         .foregroundColor(.white)
                         .padding(.horizontal, 16)
                         .padding(.vertical, 8)
@@ -94,8 +94,8 @@ struct ThemePickerView: View {
                 
                 HStack {
                     Text("Active Theme Accent")
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundColor(Color.white.opacity(0.7))
+                        .font(.footnote.weight(.medium))
+                        .foregroundColor(.apoyo)
                     Spacer()
                     Circle()
                         .fill(selectedColor)
@@ -112,17 +112,18 @@ struct ThemePickerView: View {
     private var colorWheelSection: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("COLOR SELECTION & WHEEL")
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundColor(Color.white.opacity(0.6))
+                .font(.footnote.weight(.semibold))
+                .foregroundColor(.apoyo)
                 .padding(.horizontal, 16)
 
             VStack(spacing: 0) {
                 HStack {
                     Text("Full Spectrum Color Wheel")
-                        .font(.system(size: 17, weight: .bold))
+                        .font(.body.weight(.bold))
                         .foregroundColor(.white)
+                        .accessibilityHidden(true)
                     Spacer()
-                    ColorPicker("", selection: $selectedColor, supportsOpacity: false)
+                    ColorPicker("Full Spectrum Color Wheel", selection: $selectedColor, supportsOpacity: false)
                         .labelsHidden()
                         .onChange(of: selectedColor) { newColor in
                             let uiColor = UIColor(newColor)
@@ -141,8 +142,8 @@ struct ThemePickerView: View {
     private var presetsSection: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("PRESET THEMES")
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundColor(Color.white.opacity(0.6))
+                .font(.footnote.weight(.semibold))
+                .foregroundColor(.apoyo)
                 .padding(.horizontal, 16)
 
             VStack(spacing: 0) {
@@ -173,27 +174,30 @@ struct ThemePickerView: View {
                                 .stroke(Color.white.opacity(0.3), lineWidth: 1)
                         )
 
-                    Text(preset.name)
-                        .font(.system(size: 16, weight: .semibold))
+                    Text(LocalizedStringKey(preset.name))
+                        .font(.callout.weight(.semibold))
                         .foregroundColor(.white)
                         .padding(.leading, 8)
 
                     Spacer()
 
                     Text(preset.hex)
-                        .font(.system(size: 14, design: .monospaced))
-                        .foregroundColor(Color.white.opacity(0.6))
+                        .font(.system(.footnote, design: .monospaced))
+                        .foregroundColor(.apoyo)
 
                     if isPresetSelected(preset) {
                         Image(systemName: "checkmark")
-                            .font(.system(size: 14, weight: .bold))
-                            .foregroundColor(selectedColor)
+                            .font(.footnote.weight(.bold))
+                            .foregroundColor(.white)
                             .padding(.leading, 8)
+                            .accessibilityHidden(true)
                     }
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 12)
+                .contentShape(Rectangle())
             }
+            .accessibilityAddTraits(isPresetSelected(preset) ? .isSelected : [])
 
             if !isLast {
                 Rectangle()
@@ -211,8 +215,8 @@ struct ThemePickerView: View {
 
         return VStack(alignment: .leading, spacing: 8) {
             Text("PRECISE COLOR METRICS")
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundColor(Color.white.opacity(0.6))
+                .font(.footnote.weight(.semibold))
+                .foregroundColor(.apoyo)
                 .padding(.horizontal, 16)
 
             VStack(spacing: 0) {
@@ -235,8 +239,8 @@ struct ThemePickerView: View {
             HStack {
                 Spacer()
                 Text("Reset to AleStore")
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundColor(.red)
+                    .font(.callout.weight(.semibold))
+                    .foregroundColor(.mal)
                 Spacer()
             }
             .padding(.vertical, 14)
@@ -249,16 +253,18 @@ struct ThemePickerView: View {
         return themeManager.primaryColor.hexString.uppercased() == preset.hex.uppercased()
     }
 
-    private func metricRow(label: String, value: String) -> some View {
-        HStack {
+    private func metricRow(label: LocalizedStringKey, value: String) -> some View {
+        FilaDeFirma {
             Text(label)
-                .font(.system(size: 15, weight: .medium))
-                .foregroundColor(Color.white.opacity(0.8))
-            Spacer()
+                .font(.subheadline.weight(.medium))
+                .foregroundColor(.apoyo)
+        } derecha: {
             Text(value)
-                .font(.system(size: 15, weight: .semibold, design: .monospaced))
+                .font(.system(.subheadline, design: .monospaced).weight(.semibold))
                 .foregroundColor(.white)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
     }

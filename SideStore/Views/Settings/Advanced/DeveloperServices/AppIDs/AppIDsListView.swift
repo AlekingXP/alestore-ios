@@ -34,51 +34,25 @@ struct AppIDsListView: View {
 
     var body: some View {
         List {
-            Section(header: Text("Registered App IDs (\(viewModel.appIDs.count))")) {
+            SeccionDeAjustes(titulo: "Registered App IDs (\(viewModel.appIDs.count))") {
                 if filteredAppIDs.isEmpty {
-                    if viewModel.isLoading {
-                        HStack {
-                            Spacer()
-                            ProgressView()
-                            Spacer()
-                        }
-                        .padding(.vertical, 8)
-                    } else {
-                        Text(searchText.isEmpty ? "No App IDs registered on Developer Portal." : "No matching App IDs found.")
-                            .foregroundColor(.secondary)
-                            .font(.subheadline)
+                    FilaSinLista(cargando: viewModel.isLoading, motivo: viewModel.appIDs.isEmpty ? viewModel.loadErrors[.appIDs] : nil,
+                                 vacia: searchText.isEmpty ? "There are no App IDs in this account." : "No App ID matches the search.") {
+                        await viewModel.fetchAppIDs(presentingViewController: presentingViewController)
                     }
                 } else {
                     ForEach(filteredAppIDs, id: \.identifier) { appID in
                         NavigationLink(destination: AppIDDetailView(appID: appID, viewModel: viewModel, presentingViewController: presentingViewController)) {
                             VStack(alignment: .leading, spacing: 4) {
-                                HStack {
-                                    Text(appID.name.isEmpty ? "App ID" : appID.name)
-                                        .font(.headline)
-                                    Spacer()
-                                    if !appID.features.isEmpty {
-                                        Text("\(appID.features.count) features")
-                                            .font(.caption2)
-                                            .padding(.horizontal, 6)
-                                            .padding(.vertical, 2)
-                                            .background(Color.accentColor.opacity(0.15))
-                                            .foregroundColor(.accentColor)
-                                            .cornerRadius(6)
-                                    }
-                                }
+                                Text(name(of: appID))
+                                    .font(.headline)
                                 Text(appID.bundleIdentifier)
                                     .font(.subheadline)
-                                    .foregroundColor(.secondary)
-                                HStack {
-                                    Text("ID: \(appID.identifier)")
-                                        .font(.caption)
-                                        .foregroundColor(.secondary)
-                                    Spacer()
-                                    if let expiration = appID.expirationDate {
-                                        Text("Expires: \(formatDate(expiration))")
-                                            .font(.caption)
-                                            .foregroundColor(expiration < Date() ? .red : .secondary)
-                                    }
+                                    .foregroundColor(.apoyo)
+                                if let expiration = appID.expirationDate {
+                                    Text(expiration < Date() ? "Expired on \(formatDate(expiration))" : "Expires on \(formatDate(expiration))")
+                                        .font(.footnote)
+                                        .foregroundColor(expiration < Date() ? .mal : .apoyo)
                                 }
                             }
                             .padding(.vertical, 2)
@@ -91,6 +65,7 @@ struct AppIDsListView: View {
                             } label: {
                                 Label("Delete", systemImage: "trash")
                             }
+                            .tint(.borrar)
                         }
                         #endif
                         .contextMenu {
@@ -115,9 +90,12 @@ struct AppIDsListView: View {
         .toolbar {
             ToolbarItem(placement: .navigationBarTrailing) {
                 SwiftUI.Button {
+                    newAppIDName = ""
+                    newAppIDBundleID = ""
                     showRegisterSheet = true
                 } label: {
                     Image(systemName: "plus")
+                        .accessibilityLabel(Text("Register App ID"))
                 }
             }
         }
@@ -125,44 +103,19 @@ struct AppIDsListView: View {
             await viewModel.fetchAppIDs(presentingViewController: presentingViewController, isPullToRefresh: true)
         }
         .sheet(isPresented: $showRegisterSheet) {
-            NavigationView {
-                Form {
-                    Section(header: Text("App ID Information"), footer: Text("Bundle ID must match reverse-DNS format (e.g. com.example.myapp).")) {
-                        TextField("Name (e.g. My App)", text: $newAppIDName)
-                        TextField("Bundle Identifier", text: $newAppIDBundleID)
-                            .autocapitalization(.none)
-                            .disableAutocorrection(true)
-                    }
+            HojaDelPortal(viewModel: viewModel, titulo: "Register App ID", boton: "Register", lista: canRegister, cerrar: { showRegisterSheet = false }, mandar: register) {
+                SeccionDeAjustes(titulo: "App ID Information", nota: viewModel.isPaidAccount ? "The identifier is written like com.example.myapp, and nobody else can be using it."
+                                 : "The identifier is written like com.example.myapp, and nobody else can be using it. A free account can register 10 every 7 days.") {
+                    TextField("Name (e.g. My App)", text: $newAppIDName)
+                    TextField("Bundle Identifier", text: $newAppIDBundleID)
+                        .autocapitalization(.none)
+                        .disableAutocorrection(true)
                 }
-                .navigationTitle("Register App ID")
-                .navigationBarItems(
-                    leading: SwiftUI.Button("Cancel") {
-                        newAppIDName = ""
-                        newAppIDBundleID = ""
-                        showRegisterSheet = false
-                    },
-                    trailing: SwiftUI.Button("Register") {
-                        let name = newAppIDName.trimmingCharacters(in: .whitespacesAndNewlines)
-                        let bundleID = newAppIDBundleID.trimmingCharacters(in: .whitespacesAndNewlines)
-                        guard !name.isEmpty, !bundleID.isEmpty else { return }
-                        Task {
-                            let success = await viewModel.createAppID(name: name, bundleIdentifier: bundleID, presentingViewController: presentingViewController)
-                            if success {
-                                newAppIDName = ""
-                                newAppIDBundleID = ""
-                                showRegisterSheet = false
-                            }
-                        }
-                    }
-                    .disabled(newAppIDName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
-                              newAppIDBundleID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
-                              viewModel.isActionLoading)
-                )
             }
         }
         .alert(isPresented: $showDeleteConfirmation) {
             Alert(
-                title: Text(viewModel.isPaidAccount ? "Delete App ID?" : "Warning: Delete App ID?"),
+                title: Text("Delete App ID?"),
                 message: Text(deleteAlertMessage),
                 primaryButton: .destructive(Text("Delete")) {
                     if let target = appIDToDelete {
@@ -171,36 +124,42 @@ struct AppIDsListView: View {
                         }
                     }
                 },
-                secondaryButton: .cancel()
+                secondaryButton: .cancel(Text("Cancel"))
             )
         }
-        .developerServicesToast(viewModel: viewModel)
+        .pantallaDelPortal(viewModel)
+    }
+
+    private func name(of appID: ALTAppID) -> String {
+        appID.name.isEmpty ? appID.bundleIdentifier : appID.name
+    }
+
+    private var canRegister: Bool {
+        !newAppIDName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !newAppIDBundleID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    private func register() async {
+        let name = newAppIDName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let bundleID = newAppIDBundleID.trimmingCharacters(in: .whitespacesAndNewlines)
+        if await viewModel.createAppID(name: name, bundleIdentifier: bundleID, presentingViewController: presentingViewController) {
+            showRegisterSheet = false
+        }
     }
 
     private var deleteAlertMessage: String {
         guard let appID = appIDToDelete else { return "" }
-        let name = appID.name.isEmpty ? "this App ID" : "'\(appID.name)'"
-        let bundleID = appID.bundleIdentifier.isEmpty ? "" : " (\(appID.bundleIdentifier))"
-
         if viewModel.isPaidAccount {
-            return "Are you sure you want to delete \(name)\(bundleID)? This will also remove any associated provisioning profiles."
+            return String(format: NSLocalizedString("“%@” will be deleted from your Apple account, together with its provisioning profiles.", comment: ""), appID.bundleIdentifier)
         }
 
-        var expiryNotice = "until it expires automatically after the remaining days of its usual 7-day validity."
-        if let expiration = appID.expirationDate {
-            let calendar = Calendar.current
-            let components = calendar.dateComponents([.day], from: Date(), to: expiration)
-            if let days = components.day, days > 0 {
-                expiryNotice = "until it expires automatically in \(days) day\(days == 1 ? "" : "s") (from its usual 7-day validity)."
-            }
-        }
-
-        return "Warning: Deleting \(name)\(bundleID) does not free up an App ID slot.\n\nThis App ID will become reserved and will not be available for use \(expiryNotice)\n\nAre you sure you want to delete it?"
+        let slot = String(format: NSLocalizedString("Deleting “%@” doesn't free up a slot. A free account can register 10 App IDs every 7 days, and this one still counts.", comment: ""), appID.bundleIdentifier)
+        guard let expiration = appID.expirationDate, expiration > Date() else { return slot }
+        return slot + "\n\n" + String(format: NSLocalizedString("You won't be able to use it again until it expires, on %@.", comment: ""), formatDate(expiration))
     }
 
     private func formatDate(_ date: Date) -> String {
         let formatter = DateFormatter()
-        formatter.dateStyle = .short
+        formatter.dateStyle = .medium
         formatter.timeStyle = .none
         return formatter.string(from: date)
     }

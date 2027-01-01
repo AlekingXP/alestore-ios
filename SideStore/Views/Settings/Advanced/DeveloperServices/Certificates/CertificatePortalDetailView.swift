@@ -23,7 +23,7 @@ struct CertificatePortalDetailView: View {
 
     var body: some View {
         List {
-            Section(header: Text("Certificate Details")) {
+            SeccionDeAjustes(titulo: "Certificate Details") {
                 InfoRow(label: "Name", value: certificate.name)
                 InfoRow(label: "Serial Number", value: certificate.serialNumber)
                 if let identifier = certificate.identifier {
@@ -36,7 +36,7 @@ struct CertificatePortalDetailView: View {
                     InfoRow(label: "Type Name", value: typeName)
                 }
                 if let managed = certificate.isManaged {
-                    InfoRow(label: "Managed", value: managed ? "Yes (Xcode Cloud)" : "No")
+                    InfoRow(label: "Managed", value: managed ? NSLocalizedString("Yes, by Xcode Cloud", comment: "") : NSLocalizedString("No", comment: ""))
                 }
                 if let platform = certificate.platform {
                     InfoRow(label: "Platform", value: platform)
@@ -60,21 +60,13 @@ struct CertificatePortalDetailView: View {
                     InfoRow(label: "Team Identifier", value: teamID)
                 }
                 InfoRow(label: "Created Date", value: formatDate(certificate.creationDate))
-                InfoRow(label: "Expiration Date", value: formatDate(certificate.expiryDate), valueColor: isExpired ? .red : .primary)
-                InfoRow(label: "Status", value: isExpired ? "Expired" : "Active", valueColor: isExpired ? .red : .green)
+                InfoRow(label: "Expiration Date", value: formatDate(certificate.expiryDate), valueColor: isExpired ? .mal : .primary)
+                InfoRow(label: "Status", value: isExpired ? NSLocalizedString("Out of date", comment: "") : NSLocalizedString("Valid", comment: ""), valueColor: isExpired ? .mal : .bien)
             }
 
-            Section(footer: Text("Revoking a certificate permanently invalidates it on Apple's servers. Any provisioning profiles tied exclusively to this certificate may need to be re-generated.")) {
-                SwiftUI.Button(role: .destructive) {
+            SeccionDeAjustes(nota: "A revoked certificate never works again: the apps signed with it stop opening, and its profiles have to be made again.") {
+                BotonDeFila(texto: "Revoke Certificate", icono: "trash", color: .mal, trabajando: viewModel.isActionLoading) {
                     showRevokeAlert = true
-                } label: {
-                    HStack {
-                        Spacer()
-                        Image(systemName: "trash")
-                        Text("Revoke Certificate on Portal")
-                            .fontWeight(.semibold)
-                        Spacer()
-                    }
                 }
             }
         }
@@ -83,14 +75,14 @@ struct CertificatePortalDetailView: View {
         #else
         .listStyle(GroupedListStyle())
         #endif
-        .navigationTitle(certificate.name)
+        .navigationTitle(Text(verbatim: certificate.name))
         .refreshable {
             await viewModel.fetchCertificates(presentingViewController: presentingViewController, isPullToRefresh: true)
         }
         .alert(isPresented: $showRevokeAlert) {
             Alert(
                 title: Text("Revoke Certificate?"),
-                message: Text("Are you sure you want to revoke '\(certificate.name)' on the Apple Developer Portal? This action cannot be undone."),
+                message: Text("“\(certificate.name)” will stop working for good, and the apps signed with it will stop opening. This can't be undone."),
                 primaryButton: .destructive(Text("Revoke")) {
                     Task {
                         let success = await viewModel.revokeCertificate(certificate, presentingViewController: presentingViewController)
@@ -99,9 +91,10 @@ struct CertificatePortalDetailView: View {
                         }
                     }
                 },
-                secondaryButton: .cancel()
+                secondaryButton: .cancel(Text("Cancel"))
             )
         }
+        .pantallaDelPortal(viewModel)
     }
 
     private func formatDate(_ date: Date) -> String {

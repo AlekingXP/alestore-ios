@@ -10,14 +10,17 @@ struct MotorDeFirmaView: View
 {
     @State private var usaElAnterior = UserDefaults.standard.usaMotorAnterior
     @State private var informes: [Firma.Informe] = []
-    
+    /// Los intentos que vinieron después y no llegaron a instalarse.
+    @State private var intentos: [Firma.Informe] = []
+
     var body: some View
     {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
+                if !intentos.isEmpty { losIntentos }
                 losInformes
-                
-                SeccionDeFirma(titulo: "ENGINE", nota: "Turn it on only if an app that used to work stops working after signing it again. It applies from the next app you sign.") {
+
+                SeccionDeFirma(titulo: "MOTOR", nota: "Enciéndelo solo si una app que funcionaba deja de hacerlo después de volver a firmarla. Vale desde la próxima app que firmes.") {
                     Toggle(isOn: Binding(
                         get: { usaElAnterior },
                         set: { nuevo in
@@ -26,12 +29,12 @@ struct MotorDeFirmaView: View
                         }
                     )) {
                         VStack(alignment: .leading, spacing: 4) {
-                            Text("Use the previous engine")
-                                .font(.system(size: 17, weight: .bold))
+                            Text("Usar el motor anterior")
+                                .font(.headline)
                                 .foregroundColor(.white)
-                            Text("SideStore's. It drops the permissions you add by hand and puts your signing key inside every app.")
-                                .font(.system(size: 13))
-                                .foregroundColor(Color.white.opacity(0.85))
+                            Text("El de SideStore. Pierde los permisos que añades a mano.")
+                                .font(.subheadline)
+                                .foregroundColor(.apoyo)
                         }
                         .fixedSize(horizontal: false, vertical: true)
                     }
@@ -45,59 +48,77 @@ struct MotorDeFirmaView: View
             .padding(.bottom, 32)
         }
         .background(Color(uiColor: .settingsBackground).ignoresSafeArea())
-        .navigationTitle("App Signing")
+        .navigationTitle("Firma de apps")
         #if !os(tvOS)
         .navigationBarTitleDisplayMode(.large)
         #endif
-        .onAppear { informes = Firma.informes.todos() }
+        .onAppear {
+            informes = Firma.informes.todos()
+            intentos = Firma.informes.pendientes()
+        }
     }
-    
+
+    /// Aparte de los informes: lo que falló no es lo que hay en el iPhone.
+    private var losIntentos: some View
+    {
+        SeccionDeFirma(titulo: "NO LLEGARON A INSTALARSE", nota: "Lo último que se intentó con estas apps. Si ya tenías una instalada, su informe sigue abajo.") {
+            ForEach(intentos) { x in
+                if x.id != intentos.first?.id { RayaDeFirma() }
+                NavigationLink(destination: InformeDeFirmaView(informe: x, esIntento: true)) { fila(x) }
+            }
+        }
+    }
+
     private var losInformes: some View
     {
-        SeccionDeFirma(titulo: "REPORTS") {
+        SeccionDeFirma(titulo: "INFORMES") {
             if informes.isEmpty
             {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("No reports yet")
-                        .font(.system(size: 17, weight: .semibold))
+                    Text("Todavía no hay informes")
+                        .font(.headline)
                         .foregroundColor(.white)
-                    Text("Install an app, or sign one again from My Apps, and what happened will be here.")
-                        .font(.system(size: 15))
-                        .foregroundColor(Color.white.opacity(0.85))
+                    Text("Instala una app, o vuelve a firmar una desde «Mis apps», y aquí estará lo que pasó.")
+                        .font(.subheadline)
+                        .foregroundColor(.apoyo)
                 }
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(16)
             }
             ForEach(informes) { x in
                 if x.id != informes.first?.id { RayaDeFirma() }
-                NavigationLink(destination: InformeDeFirmaView(informe: x)) { fila(x) }
+                NavigationLink(destination: InformeDeFirmaView(informe: x, intento: intentos.first { $0.id == x.id })) { fila(x) }
             }
         }
     }
-    
+
     private func fila(_ x: Firma.Informe) -> some View
     {
         HStack(spacing: 12) {
-            Image(systemName: EstadoDeFirma.icono(x.resumen))
-                .foregroundColor(EstadoDeFirma.color(x.resumen))
-                .frame(width: 24)
-                .accessibilityLabel(Text(EstadoDeFirma.texto(x.resumen)))
+            IconoDeFirma(nombre: EstadoDeFirma.icono(x.resumen), color: EstadoDeFirma.color(x.resumen))
             VStack(alignment: .leading, spacing: 2) {
                 Text(x.app.nombre)
-                    .font(.system(size: 17, weight: .bold))
+                    .font(.headline)
                     .foregroundColor(.white)
-                Text("\(x.app.version), \(x.cuando.formatted(date: .abbreviated, time: .shortened))")
-                    .font(.system(size: 13))
-                    .foregroundColor(Color.white.opacity(0.85))
+                Text(EstadoDeFirma.texto(x.resumen))
+                    .font(.footnote.weight(.semibold))
+                    .foregroundColor(EstadoDeFirma.color(x.resumen))
+                Text([x.app.version, Firma.fecha(x.cuando, conHora: true)].filter { !$0.isEmpty }.joined(separator: ", "))
+                    .font(.footnote)
+                    .foregroundColor(.apoyo)
             }
-            Spacer()
+            .multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
             Image(systemName: "chevron.right")
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundColor(Color.white.opacity(0.4))
+                .font(.footnote.weight(.semibold))
+                .foregroundColor(.apoyo)
                 .accessibilityHidden(true)
         }
         .padding(.horizontal, 16)
+        .padding(.vertical, 12)
         .frame(minHeight: 60)
         .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
     }
 }

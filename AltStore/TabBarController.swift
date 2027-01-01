@@ -93,6 +93,7 @@ final class TabBarController: UITabBarController
         NotificationCenter.default.addObserver(self, selector: #selector(TabBarController.presentSources(_:)), name: AppDelegate.addSourceDeepLinkNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(TabBarController.openErrorLog(_:)), name: ToastView.openErrorLogNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(TabBarController.showSigningNotice(_:)), name: Firma.hayInforme, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(TabBarController.openSigningReport(_:)), name: ToastView.openSigningReportNotification, object: nil)
     }
     
     override func viewDidLoad() 
@@ -203,24 +204,47 @@ private extension TabBarController
         self.select(.settings)
     }
 
-    /// Una app quedó firmada con algo que la persona debe saber. Al tocar el aviso se abre su informe.
+    /// Una app quedó firmada con algo que la persona debe saber. Lo que dice depende de cómo quedó: una revisión que no pasó no es un detalle.
     @objc func showSigningNotice(_ notification: Notification)
     {
         guard let id = notification.object as? String, let informe = Firma.informes.uno(id) else { return }
 
-        let aviso = ToastView(text: String(format: NSLocalizedString("%@ was signed, with something to know", comment: ""), informe.app.nombre),
-                              detailText: NSLocalizedString("Tap to see its report.", comment: ""))
-        aviso.addAction(UIAction { [weak self] _ in
-            guard let self else { return }
-            let suya = NSPredicate(format: "%K == %@", #keyPath(InstalledApp.resignedBundleIdentifier), id)
-            var alFirmar: ((Bool) -> Void)?
-            if let app = InstalledApp.first(satisfying: suya, in: DatabaseManager.shared.viewContext)
-            {
-                alFirmar = { [weak self] originales in self?.signAgain(app, with: informe, originalGroups: originales) }
-            }
-            (self.presentedViewController ?? self).present(InformeDeFirmaView.pantalla(informe, alFirmarOtraVez: alFirmar), animated: true)
-        }, for: .touchUpInside)
+        let que: String
+        switch informe.resumen
+        {
+        case .bloqueado: que = NSLocalizedString("The signature of %@ didn't pass the check", comment: "")
+        case .pendiente: que = NSLocalizedString("%@ was signed, but not everything could be checked", comment: "")
+        case .advertencias, .verificado: que = NSLocalizedString("%@ was signed, with something to know", comment: "")
+        }
+        let aviso = ToastView(text: String(format: que, informe.app.nombre), detailText: NSLocalizedString("Tap to see its report.", comment: ""))
+        aviso.addAction(UIAction { [weak self] _ in self?.showReport(for: id) }, for: .touchUpInside)
         aviso.show(in: self)
+    }
+
+    /// Se tocó un aviso de error que tiene informe.
+    @objc func openSigningReport(_ notification: Notification)
+    {
+        guard let id = notification.object as? String else { return }
+        self.showReport(for: id)
+    }
+
+    /// El informe de lo último que se hizo con una app: el de su intento si no llegó a instalarse, o el de la que está en el teléfono.
+    private func showReport(for id: String)
+    {
+        if let intento = Firma.informes.pendiente(de: id)
+        {
+            (self.presentedViewController ?? self).present(InformeDeFirmaView.pantalla(intento, esIntento: true), animated: true)
+            return
+        }
+        guard let informe = Firma.informes.uno(id) else { return }
+
+        let suya = NSPredicate(format: "%K == %@", #keyPath(InstalledApp.resignedBundleIdentifier), id)
+        var alFirmar: ((Bool) -> Void)?
+        if let app = InstalledApp.first(satisfying: suya, in: DatabaseManager.shared.viewContext)
+        {
+            alFirmar = { [weak self] originales in self?.signAgain(app, with: informe, originalGroups: originales) }
+        }
+        (self.presentedViewController ?? self).present(InformeDeFirmaView.pantalla(informe, alFirmarOtraVez: alFirmar), animated: true)
     }
 
     /// Vuelve a firmar una app con los grupos que su código nombra, desde el informe que abrió el aviso.

@@ -497,11 +497,12 @@ private func fallas(_ r: Firma.Resultado, _ ruta: String) -> [String] { r.partes
     @Test func elQueSeCompartNoLlevaLaCuenta() throws
     {
         let t = try Taller(); defer { t.limpiar() }
-        let texto = String(decoding: try uno(t).saneado(), as: UTF8.self)
-        #expect(!texto.contains("ABCDE12345") && !texto.contains("Apple Development: Prueba"))
-        #expect(texto.contains("group.com.prueba.app.<equipo>") && texto.contains("<titular>"))
+        let x = try uno(t).compartido()
+        let texto = String(decoding: x.json, as: UTF8.self)
+        #expect(!texto.contains("ABCDE12345") && !texto.contains("Apple Development: Prueba") && !x.texto.contains("ABCDE12345"))
+        #expect(texto.contains("group.com.prueba.app.<equipo que firma>") && texto.contains("<titular que firma>"))
         // y se puede leer: es el mismo informe
-        #expect(try Firma.Informe.lector.decode(Firma.Informe.self, from: Data(texto.utf8)).partes.count == 2)
+        #expect(try Firma.Informe.lector.decode(Firma.Informe.self, from: x.json).partes.count == 2)
     }
     
     @Test func loQueDiceElIPhoneTieneCodigo() throws
