@@ -25,11 +25,11 @@ public final class StorageExplorerClipboard: ObservableObject {
     
     public var pasteLabelText: String {
         if copiedURLs.count == 1, let first = copiedURLs.first {
-            return "Paste “\(first.lastPathComponent)”"
+            return String(format: NSLocalizedString("Paste “%@”", comment: ""), first.lastPathComponent)
         } else if copiedURLs.count > 1 {
-            return "Paste \(copiedURLs.count) Items"
+            return String(format: NSLocalizedString("Paste (%lld)", comment: ""), copiedURLs.count)
         }
-        return "Paste"
+        return NSLocalizedString("Paste", comment: "")
     }
     
     public func setCopied(urls: [URL]) {
@@ -174,7 +174,7 @@ public final class StorageExplorerViewModel: ObservableObject {
             }
             #endif
         } catch {}
-        return "Unknown"
+        return NSLocalizedString("Unknown", comment: "")
     }
     
     private var loadTask: Task<Void, Never>?
@@ -313,7 +313,7 @@ public final class StorageExplorerViewModel: ObservableObject {
                 }
             } catch {
                 Task { @MainActor in
-                    self.activeAlert = .error("Failed to delete \(item.name): \(error.localizedDescription)")
+                    self.activeAlert = .error(String(format: NSLocalizedString("“%@” wasn't deleted: %@", comment: ""), item.name, error.localizedDescription))
                 }
             }
         }
@@ -335,7 +335,7 @@ public final class StorageExplorerViewModel: ObservableObject {
                 self.isSelectionMode = false
                 self.loadContents()
                 if !errors.isEmpty {
-                    self.activeAlert = .error("Errors deleting items:\n" + errors.joined(separator: "\n"))
+                    self.activeAlert = .error(NSLocalizedString("These weren't deleted:", comment: "") + "\n" + errors.joined(separator: "\n"))
                 }
             }
         }
@@ -353,7 +353,7 @@ public final class StorageExplorerViewModel: ObservableObject {
                 }
             } catch {
                 Task { @MainActor in
-                    self.activeAlert = .error("Failed to rename \(item.name): \(error.localizedDescription)")
+                    self.activeAlert = .error(String(format: NSLocalizedString("“%@” wasn't renamed: %@", comment: ""), item.name, error.localizedDescription))
                 }
             }
         }
@@ -395,7 +395,7 @@ public final class StorageExplorerViewModel: ObservableObject {
                 self.isSelectionMode = false
                 self.loadContents()
                 if !errors.isEmpty {
-                    self.activeAlert = .error("Errors renaming items:\n" + errors.joined(separator: "\n"))
+                    self.activeAlert = .error(NSLocalizedString("These weren't renamed:", comment: "") + "\n" + errors.joined(separator: "\n"))
                 }
             }
         }
@@ -445,7 +445,7 @@ public final class StorageExplorerViewModel: ObservableObject {
                     self.pendingConflicts = conflicts
                     self.presentNextConflict()
                 } else if !copyErrors.isEmpty {
-                    self.activeAlert = .error("Errors copying items:\n" + copyErrors.joined(separator: "\n"))
+                    self.activeAlert = .error(NSLocalizedString("These weren't copied:", comment: "") + "\n" + copyErrors.joined(separator: "\n"))
                 }
             }
         }
@@ -471,7 +471,7 @@ public final class StorageExplorerViewModel: ObservableObject {
         let destURL = conflict.destinationDirectory.appendingPathComponent(trimmed)
         if FileManager.default.fileExists(atPath: destURL.path) {
             // Name still conflicts!
-            self.activeAlert = .error("A file named “\(trimmed)” already exists in this folder. Please choose a different name.")
+            self.activeAlert = .error(String(format: NSLocalizedString("There is already a “%@” in this folder. Write another name.", comment: ""), trimmed))
             return
         }
         

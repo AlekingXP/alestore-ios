@@ -4,7 +4,7 @@
 En esta app la clave de cada texto es la frase en inglés, y su español está en AltStore/Resources/es.lproj/Localizable.strings. Hay tres formas de que una
 frase salga en inglés sin que nadie se entere, y se buscan las tres:
   - la frase no está en el archivo de español;
-  - va como String y no como clave (`errorMessage = "…"`, `Text(x ? "…" : nombre)`): no se traduce aunque esté;
+  - va como String y no como clave (`errorMessage = "…"`, `Text(x ? "…" : nombre)`, `NSLocalizedString("… \\(nombre)")`): no se traduce aunque esté;
   - está, pero con otro hueco (`%@` donde el código pone un número): el iPhone no la encuentra.
 Y una cuarta, que no es una frase sino un enum: `Text(modo.rawValue)` enseña su valor en inglés. Tiene que ser `Text(LocalizedStringKey(modo.rawValue))`, con cada valor en el archivo de español.
 Además mira el archivo de español: claves repetidas, huecos que no cuadran con los de su frase y rayas largas.
@@ -23,17 +23,7 @@ ESPANOL = "AltStore/Resources/es.lproj/Localizable.strings"
 
 # Lo que ya tiene que estar entero en español.
 LISTAS = [
-    "SideStore/Views/Settings/Advanced/DeveloperServices",
-    "SideStore/Views/Settings/Advanced/UserCustomizations",
-    "SideStore/Views/Settings/Advanced/Profiles",
-    "SideStore/Views/Settings/Advanced/Certificates",
-    "SideStore/Views/Settings/Advanced/Anisette",
-    "SideStore/Views/Settings/Advanced/BackupRestore",
-    "SideStore/Views/Settings/Advanced/CacheMgmt",
-    "SideStore/Views/Settings/Advanced/Connection",
-    "SideStore/Views/Settings/Advanced/JIT",
-    "SideStore/Views/Settings/Advanced/PairingFile",
-    "SideStore/Views/Settings/Advanced/NetworkDiscovery",
+    "SideStore/Views/Settings",
     "SideStore/Views/MyApps",
     "SideStore/Views/Components",
     "SideStore/Handlers/PipelineHandler.swift",
@@ -75,6 +65,11 @@ PERDONADOS = {
     ("PipelineHandler.swift", "\nDid you move to different screen or background after starting the operation?"): "sigue al anterior",
     ("EntitlementsCustomizationCoreView.swift", "Text(entitlement.rawValue"): "la clave del permiso (com.apple…), debajo de su nombre",
     ("AppIDDetailView.swift", "Text(feature.rawValue"): "la clave de la capacidad en el portal, debajo de su nombre",
+    ("HealthCheckView.swift", "Text(iface.type.rawValue"): "el nombre de la red, como Wi-Fi o VPN: lo pone minimuxer",
+    ("HealthCheckViewModel.swift", "Remote Pairing"): "HealthCheckView lo enseña con LocalizedStringKey, y aquí se compara",
+    ("HealthCheckViewModel.swift", "Lockdown"): "como el de arriba",
+    ("HealthCheckViewModel.swift", "Unknown"): "como el de arriba",
+    ("DeveloperOptionsView.swift", "WidgetLogs/\0"): "una ruta",
     ("CertificateExporter.swift", "PRIVATE KEY"): "va en la cabecera del archivo PEM",
     ("CertificatesViewModel.swift", "Certificates"): "es la señal del grupo único: CertGroupHeaderView pone su propio título",
     ("CertificatesView.swift", "AleStore - \0"): "el nombre que se propone: el de la app y el del aparato",
@@ -87,12 +82,15 @@ TECNICAS = {
     ("MachOResourceViewer.swift", "generateDumpText"): "el informe del ejecutable, como el de otool: se copia o se manda a quien lo sabe leer",
     ("PipelineHandler.swift", "requestBackgroundSuspension"): "no la llama nadie: en InstallAppOperation está comentada",
     ("WirelessPairViewModel.swift", "typeBadge"): "no la enseña nadie",
+    ("StorageExplorerViewModel.swift", "id"): "distingue un aviso de otro, no se enseña",
     ("PairingFileManagementViewModel.swift", "id"): "distingue un aviso de otro, no se enseña",
     ("BonjourDiscoveryViewModel.swift", "copyAllResolvedInfo"): "no la llama nadie: lo que se copia sale de copyAsJSON",
     ("BonjourDiscoveryViewModel.swift", "logDetails"): "va al registro",
     ("BonjourDiscoveryViewModel.swift", "decodeDeviceModel"): "modelos de Apple: son nombres propios",
     ("BonjourDiscoveryViewModel.swift", "dnsSDRawRecords"): "los registros DNS tal como los escribe el protocolo",
 }
+# Listas de frases que la pantalla enseña después con LocalizedStringKey: cada una tiene que estar en el archivo de español.
+LISTAS_DE_CLAVES = {("OperationsLoggingControlView.swift", "pipelineStepToggles"), ("OperationsLoggingControlView.swift", "standaloneStepToggles")}
 # Falta su español, y el archivo lo está cambiando otra persona: no hace fallar, pero se dice siempre. Cuando quede libre, se arregla y se quita de aquí.
 EN_OTRAS_MANOS = {
     "PipelineHandler.swift": ["Upload Custom App Icon", "✓ Ready", "Expired", "No Key", "\0 (\0, exp: \0)"],
@@ -231,8 +229,18 @@ def frase(x, clave=False):
 def rangos(archivo, s):
     """Los renglones de las funciones de TECNICAS que están en este archivo."""
     for (a, quien), porque in TECNICAS.items():
-        m = a == os.path.basename(archivo) and re.search(rf"\b(?:func {quien}\b[^{{]*|var {quien}\b[^{{=]*)\{{", s)
-        if m: yield s.count("\n", 0, m.start()) + 1, s.count("\n", 0, salta(s, m.end() - 1)) + 1, porque
+        if a != os.path.basename(archivo): continue
+        for m in re.finditer(rf"\b(?:func {quien}\b[^{{]*|var {quien}\b[^{{=]*)\{{", s): yield s.count("\n", 0, m.start()) + 1, s.count("\n", 0, salta(s, m.end() - 1)) + 1, porque
+
+
+def en_listas(archivo, s, textos):
+    """Las frases de LISTAS_DE_CLAVES son claves, aunque en el código vayan como String."""
+    for a, nombre in LISTAS_DE_CLAVES:
+        m = a == os.path.basename(archivo) and re.search(rf"\blet {nombre}\b[^=]*=\s*\[", s)
+        if not m: continue
+        desde, hasta = s.count("\n", 0, m.start()) + 1, s.count("\n", 0, salta(s, m.end() - 1)) + 1
+        textos = [t._replace(clase="clave") if desde <= t.linea <= hasta and t.clase == "suelto" else t for t in textos]
+    return textos
 
 
 def de_enums(archivo, s):
@@ -259,6 +267,8 @@ def clasifica(T, i, pila, claves):
         if abre == "[" or not quien: continue
         nombre = etiqueta if etiqueta else ("" if cual == 0 else None)
         if quien in claves and nombre in claves[quien]:
+            # aquí el hueco se rellena antes de buscar la clave: el iPhone busca la frase ya con el valor y no está
+            if quien == "NSLocalizedString" and t.huecos: return "suelto", "NSLocalizedString con un valor dentro: va String(format:)"
             return ("clave", quien) if literal(T, desde, i) else ("suelto" if frase(t.valor) else "nada", f"{quien}: mezclada con un valor, deja de ser una clave")
         if quien in NO_SE_VEN or etiqueta in NO_SE_VEN_ETIQUETAS: return "nada", quien
         return ("suelto" if frase(t.valor) else "nada"), f"{quien}({etiqueta + ':' if etiqueta else ''}…)"
@@ -283,6 +293,10 @@ def literal(T, desde, i):
         elif hondo == 0 and x.tipo == "pieza" and x.valor == ":" and len(ramas[-1]) > 0 and j - 1 != desde: ramas.append([])
         else: ramas[-1].append(x)
         j += 1
+    # `a ? "…" : (b ? "…" : "…")`: lo del paréntesis se mira igual
+    dentro = [r for r in ramas if len(ramas) > 1 and len(r) > 2 and r[0].valor == "(" and r[-1].valor == ")"]
+    if not all(literal(r[1:-1], 0, i) for r in dentro): return False
+    ramas = [r for r in ramas if r not in dentro]
     # `x ? "…" : nil`: cuando no hay frase no hay nada que traducir
     return all(len(r) == 1 and (r[0].tipo == "cadena" or r[0].valor == "nil") for r in ramas if r and not (len(ramas) == 1 and etiqueta_sola(r)))
 
@@ -399,7 +413,7 @@ def main():
     for p in toda:
         if p not in mias and p not in solas and not todo: continue
         tecnicos = list(rangos(p, fuentes[p]))
-        for t in textos(de(p), fuentes[p], claves) + de_enums(de(p), fuentes[p]):
+        for t in en_listas(de(p), fuentes[p], textos(de(p), fuentes[p], claves)) + de_enums(de(p), fuentes[p]):
             sitio = f"{t.archivo}:{t.linea}"
             if p in solas:
                 if t.clase != "nada" and frase(t.clave):

@@ -42,7 +42,7 @@ public struct StorageExplorerView: View {
             Section(
                 header: Text("App Storage Containers"),
                 footer: StorageExplorerFooterView(
-                    appStorageUsedString: appStorageUsedString.isEmpty ? "Calculating..." : appStorageUsedString,
+                    appStorageUsedString: appStorageUsedString.isEmpty ? NSLocalizedString("Calculating…", comment: "") : appStorageUsedString,
                     freeHardwareSpaceString: freeHardwareSpaceString,
                     totalHardwareSpaceString: totalHardwareSpaceString
                 )
@@ -88,7 +88,7 @@ public struct StorageExplorerView: View {
             // 1. Private Documents
             if let docsURL = fileManager.urls(for: .documentDirectory, in: .userDomainMask).first {
                 locs.append(StorageLocation(
-                    name: "Private Documents",
+                    name: NSLocalizedString("AleStore's documents", comment: ""),
                     subtitle: docsURL.path,
                     iconName: "folder.badge.gearshape",
                     url: docsURL
@@ -102,7 +102,7 @@ public struct StorageExplorerView: View {
                    !seenGroupPaths.contains(groupURL.path) {
                     seenGroupPaths.insert(groupURL.path)
                     locs.append(StorageLocation(
-                        name: "App Group Container (\(groupID))",
+                        name: String(format: NSLocalizedString("Shared folder (%@)", comment: ""), groupID),
                         subtitle: groupURL.path,
                         iconName: "shippingbox",
                         url: groupURL
@@ -113,7 +113,7 @@ public struct StorageExplorerView: View {
             // 3. App Backups Directory
             if let backupsURL = fileManager.appBackupsDirectory {
                 locs.append(StorageLocation(
-                    name: "App Backups Directory",
+                    name: NSLocalizedString("App backups", comment: ""),
                     subtitle: backupsURL.path,
                     iconName: "archivebox",
                     url: backupsURL
@@ -123,7 +123,7 @@ public struct StorageExplorerView: View {
             // 4. Temporary Directory
             let tmpURL = fileManager.temporaryDirectory
             locs.append(StorageLocation(
-                name: "Temporary Directory (tmp)",
+                name: NSLocalizedString("Temporary files", comment: ""),
                 subtitle: tmpURL.path,
                 iconName: "trash.circle",
                 url: tmpURL
@@ -188,8 +188,8 @@ public struct StorageExplorerView: View {
                 return
             }
             
-            var hwTotalStr = "Unknown"
-            var hwFreeStr = "Unknown"
+            var hwTotalStr = NSLocalizedString("N/A", comment: "")
+            var hwFreeStr = NSLocalizedString("N/A", comment: "")
             #if !os(tvOS)
             do {
                 let values = try fileManager.temporaryDirectory.resourceValues(forKeys: [.volumeTotalCapacityKey, .volumeAvailableCapacityForImportantUsageKey, .volumeAvailableCapacityKey])

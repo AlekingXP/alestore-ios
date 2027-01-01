@@ -24,21 +24,19 @@ public struct DirectoryExplorerView: View {
     private var folderSummaryString: String {
         let items = viewModel.filteredAndSortedItems
         if items.isEmpty {
-            return "0 items (Zero KB)"
+            return NSLocalizedString("Empty Directory", comment: "")
         }
         let folders = items.filter { $0.isDirectory }
         let files = items.filter { !$0.isDirectory }
         let sizeStr = ByteCountFormatter.string(fromByteCount: viewModel.currentFolderSize, countStyle: .file)
         
+        let folderLabel = folders.count == 1 ? NSLocalizedString("1 folder", comment: "") : String(format: NSLocalizedString("%lld folders", comment: ""), folders.count)
+        let fileLabel = files.count == 1 ? NSLocalizedString("1 file", comment: "") : String(format: NSLocalizedString("%lld files", comment: ""), files.count)
         if !folders.isEmpty && !files.isEmpty {
-            let folderLabel = folders.count == 1 ? "1 Folder" : "\(folders.count) Folders"
-            let fileLabel = files.count == 1 ? "1 File" : "\(files.count) Files"
             return "\(folderLabel), \(fileLabel) (\(sizeStr))"
         } else if !folders.isEmpty {
-            let folderLabel = folders.count == 1 ? "1 Folder" : "\(folders.count) Folders"
             return "\(folderLabel) (\(sizeStr))"
         } else {
-            let fileLabel = files.count == 1 ? "1 File" : "\(files.count) Files"
             return "\(fileLabel) (\(sizeStr))"
         }
     }
@@ -319,11 +317,11 @@ private struct SelectionActionBarView: View {
     
     var body: some View {
         let count = selectedURLs.count
-        let copyTitle = count > 0 ? "Copy (\(count))" : "Copy"
-        let renameTitle = count > 0 ? "Rename (\(count))" : "Rename"
-        let deleteTitle = count > 0 ? "Delete (\(count))" : "Delete"
+        let copyTitle: LocalizedStringKey = count > 0 ? "Copy (\(count))" : "Copy"
+        let renameTitle: LocalizedStringKey = count > 0 ? "Rename (\(count))" : "Rename"
+        let deleteTitle: LocalizedStringKey = count > 0 ? "Delete (\(count))" : "Delete"
         let isAllSelected = count > 0 && count == filteredCount
-        let selectTitle = isAllSelected ? "Deselect All" : "Select All"
+        let selectTitle: LocalizedStringKey = isAllSelected ? "Deselect All" : "Select All"
         
         HStack(spacing: 6) {
             SwiftUI.Button {
@@ -419,7 +417,7 @@ private struct BottomInformationBarView: View {
     @State private var freeDiskSpaceString: String = ""
     @State private var isSelectionMode: Bool = false
     @State private var hasCopiedItems: Bool = false
-    @State private var pasteLabelText: String = "Paste"
+    @State private var pasteLabelText: String = ""
     
     var body: some View {
         HStack {
@@ -505,9 +503,9 @@ private struct TrailingToolbarMenuView: View {
                         }
                     } label: {
                         if sortOption == option {
-                            Label("\(option.rawValue) (\(sortAscending ? "Ascending" : "Descending"))", systemImage: sortAscending ? "arrow.up" : "arrow.down")
+                            Label(LocalizedStringKey(option.rawValue), systemImage: sortAscending ? "arrow.up" : "arrow.down")
                         } else {
-                            Text(option.rawValue)
+                            Text(LocalizedStringKey(option.rawValue))
                         }
                     }
                 }
@@ -541,7 +539,7 @@ private struct TrailingToolbarMenuView: View {
                 if !viewModel.isSelectionMode { viewModel.selectedURLs.removeAll() }
             }
             ForEach(StorageSortOption.allCases) { option in
-                SwiftUI.Button("Sort: \(option.rawValue)") {
+                SwiftUI.Button("Sort: \(NSLocalizedString(option.rawValue, comment: ""))") {
                     if viewModel.sortOption == option {
                         viewModel.sortAscending.toggle()
                     } else {
@@ -619,7 +617,7 @@ private struct EmptyAreaContextMenuView: View {
     let clipboard: StorageExplorerClipboard
     
     @State private var hasCopiedItems: Bool = false
-    @State private var pasteLabelText: String = "Paste"
+    @State private var pasteLabelText: String = ""
     
     var body: some View {
         if hasCopiedItems {

@@ -92,9 +92,9 @@ struct DeveloperOptionsView: View {
                         divider
                         
                         #if !os(tvOS)
-                        let title = "Widget Verbose Logging"
+                        let title: LocalizedStringKey = "Widget Verbose Logging"
                         #else
-                        let title = "Top Shelf Verbose Logging"
+                        let title: LocalizedStringKey = "Top Shelf Verbose Logging"
                         #endif
                         toggleRow(title: title, isOn: Binding(
                             get: { isAltWidgetVerboseLoggingEnabled },
@@ -159,9 +159,9 @@ struct DeveloperOptionsView: View {
                 // Section: Widget Options
                 VStack(alignment: .leading, spacing: 8) {
                     #if !os(tvOS)
-                    let title = "WIDGET OPTIONS"
+                    let title: LocalizedStringKey = "WIDGET OPTIONS"
                     #else
-                    let title = "TOP SHELF OPTIONS"
+                    let title: LocalizedStringKey = "TOP SHELF OPTIONS"
                     #endif
                     Text(title)
                         .font(.system(size: 13, weight: .semibold))
@@ -176,9 +176,9 @@ struct DeveloperOptionsView: View {
                                     .foregroundColor(.white)
 
                                 #if !os(tvOS)
-                                let title = "Reload All Widgets"
+                                let title: LocalizedStringKey = "Reload All Widgets"
                                 #else
-                                let title = "Reload Top Shelf"
+                                let title: LocalizedStringKey = "Reload Top Shelf"
                                 #endif
                                 Text(title)
                                     .font(.system(size: 17, weight: .bold))
@@ -198,9 +198,9 @@ struct DeveloperOptionsView: View {
                                     .foregroundColor(.white)
                                 
                                 #if !os(tvOS)
-                                let title = "Rotate Widget Log"
+                                let title: LocalizedStringKey = "Rotate Widget Log"
                                 #else
-                                let title = "Rotate Top Shelf Log"
+                                let title: LocalizedStringKey = "Rotate Top Shelf Log"
                                 #endif
                                 Text(title)
                                     .font(.system(size: 17, weight: .bold))
@@ -626,10 +626,10 @@ struct DeveloperOptionsView: View {
         do {
             let zipPath = try await safeDumpProfiles(docsURL.path)
             let fileName = URL(fileURLWithPath: zipPath).lastPathComponent
-            dumpProfilesAlertMessage = "Profiles saved to:\n\(fileName)"
+            dumpProfilesAlertMessage = String(format: NSLocalizedString("They are in Files, in the AleStore folder: %@", comment: ""), fileName)
             showDumpProfilesAlert = true
         } catch {
-            dumpProfilesAlertMessage = "Failed to dump profiles:\n\(error.localizedDescription)"
+            dumpProfilesAlertMessage = String(format: NSLocalizedString("The profiles couldn't be saved: %@", comment: ""), error.localizedDescription)
             showDumpProfilesAlert = true
         }
     }
@@ -644,7 +644,7 @@ struct DeveloperOptionsView: View {
         }
     }
     
-    private func toggleRow(title: String, isOn: Binding<Bool>) -> some View {
+    private func toggleRow(title: LocalizedStringKey, isOn: Binding<Bool>) -> some View {
         HStack {
             Text(title)
                 .font(.system(size: 17, weight: .bold))
@@ -684,7 +684,7 @@ struct DeveloperOptionsView: View {
                     hoja.popoverPresentationController?.sourceView = top.view
                     top.present(hoja, animated: true)
                     #else
-                    if let base = archivos.first { TVWebFileTransferManager.shared.startExport(fileURL: base, title: "Export Database", presentingVC: top) }
+                    if let base = archivos.first { TVWebFileTransferManager.shared.startExport(fileURL: base, title: NSLocalizedString("Export Database", comment: ""), presentingVC: top) }
                     #endif
                 } catch {
                     debugLog("[DeveloperOptionsView] Export error: \(error)")
@@ -701,7 +701,7 @@ struct DeveloperOptionsView: View {
             do {
                 try await startEMProxy()
                 await MainActor.run {
-                    let toastView = ToastView(text: NSLocalizedString("Started EMProxy", comment: ""), detailText: "EMProxy loopback server is running.")
+                    let toastView = ToastView(text: NSLocalizedString("Started EMProxy", comment: ""), detailText: NSLocalizedString("The WireGuard tunnel works again.", comment: ""))
                     toastView.show(in: top)
                 }
             } catch {
@@ -719,7 +719,7 @@ struct DeveloperOptionsView: View {
             do {
                 try await stopEMProxy()
                 await MainActor.run {
-                    let toastView = ToastView(text: NSLocalizedString("Stopped EMProxy", comment: ""), detailText: "EMProxy loopback server stopped.")
+                    let toastView = ToastView(text: NSLocalizedString("Stopped EMProxy", comment: ""), detailText: NSLocalizedString("Without it AleStore can't install or refresh apps.", comment: ""))
                     toastView.show(in: top)
                 }
             } catch {
@@ -736,10 +736,10 @@ struct DeveloperOptionsView: View {
         let started = BackgroundServiceManager.ensureBackgroundServicesStarted()
         let modeName = UserDefaults.standard.backgroundServiceMode.displayName
         if started {
-            let toastView = ToastView(text: NSLocalizedString("Started Background Service", comment: ""), detailText: "\(modeName) keepalive is running.")
+            let toastView = ToastView(text: NSLocalizedString("Started Background Service", comment: ""), detailText: NSLocalizedString(modeName, comment: ""))
             toastView.show(in: top)
         } else {
-            let toastView = ToastView(text: NSLocalizedString("Background Service Disabled", comment: ""), detailText: "Enable background service in User Customizations.")
+            let toastView = ToastView(text: NSLocalizedString("Background Service Disabled", comment: ""), detailText: NSLocalizedString("Turn it on in Settings › User Customizations.", comment: ""))
             toastView.show(in: top)
         }
     }
@@ -747,7 +747,7 @@ struct DeveloperOptionsView: View {
     private func triggerStopBackgroundService() {
         guard let top = UIApplication.shared.topViewController() else { return }
         BackgroundServiceManager.stop()
-        let toastView = ToastView(text: NSLocalizedString("Stopped Background Service", comment: ""), detailText: "Background keepalive service stopped.")
+        let toastView = ToastView(text: NSLocalizedString("Stopped Background Service", comment: ""), detailText: nil)
         toastView.show(in: top)
     }
     
@@ -755,31 +755,24 @@ struct DeveloperOptionsView: View {
         #if !os(tvOS)
         WidgetCenter.shared.reloadAllTimelines()
         let title = NSLocalizedString("Reloaded All Widgets", comment: "")
-        let detail = "Triggered timeline refresh for all widgets."
         #else
         NotificationCenter.default.post(name: .TVTopShelfItemsDidChange, object: nil)
         let title = NSLocalizedString("Reloaded Top Shelf", comment: "")
-        let detail = "Triggered Top Shelf refresh."
         #endif
         if let top = UIApplication.shared.topViewController() {
-            let toastView = ToastView(text: title, detailText: detail)
+            let toastView = ToastView(text: title, detailText: nil)
             toastView.show(in: top)
         }
     }
     
     private func triggerRotateWidgetLog() {
         guard let top = UIApplication.shared.topViewController() else { return }
-        #if !os(tvOS)
-        let logName = "Widget"
-        #else
-        let logName = "Top Shelf"
-        #endif
         do {
             if let rotatedURL = try WidgetLogManager.rotateLog() {
-                let toastView = ToastView(text: NSLocalizedString("Rotated \(logName) Log", comment: ""), detailText: "Saved to WidgetLogs/\(rotatedURL.lastPathComponent)")
+                let toastView = ToastView(text: NSLocalizedString("New log started", comment: ""), detailText: String(format: NSLocalizedString("The old one is in %@", comment: ""), "WidgetLogs/\(rotatedURL.lastPathComponent)"))
                 toastView.show(in: top)
             } else {
-                let toastView = ToastView(text: NSLocalizedString("\(logName) Log Empty", comment: ""), detailText: "Nothing to rotate.")
+                let toastView = ToastView(text: NSLocalizedString("The log is empty", comment: ""), detailText: nil)
                 toastView.show(in: top)
             }
         } catch {

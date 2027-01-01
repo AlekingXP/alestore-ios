@@ -75,8 +75,8 @@ class ImportAccountAlertController: UIAlertController {
                     let account = try await ImportExport.importAccount(data, filePassword: password)
                     UserDefaults.standard.acctFileChecksum = checksum
                     let toastView = ToastView(
-                        text: NSLocalizedString("Successfully imported '\(account.email)'!", comment: ""),
-                        detailText: "AleStore should be fully operational!"
+                        text: NSLocalizedString("Account imported", comment: ""),
+                        detailText: String(format: NSLocalizedString("AleStore now has the account %@.", comment: ""), account.email)
                     )
                     toastView.show(in: presentingVC)
                 } catch {
