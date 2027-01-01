@@ -524,13 +524,8 @@ extension InstallAppOperationContext
         if v.entera != true { Firma.avisar(app) }
     }
     
-    /// Se activó sin respaldo que devolverle. La firma está bien: es un aviso, no lo que la detiene.
-    func anotarSinRespaldo(app: String)
-    {
-        var x = Firma.Hallazgo("BACKUP-006", detalle: "La app se activó sin sus datos, como recién instalada.")
-        x.gravedad = "aviso"
-        Firma.anotar(en: app) { $0.anotar(x) }
-    }
+    /// Se activó sin respaldo que devolverle.
+    func anotarSinRespaldo(app: String) { Firma.anotar(en: app) { $0.anotar(Firma.Hallazgo("BACKUP-010")) } }
     
     /// Los archivos que no entraron en un respaldo. Van en el informe de la app que vuelve a su sitio, que ya está hecho y sustituye al de antes.
     func anotarFaltas(_ omitidos: [Respaldo.Omitido])

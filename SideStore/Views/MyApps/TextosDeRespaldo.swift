@@ -47,7 +47,7 @@ enum TextosDeRespaldo
     static func sinRespaldo(_ app: String) -> (titulo: String, mensaje: String)
     {
         return (String(format: NSLocalizedString("“%@” came back without its data", comment: ""), app),
-                NSLocalizedString("AleStore didn't find its backup, so the app starts as if it were new. If you exported the backup, touch and hold the app, import it and choose Restore Backup. (BACKUP-006)", comment: ""))
+                NSLocalizedString("AleStore didn't find its backup, so the app starts as if it were new. If you exported the backup, touch and hold the app, import it and choose Restore Backup. (BACKUP-010)", comment: ""))
     }
 
     /// `incompleto`: falta algo que la app puede necesitar. Eso no se dice de pasada.

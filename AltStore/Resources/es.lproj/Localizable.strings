@@ -2435,7 +2435,7 @@
 "It was made before AleStore kept a record of each backup, so there is nothing to compare it with. You can still use it. If something is missing in the app afterwards, it was not in the backup." = "Se hizo antes de que AleStore apuntara cada respaldo, así que no hay con qué compararlo. Puedes usarlo igual. Si después falta algo en la app, no estaba en el respaldo.";
 "Use This Backup" = "Usar este respaldo";
 "“%@” came back without its data" = "«%@» volvió sin sus datos";
-"AleStore didn't find its backup, so the app starts as if it were new. If you exported the backup, touch and hold the app, import it and choose Restore Backup. (BACKUP-006)" = "AleStore no encontró su respaldo, y la app empieza como si fuera nueva. Si exportaste el respaldo, mantén el dedo sobre la app, impórtalo y toca «Restaurar respaldo». (BACKUP-006)";
+"AleStore didn't find its backup, so the app starts as if it were new. If you exported the backup, touch and hold the app, import it and choose Restore Backup. (BACKUP-010)" = "AleStore no encontró su respaldo, y la app empieza como si fuera nueva. Si exportaste el respaldo, mantén el dedo sobre la app, impórtalo y toca «Restaurar respaldo». (BACKUP-010)";
 "Compressing the backup of “%@”" = "Comprimiendo el respaldo de «%@»";
 "If it is large, it can take several minutes. Keep AleStore open." = "Si es grande, puede tardar varios minutos. No cierres AleStore.";
 "This backup doesn't fit in a ZIP: it is over 4 GB or has too many files. Export it as a folder instead." = "Este respaldo no cabe en un ZIP: pasa de 4 GB o tiene demasiados archivos. Expórtalo como carpeta.";

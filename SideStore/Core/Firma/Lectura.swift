@@ -291,9 +291,9 @@ extension Firma.Lectura
             else { juntos[i].detalles.append((que, [h.parte])) }
         }
 
-        let peso = { (h: Firma.Hallazgo) in Firma.bloquea(h) ? 0 : ["grave": 1, "aviso": 2][h.gravedad] ?? 3 }
+        let peso = { (h: Firma.Hallazgo) in Firma.bloquea(h.codigo) ? 0 : ["grave": 1, "aviso": 2][h.gravedad] ?? 3 }
         return juntos.enumerated().sorted { (peso($0.element.primero), $0.offset) < (peso($1.element.primero), $1.offset) }.map { _, a in
-            Aviso(codigo: a.primero.codigo, gravedad: a.primero.gravedad, bloquea: Firma.bloquea(a.primero), que: a.primero.usuario, quien: self.quien(a.primero.codigo),
+            Aviso(codigo: a.primero.codigo, gravedad: a.primero.gravedad, bloquea: Firma.bloquea(a.primero.codigo), que: a.primero.usuario, quien: self.quien(a.primero.codigo),
                   queHacer: a.primero.recomendacion, detalles: a.detalles.map(self.escrito))
         }
     }

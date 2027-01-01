@@ -42,7 +42,7 @@ extension MyAppsViewController
     {
         let leer = { (installedApp.name, installedApp.resignedBundleIdentifier) }
         let (nombre, id) = installedApp.managedObjectContext?.performAndWait(leer) ?? leer()
-        guard let informe = Firma.informes.uno(id), informe.hallazgos.contains(where: { $0.codigo == "BACKUP-006" }) else { return }
+        guard let informe = Firma.informes.uno(id), informe.hallazgos.contains(where: { $0.codigo == "BACKUP-010" }) else { return }
 
         let texto = TextosDeRespaldo.sinRespaldo(nombre)
         DispatchQueue.main.async {
