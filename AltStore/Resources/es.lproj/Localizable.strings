@@ -1629,6 +1629,133 @@
 "No Signing Certificates" = "No hay certificados para firmar";
 "No valid signing certificates with private keys were found locally. Please import or create a certificate in Settings -> Certificates first." = "Ningún certificado de este aparato tiene su llave. Crea o importa uno en Ajustes › Certificados.";
 
+/* Ajustes › Datos de Anisette: con qué datos se presenta este aparato ante Apple */
+"Client Config" = "Datos de Anisette";
+"PRIMARY CLIENT HEADERS" = "LO QUE DICE AL ENTRAR";
+"Client Info" = "Aparato y sistema";
+"DEVICE & IDENTITY" = "APARATO E IDENTIDAD";
+"Device Identifier" = "Identificador del aparato";
+"The one AleStore makes" = "El que hace AleStore";
+"Local User ID" = "ID del usuario local";
+"Routing Info" = "Datos de ruta";
+"ENVIRONMENT & LOCALIZATION" = "IDIOMA Y VERSIÓN";
+"Locale" = "Idioma y región";
+"Time Zone" = "Zona horaria";
+"Xcode Version" = "Versión de Xcode";
+"DYNAMIC CRYPTOGRAPHIC TOKENS" = "LO QUE CAMBIA CADA VEZ";
+"One-Time Password (OTP)" = "Clave de un solo uso (OTP)";
+"Signed HMAC token dynamically calculated by ADI engine per request" = "Se calcula otra para cada petición";
+"Hardware identifier computed from adi.pb and device identity" = "Sale de adi.pb y de la identidad del aparato";
+"Client Time" = "Hora del aparato";
+"ISO8601 UTC timestamp locked to OTP generation time" = "La hora en que se hizo la clave de un solo uso";
+"REMOTE SERVER SYNC" = "DATOS DEL SERVIDOR";
+"Remote Server Sync" = "Datos del servidor";
+"Server: %@" = "Servidor: %@";
+"Fetch" = "Traer";
+"Copied" = "Copiado";
+"These headers identify your device to Apple and carry a one-time password." = "Estos encabezados identifican tu aparato ante Apple y llevan una clave de un solo uso.";
+"Save as Overrides" = "Usar los del servidor";
+"This will restore the client headers to the default recommended values." = "Los encabezados de Anisette vuelven a los recomendados.";
+"The configuration was saved." = "Configuración guardada";
+"The Anisette headers are back to their defaults." = "Los encabezados volvieron a los recomendados";
+"There is no Anisette server chosen. Pick one in Settings › Anisette Servers." = "No hay un servidor de Anisette elegido. Elige uno en Ajustes › Servidores Anisette.";
+"The server answered something that AleStore doesn't understand. Pick another one in Settings › Anisette Servers." = "El servidor contestó algo que AleStore no entiende. Elige otro en Ajustes › Servidores Anisette.";
+"The server's headers are here." = "Llegaron los encabezados del servidor";
+"The server's headers couldn't be fetched." = "No se pudieron traer los encabezados del servidor";
+"There are no headers from the server yet." = "Todavía no hay encabezados del servidor";
+"Tap Fetch first." = "Toca «Traer» primero.";
+"AleStore uses the server's headers now." = "AleStore ya usa los encabezados del servidor";
+
+/* Ajustes › Respaldar y restaurar: la cuenta y el certificado en un archivo */
+"ACCOUNT AND CERTIFICATE" = "CUENTA Y CERTIFICADO";
+"Export Account" = "Exportar cuenta";
+"The file carries the email of your Apple account, your signing key and the identity of this device. Only this password protects it, and AleStore cannot recover it: use at least 8 characters." = "El archivo lleva el correo de tu cuenta de Apple, la llave con que firmas y la identidad de este aparato. Solo esta clave lo protege, y AleStore no la puede recuperar: usa al menos 8 caracteres.";
+"The password needs at least 8 characters." = "La clave tiene que tener al menos 8 caracteres.";
+"The two passwords are not the same." = "Las dos claves no son iguales.";
+"Do not use your Apple account password: whoever gets the file could try it." = "No uses la clave de tu cuenta de Apple: quien consiga el archivo podría probarla.";
+"The account was not exported" = "La cuenta no se exportó";
+"The account was not imported" = "La cuenta no se importó";
+"Account imported" = "Cuenta importada";
+"AleStore now has the account %@." = "AleStore ya tiene la cuenta %@.";
+"Decrypt Backup" = "Abrir el archivo";
+"Decrypt" = "Abrir";
+"Enter the password used to encrypt this backup file." = "Escribe la clave que le pusiste al archivo cuando lo exportaste.";
+"Apple ID Password" = "Clave de tu cuenta de Apple";
+"Sign In" = "Entrar";
+"Please enter Apple ID password for %@ to complete sign-in." = "El archivo no lleva la clave de %@. Escríbela para terminar de entrar.";
+"Please enter your Apple ID password to complete sign-in." = "El archivo no lleva la clave de tu cuenta de Apple. Escríbela para terminar de entrar.";
+"Import File" = "Importar archivo";
+"SOURCES DATA" = "FUENTES";
+"Import Sources" = "Importar fuentes";
+"Export Sources" = "Exportar fuentes";
+
+/* Ajustes › Apps guardadas */
+"Cache Management" = "Apps guardadas";
+"Loading Cache..." = "Buscando las apps guardadas…";
+"Internal App Cache" = "Guardadas en AleStore";
+"Cached unzipped app bundles stored in AleStore's private container. These are used during automatic background refreshes and resigns." = "Una copia de cada app, para renovarla o volver a firmarla sin descargarla otra vez.";
+"No cached internal apps." = "No hay apps guardadas.";
+"Exported Resigned Apps" = "Exportadas a Archivos";
+"Copies of signed app bundles exported to your Documents folder. These can be shared or retrieved via the Files app." = "Copias ya firmadas que dejaste en la app Archivos. Desde ahí se pueden compartir.";
+"No exported resigned apps." = "No hay apps exportadas.";
+"Delete Cached App?" = "¿Borrar la copia guardada?";
+"If deleted, AleStore will require the original IPA file during reinstall, backup, resign, or refresh procedures. Are you sure you want to delete the cached app bundle for “%@” ?" = "Sin la copia de «%@», AleStore te pedirá su archivo IPA para reinstalarla, respaldarla, volver a firmarla o renovarla. La app instalada no se borra.";
+"Export/Share" = "Compartir";
+"Delete Cache" = "Borrar la copia";
+
+/* Ajustes › Conexión: cómo llega AleStore al iPhone */
+"Use Local VPN" = "Usar la VPN local";
+"Auto Discovered from network" = "Lo que encontró AleStore";
+"Tunnel IP" = "IP del túnel";
+"Device IP" = "IP del aparato";
+"RemotePair Port" = "Puerto de emparejamiento";
+"Reachable" = "Contesta";
+"User Configuration" = "Ponerlo a mano";
+"Note: " = "Nota: ";
+"'Device IP' and 'RemotePair Port' are optional and if specified should match exactly as in the target VPN's config or Leave empty to prefer auto-discovery/default port %@." = "No hace falta llenarlos: AleStore los busca, y si no encuentra el puerto usa el %@. Si los escribes, tienen que ser los mismos que en tu VPN.";
+"Remote Endpoint" = "Aparato en la red";
+"'Device IP' is mandatory. 'RemotePair Port' is optional (prefers auto-discovery or default %@." = "La IP del aparato es obligatoria. El puerto no: AleStore lo busca, y si no lo encuentra usa el %@.";
+"Bind Host / IP" = "IP del servidor";
+"Bind Port" = "Puerto del servidor";
+"WireGuard Server Parameters" = "Servidor del túnel (WireGuard)";
+"Configures the local UDP loopback host and port bound by EMProxy." = "En qué dirección de este iPhone espera EMProxy a WireGuard.";
+"Invalid Configuration" = "Hay algo que corregir";
+"Changes saved" = "Cambios guardados";
+"The device's IP is IPv6. To use it, turn on Accept IPv6 in Settings › Developer Options." = "La IP del aparato es IPv6. Para usarla, enciende «Aceptar IPv6» en Ajustes › Opciones de desarrollo.";
+"The device's IP is badly written. Check it." = "La IP del aparato está mal escrita. Revísala.";
+"Without the local VPN, the device's IP is needed. Write it." = "Sin la VPN local hace falta la IP del aparato. Escríbela.";
+"The pairing port goes from 1 to 65535. Leave it empty and AleStore will look for it." = "El puerto de emparejamiento va de 1 a 65535. Si lo dejas vacío, AleStore lo busca.";
+"The tunnel server's IP is missing. Write it." = "Falta la IP del servidor del túnel. Escríbela.";
+"The tunnel server's IP is IPv6. To use it, turn on Accept IPv6 in Settings › Developer Options." = "La IP del servidor del túnel es IPv6. Para usarla, enciende «Aceptar IPv6» en Ajustes › Opciones de desarrollo.";
+"The tunnel server's IP is badly written. Check it." = "La IP del servidor del túnel está mal escrita. Revísala.";
+"The tunnel server's port goes from 1 to 65535." = "El puerto del servidor del túnel va de 1 a 65535.";
+
+/* Ajustes › SideJITServer */
+"Enable SideJITServer" = "Usar SideJITServer";
+"Required for JIT on iOS 17+" = "Hace falta para JIT en iOS 17 o más nuevo";
+"Connection Status" = "Conexión";
+"Ready (%lld ms)" = "Lista (%lld ms)";
+"Looking on the network…" = "Buscando en la red…";
+"Looking for it…" = "Buscándola…";
+"Checking the connection…" = "Comprobando la conexión…";
+"It isn't answering" = "No contesta";
+"Resolved Address" = "Dirección";
+"Copy Address" = "Copiar la dirección";
+"Resolution Mode" = "Cómo se encuentra";
+"Auto (Bonjour mDNS)" = "Sola, por Bonjour";
+"Manual Override" = "Escrita a mano";
+"Server Address" = "Dirección del servidor";
+"Leave empty to automatically discover SideJITServer on your local network via Bonjour." = "Déjala vacía para que AleStore busque SideJITServer en tu red.";
+"Diagnostics & Tools" = "Comprobar";
+"Test Connection (Ping)" = "Probar la conexión";
+"Refresh Device Cache (/re/)" = "Actualizar los aparatos (/re/)";
+"Check Version Info (/ver/)" = "Ver su versión (/ver/)";
+"Latest Server Response" = "Última respuesta del servidor";
+"Copy Response" = "Copiar la respuesta";
+"SideJITServer attaches Apple's debugserver service on macOS to running apps on iOS 17+ over local Wi-Fi or USB." = "SideJITServer corre en una Mac y conecta el depurador de Apple con una app abierta en iOS 17 o más nuevo, por Wi-Fi o por cable.";
+"When AleStore triggers JIT, SideJITServer sends the debug attach signal and enables Just-In-Time execution instantly." = "Cuando pides JIT en AleStore, SideJITServer lo activa en esa app.";
+"Copied to Clipboard" = "Copiado";
+
 /* Firma de apps. Las pantallas del informe van solo en español: aquí queda lo que usan las demás */
 "App Signing" = "Firma de apps";
 "Signing Report" = "Informe de firma";

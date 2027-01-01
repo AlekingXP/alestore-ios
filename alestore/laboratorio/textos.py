@@ -27,6 +27,11 @@ LISTAS = [
     "SideStore/Views/Settings/Advanced/UserCustomizations",
     "SideStore/Views/Settings/Advanced/Profiles",
     "SideStore/Views/Settings/Advanced/Certificates",
+    "SideStore/Views/Settings/Advanced/Anisette",
+    "SideStore/Views/Settings/Advanced/BackupRestore",
+    "SideStore/Views/Settings/Advanced/CacheMgmt",
+    "SideStore/Views/Settings/Advanced/Connection",
+    "SideStore/Views/Settings/Advanced/JIT",
     "SideStore/Views/MyApps",
     "SideStore/Views/Components",
     "SideStore/Handlers/PipelineHandler.swift",
@@ -48,11 +53,11 @@ NO_SE_VEN = set("""debugLog verboseLog print NSLog log fatalError precondition p
     appendingPathComponent appendingPathExtension hasPrefix hasSuffix contains range replacingOccurrences components split joined firstIndex index Regex NSRegularExpression string bool integer object data
     set removeObject value setValue register dequeueReusableCell instantiateViewController performSegue URL Bundle Color UIColor removingPercentEncoding trimmingCharacters CharacterSet folding
     addingTimeInterval Logger OSLog DispatchQueue signpost withIdentifier TemporaryFile invalidParameters""".split())
-NO_SE_VEN_ETIQUETAS = set("""systemName systemImage image icon named forKey identifier withIdentifier key domain separator with withReuseIdentifier keyPath ofType forResource withExtension comment category subsystem
+NO_SE_VEN_ETIQUETAS = set("""systemName systemImage image icon named forKey forKeys identifier withIdentifier key domain separator with withReuseIdentifier keyPath ofType forResource withExtension comment category subsystem
     of options label qos specifier table tableName rawValue extension fileExtension mimeType dateFormat id file function headerKey verbatim""".split())
 # Un identificador, una ruta, un dominio o una sola palabra en minúsculas: no es una frase para una persona.
 # En una clave, una palabra en mayúsculas es un título de sección: ahí sí cuenta.
-NO_ES_FRASE = re.compile(r"^(?:[a-z0-9_.\-/:%?&=+*#@\\]+|(?P<titulo>[A-Z0-9_\-.]+)|[a-z]+(?:[A-Z][a-z0-9]*)+|[A-Z][a-z0-9]+(?:[A-Z][A-Za-z0-9]*)+|[A-Z]{2,}[a-z]\w*|\W+|https?://\S+|-----BEGIN .*|\s*-----END .*|\S+\.(?:plist|xml|p12|cer|mobileprovision|ipa|json|txt|zip|conf|appex|app|framework|dylib))$", re.S)
+NO_ES_FRASE = re.compile(r"^(?:[a-z]{2}_[A-Z]{2}|[a-z0-9_.\-/:%?&=+*#@\\]+|(?P<titulo>[A-Z0-9_\-.]+)|[a-z]+(?:[A-Z][a-z0-9]*)+|[A-Z][a-z0-9]+(?:[A-Z][A-Za-z0-9]*)+|[A-Z]{2,}[a-z]\w*|\W+|https?://\S+|-----BEGIN .*|\s*-----END .*|\S+\.(?:plist|xml|p12|cer|mobileprovision|ipa|json|txt|zip|conf|appex|app|framework|dylib))$", re.S)
 HUECO = re.compile(r"%(?:\d+\$)?[-+ 0#]*\d*(?:\.\d+)?(?:ll|l|h|q|z)?[@dDuUxXoOfFeEgGcCsSpaA]")
 INGLES = re.compile(r"\b(?:the|and|with|your|you|this|that|from|not|for|are|was|were|will|can|cannot|failed|signing|signed|app's|apps? (?:is|was|are)|report|tap|install(?:ed)?|kept|group name|unknown|error)\b", re.I)
 
@@ -69,6 +74,8 @@ PERDONADOS = {
     ("CertificateExporter.swift", "PRIVATE KEY"): "va en la cabecera del archivo PEM",
     ("CertificatesViewModel.swift", "Certificates"): "es la señal del grupo único: CertGroupHeaderView pone su propio título",
     ("CertificatesView.swift", "AleStore - \0"): "el nombre que se propone: el de la app y el del aparato",
+    ("SideJITServerConfigView.swift", "Invalid URL"): "el motivo de .disconnected no se enseña: sale «No contesta»",
+    ("SideJITServerConfigView.swift", "<binary data>"): "ocupa el sitio de la respuesta cruda del servidor",
 }
 # Funciones enteras que escriben para quien desarrolla, por el archivo y su nombre.
 TECNICAS = {
@@ -233,6 +240,7 @@ def clasifica(T, i, pila, claves):
     if v(antes) in ("==", "!=", "~=", "case", "#selector", "@available") or v(despues) in ("==", "!="): return "nada", "se compara"
     if v(antes) == "=" and i > 2 and v(T[i - 3]) == "case": return "nada", "valor de un caso"
     if pila and pila[-1][0] == "[" and v(despues) == ":": return "nada", "clave de un diccionario"
+    if v(despues) == "." and i + 2 < len(T) and v(T[i + 2]) == "contains": return "nada", "los caracteres que se dejan escribir"
     # el argumento donde está, aunque vaya dentro de una lista o de un paréntesis suelto
     for abre, quien, etiqueta, cual, desde in reversed(pila):
         if abre == "{": break

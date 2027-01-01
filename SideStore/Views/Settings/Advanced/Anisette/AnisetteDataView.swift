@@ -94,12 +94,12 @@ class AnisetteDataViewModel: ObservableObject {
         )
         await AnisetteConfigManager.shared.saveConfig(config)
         updateRawEditableJSON()
-        showToast(text: "Saved configuration successfully.")
+        showToast(text: NSLocalizedString("The configuration was saved.", comment: ""))
     }
     
     func saveRawJSON() async {
         guard let data = rawEditableJSON.data(using: .utf8) else {
-            showToast(text: "Encoding Failed", detailText: "Unable to encode JSON as UTF-8.")
+            showToast(text: NSLocalizedString("The JSON couldn't be saved.", comment: ""), detailText: NSLocalizedString("It has characters that can't be written as UTF-8.", comment: ""))
             return
         }
         
@@ -117,9 +117,9 @@ class AnisetteDataViewModel: ObservableObject {
             customXcodeVersion = config.customXcodeVersion ?? ""
             
             await AnisetteConfigManager.shared.saveConfig(config)
-            showToast(text: "JSON configuration saved successfully!")
+            showToast(text: NSLocalizedString("The configuration was saved.", comment: ""))
         } catch {
-            showToast(text: "Invalid JSON Structure", error: error)
+            showToast(text: NSLocalizedString("The JSON couldn't be saved.", comment: ""), detailText: NSLocalizedString("A field is missing or something is badly written. Reset to Defaults shows how it should look.", comment: ""))
         }
     }
     
@@ -136,7 +136,7 @@ class AnisetteDataViewModel: ObservableObject {
         customXcodeVersion = ""
         updateRawEditableJSON()
         await save()
-        showToast(text: "Reset to default configuration.")
+        showToast(text: NSLocalizedString("The Anisette headers are back to their defaults.", comment: ""))
     }
     
     func importJSON(url: URL) async {
@@ -162,9 +162,9 @@ class AnisetteDataViewModel: ObservableObject {
             customRoutingInfo = config.customRoutingInfo ?? ""
             customXcodeVersion = config.customXcodeVersion ?? ""
             updateRawEditableJSON()
-            showToast(text: "Imported successfully", detailText: url.lastPathComponent)
+            showToast(text: NSLocalizedString("The configuration was imported.", comment: ""), detailText: url.lastPathComponent)
         } catch {
-            showToast(text: "Import Failed", error: error)
+            showToast(text: NSLocalizedString("The configuration couldn't be imported.", comment: ""), error: error)
         }
     }
     
@@ -173,7 +173,7 @@ class AnisetteDataViewModel: ObservableObject {
         do {
             return try ArchivoParaCompartir.crear(data, nombre: "anisette-config.json")
         } catch {
-            showToast(text: "Export Failed", error: error)
+            showToast(text: NSLocalizedString("The configuration couldn't be exported.", comment: ""), error: error)
             return nil
         }
     }
@@ -185,7 +185,7 @@ class AnisetteDataViewModel: ObservableObject {
         do {
             let activeServer = UserDefaults.standard.menuAnisetteURL
             guard !activeServer.isEmpty, let url = URL(string: activeServer) else {
-                throw NSError(domain: "AnisetteDataViewModel", code: -1, userInfo: [NSLocalizedDescriptionKey: "No active anisette server URL configured."])
+                throw NSError(domain: "AnisetteDataViewModel", code: -1, userInfo: [NSLocalizedDescriptionKey: NSLocalizedString("There is no Anisette server chosen. Pick one in Settings › Anisette Servers.", comment: "")])
             }
             
             let clientInfoURL = url.appendingPathComponent("v3").appendingPathComponent("client_info")
@@ -194,7 +194,7 @@ class AnisetteDataViewModel: ObservableObject {
             
             let (data, _) = try await URLSession.shared.data(for: request)
             guard let json = try JSONSerialization.jsonObject(with: data) as? [String: String] else {
-                throw NSError(domain: "AnisetteDataViewModel", code: -2, userInfo: [NSLocalizedDescriptionKey: "Server response is not a valid JSON."])
+                throw NSError(domain: "AnisetteDataViewModel", code: -2, userInfo: [NSLocalizedDescriptionKey: NSLocalizedString("The server answered something that AleStore doesn't understand. Pick another one in Settings › Anisette Servers.", comment: "")])
             }
             
             await AnisetteConfigManager.shared.saveServerHeaders(json)
@@ -205,16 +205,16 @@ class AnisetteDataViewModel: ObservableObject {
                 serverReturnedHeadersJSON = str
             }
             
-            showToast(text: "Fetched server config!", detailText: url.host)
+            showToast(text: NSLocalizedString("The server's headers are here.", comment: ""), detailText: url.host)
         } catch {
-            showToast(text: "Fetch Failed", error: error)
+            showToast(text: NSLocalizedString("The server's headers couldn't be fetched.", comment: ""), error: error)
         }
     }
     
     func loadServerHeadersIntoOverrides() async {
         let serverHeaders = await AnisetteConfigManager.shared.loadServerHeaders()
         guard !serverHeaders.isEmpty else {
-            showToast(text: "No fetched headers found", detailText: "Fetch from server first.")
+            showToast(text: NSLocalizedString("There are no headers from the server yet.", comment: ""), detailText: NSLocalizedString("Tap Fetch first.", comment: ""))
             return
         }
         
@@ -256,7 +256,7 @@ class AnisetteDataViewModel: ObservableObject {
         }
         
         await save()
-        showToast(text: "Loaded fetched data into overrides!")
+        showToast(text: NSLocalizedString("AleStore uses the server's headers now.", comment: ""))
     }
     
     func showToast(text: String, detailText: String? = nil, error: Error? = nil) {
@@ -331,7 +331,7 @@ struct AnisetteDataView: View {
                                 title: "Device Identifier",
                                 headerKey: "X-Mme-Device-Id",
                                 text: $viewModel.customDeviceID,
-                                placeholder: "System Generated Device UUID"
+                                placeholder: NSLocalizedString("The one AleStore makes", comment: "")
                             )
                             
                             divider
@@ -383,7 +383,7 @@ struct AnisetteDataView: View {
                                 title: "Time Zone",
                                 headerKey: "X-Apple-I-TimeZone",
                                 text: $viewModel.customTimeZone,
-                                placeholder: "e.g. UTC, EDT",
+                                placeholder: "UTC",
                                 autocapitalization: .allCharacters
                             )
                             
@@ -496,7 +496,7 @@ struct AnisetteDataView: View {
                             DisclosureGroup(isExpanded: $showingServerHeaders) {
                                 VStack(alignment: .leading, spacing: 10) {
                                     HStack {
-                                        Text("Server: \(URL(string: UserDefaults.standard.menuAnisetteURL)?.host ?? "Active Server")")
+                                        Text("Server: \(URL(string: UserDefaults.standard.menuAnisetteURL)?.host ?? "")")
                                             .font(.caption)
                                             .foregroundColor(Color.white.opacity(0.85))
                                         Spacer()
@@ -591,7 +591,7 @@ struct AnisetteDataView: View {
                             if let topVC = UIApplication.shared.topViewController() {
                                 TVWebFileTransferManager.shared.startImport(
                                     acceptedExtensions: ["json"],
-                                    title: "Import Anisette Client Config JSON",
+                                    title: NSLocalizedString("Import Config JSON", comment: ""),
                                     presentingVC: topVC
                                 ) { fileURL in
                                     guard let fileURL = fileURL else { return }
@@ -700,7 +700,7 @@ struct AnisetteDataView: View {
                     }
                 }
             case .failure(let error):
-                viewModel.showToast(text: "File Selection Failed", error: error)
+                viewModel.showToast(text: NSLocalizedString("The configuration couldn't be imported.", comment: ""), error: error)
             }
         }
         #endif
@@ -718,7 +718,7 @@ struct AnisetteDataView: View {
         }
     }
     
-    private func sectionHeader(_ title: String) -> some View {
+    private func sectionHeader(_ title: LocalizedStringKey) -> some View {
         Text(title)
             .font(.system(size: 13, weight: .semibold))
             .foregroundColor(Color.white.opacity(0.85))
@@ -726,7 +726,7 @@ struct AnisetteDataView: View {
     }
     
     private func headerFieldRow(
-        title: String,
+        title: LocalizedStringKey,
         headerKey: String,
         text: Binding<String>,
         placeholder: String,
@@ -776,7 +776,7 @@ struct AnisetteDataView: View {
         .padding(.vertical, 8)
     }
     
-    private func infoTokenRow(title: String, headerKey: String, subtitle: String) -> some View {
+    private func infoTokenRow(title: LocalizedStringKey, headerKey: String, subtitle: LocalizedStringKey) -> some View {
         HStack(alignment: .top) {
             VStack(alignment: .leading, spacing: 3) {
                 HStack {

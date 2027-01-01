@@ -92,12 +92,12 @@ struct CacheManagementView: View {
         .alert(isPresented: $viewModel.showErrorAlert) {
             Alert(
                 title: Text("Error"),
-                message: Text(viewModel.errorMessage ?? "An unknown error occurred."),
+                message: Text(viewModel.errorMessage ?? NSLocalizedString("An unknown error occurred.", comment: "")),
                 dismissButton: .default(Text("OK"))
             )
         }
         .alert(isPresented: $viewModel.showDeleteAlert) {
-            let appName = viewModel.itemToDelete?.name ?? "this app"
+            let appName = viewModel.itemToDelete?.name ?? NSLocalizedString("this app", comment: "")
             return Alert(
                 title: Text("Delete Cached App?"),
                 message: Text("If deleted, AleStore will require the original IPA file during reinstall, backup, resign, or refresh procedures. Are you sure you want to delete the cached app bundle for “\(appName)” ?"),
