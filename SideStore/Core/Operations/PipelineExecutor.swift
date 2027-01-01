@@ -96,6 +96,12 @@ final class PipelineExecutor: @unchecked Sendable {
                 result = try await step.execute(parentProgress: progress)
                 return nil
                 
+            case .analizarPaquete:
+                loggerType = AnalizarPaqueteOperation.self
+                let step = try AnalizarPaqueteOperation(context: context)
+                result = try await step.execute(parentProgress: progress)
+                return nil
+                
             case .cacheApp:
                 loggerType = CacheAppOperation.self
                 let step = try CacheAppOperation(context: context)

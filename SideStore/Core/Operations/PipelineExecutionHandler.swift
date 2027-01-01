@@ -33,8 +33,17 @@ protocol BackupHandler: AnyObject, Sendable {
 
 
 
+/// Con qué identificador seguir cuando el paquete no trae el que anuncia su fuente.
+enum SourceMismatchDecision: Sendable {
+    case keepSourceID
+    case usePackageID
+    case cancel
+}
+
 protocol PreflightChecksHandler: AnyObject, Sendable {
     func resolveBundleIDMismatch(targetID: String, activeEffectiveID: String) async -> Bool
+    /// Nil when there is nobody to ask.
+    func resolveSourceMismatch(sourceID: String, packageID: String, appName: String) async -> SourceMismatchDecision?
     var isResignActive: Bool { get }
 }
 
@@ -55,6 +64,8 @@ protocol ExtensionRemovalHandler: AnyObject, Sendable {
         localAppExtensions: [ALTApplication],
         excessExtensions: Set<ALTApplication>
     ) async throws -> ExtensionRemovalDecision
+    /// Parts of the app that cannot be installed, while the rest can. Nil when there is nobody to ask.
+    func removeUnusableParts(_ parts: [Firma.Analisis.Sobrante], from appName: String) async -> Bool?
 }
 
 protocol UnsupportedVersionHandler: AnyObject, Sendable {

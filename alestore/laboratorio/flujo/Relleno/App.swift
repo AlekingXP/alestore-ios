@@ -11,30 +11,10 @@ extension FileManager
     var documentsDirectory: URL { Mundo.raiz.appendingPathComponent("Documentos") }
     func uniqueTemporaryURL() -> URL { Mundo.raiz.appendingPathComponent("tmp").appendingPathComponent(UUID().uuidString) }
     
-    /// Un IPA de verdad, con el zip del sistema.
-    enum Compresion { case none }
-    func zipAppBundle(at app: URL, compressionLevel: Compresion) throws -> URL
-    {
-        let carga = app.deletingLastPathComponent().appendingPathComponent("ipa-\(UUID().uuidString)/Payload")
-        try self.createDirectory(at: carga, withIntermediateDirectories: true)
-        try self.copyItem(at: app, to: carga.appendingPathComponent(app.lastPathComponent))
-        let ipa = carga.deletingLastPathComponent().appendingPathComponent("App.ipa")
-        _ = try Taller.corre(["sh", "-c", "cd \"$1\" && zip -qry \"$2\" Payload", "sh", carga.deletingLastPathComponent().path, ipa.path])
-        return ipa
-    }
-    
     func copyItem(at a: URL, to b: URL, shouldReplace: Bool) throws
     {
         if shouldReplace { try? self.removeItem(at: b) }
         try self.copyItem(at: a, to: b)
-    }
-    
-    /// El ayudante de respaldos ya está abierto en una carpeta: basta con copiarlo.
-    func unzipAppBundle(at ayudante: URL, toDirectory sitio: URL) throws -> URL
-    {
-        let x = sitio.appendingPathComponent("SideBackup.app")
-        try self.copyItem(at: ayudante, to: x)
-        return x
     }
 }
 

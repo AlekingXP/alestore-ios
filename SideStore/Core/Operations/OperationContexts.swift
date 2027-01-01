@@ -268,7 +268,7 @@ final class SharedPipelineContext: @unchecked Sendable
 
 class InstallAppOperationContext: PipelineOperationContext
 {
-    let bundleIdentifier: String
+    private(set) var bundleIdentifier: String
     var customBundleIdentifier: String?
     var customInfoPlistByBundleID: [String: [String: any Sendable]] = [:]
     var customEntitlementsByBundleID: [String: [String: any Sendable]] = [:]
@@ -296,6 +296,9 @@ class InstallAppOperationContext: PipelineOperationContext
     let sharedContext: SharedPipelineContext
 
     var targetBundleIdentifier: String { customBundleIdentifier ?? bundleIdentifier }
+
+    /// El identificador de verdad solo se sabe al abrir el paquete: el de un enlace era el nombre del archivo, y el de una fuente puede ser otro.
+    func adoptar(identificador: String) { self.bundleIdentifier = identificador }
 
     lazy var temporaryDirectory: URL = {
         let temporaryDirectory = FileManager.default.uniqueTemporaryURL()

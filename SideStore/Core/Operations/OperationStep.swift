@@ -11,6 +11,7 @@ import Foundation
 protocol OperationStep: Equatable, Hashable {}
 
 enum PipelineStep: OperationStep {
+    case analizarPaquete
     case backupAppData
     case cacheApp
     case cleanStagedApp
@@ -48,6 +49,7 @@ enum PipelineStep: OperationStep {
     case markAppActive
 
     fileprivate static let stepMap: [ObjectIdentifier: PipelineStep] = [
+        ObjectIdentifier(AnalizarPaqueteOperation.self):                  .analizarPaquete,
         ObjectIdentifier(PerformBackupRestoreOperation.self):             .backupAppData,
         ObjectIdentifier(CacheAppOperation.self):                         .cacheApp,
         ObjectIdentifier(CacheSigningCertOperation.self):                 .cacheSigningCert,

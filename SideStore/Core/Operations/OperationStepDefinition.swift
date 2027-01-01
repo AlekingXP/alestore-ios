@@ -39,6 +39,7 @@ struct PipelineStepDefinition {
     static let install: [PipelineExecutionStep] = [
         PipelineExecutionStep(.downloadApp,                      20),
         PipelineExecutionStep(.verifyApp,                         1),
+        PipelineExecutionStep(.analizarPaquete,                   1),
         PipelineExecutionStep(.cacheApp,                          1),
         PipelineExecutionStep(.stageApp,                          1),
         PipelineExecutionStep(.userCustomization,                 2),
