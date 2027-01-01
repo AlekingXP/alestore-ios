@@ -31,12 +31,13 @@ class URLHandler {
         
         switch host {
         case "appbackupresponse":
+            let queryItems = components.queryItems?.reduce(into: [String: String]()) { $0[$1.name] = $1.value } ?? [:]
+            guard let request = queryItems["pedido"] else { return false }
             let result: Result<Void, Error>
             switch url.path.lowercased() {
             case "/success": 
                 result = .success(())
             case "/failure":
-                let queryItems = components.queryItems?.reduce(into: [String: String]()) { $0[$1.name] = $1.value } ?? [:]
                 guard
                     let errorDomain = queryItems["errorDomain"],
                     let errorCodeString = queryItems["errorCode"], let errorCode = Int(errorCodeString),
@@ -51,7 +52,7 @@ class URLHandler {
             }
             
             Task {
-                NotificationCenter.default.post(name: AppDelegate.appBackupDidFinish, object: nil, userInfo: [AppDelegate.appBackupResultKey: result])
+                NotificationCenter.default.post(name: AppDelegate.appBackupDidFinish, object: nil, userInfo: [AppDelegate.appBackupResultKey: result, AppDelegate.appBackupRequestKey: request])
             }
             return true
             

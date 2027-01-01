@@ -1,0 +1,75 @@
+diff --git a/DeviceGateway/idevice/IdeviceGateway.swift b/DeviceGateway/idevice/IdeviceGateway.swift
+index e9310d0..1ac99de 100644
+--- a/DeviceGateway/idevice/IdeviceGateway.swift
++++ b/DeviceGateway/idevice/IdeviceGateway.swift
+@@ -642,7 +642,7 @@ public final class IdeviceGateway: BaseDeviceGateway, DeviceGatewayAPI, @uncheck
+ 
+         let hwUdid = try syncGetLockdownValue(key: "UniqueDeviceID")
+         if !hwUdid.isEmpty {
+-            verboseLog("[IdeviceGateway] fetchUDID: retrieved live UDID: \(hwUdid)")
++            verboseLog("[IdeviceGateway] fetchUDID: retrieved live UDID")
+             return hwUdid
+         }
+         debugLog("[IdeviceGateway] fetchUDID: UniqueDeviceID retrieved is empty")
+@@ -710,7 +710,7 @@ public final class IdeviceGateway: BaseDeviceGateway, DeviceGatewayAPI, @uncheck
+                 debugLog("[IdeviceGateway] getLockdownValue failed to parse plist string for \(key)")
+                 throw IdeviceGatewayError(.serviceError, reason: "Lockdown value for key '\(key)' could not be decoded as string")
+             }
+-            verboseLog("[IdeviceGateway] getLockdownValue returned: \(val)")
++            verboseLog("[IdeviceGateway] getLockdownValue returned \(val.count) characters for \(key)") // sin el valor: uno de ellos es el UDID
+             return val
+         }
+     }
+@@ -1815,7 +1815,7 @@ public final class IdeviceGateway: BaseDeviceGateway, DeviceGatewayAPI, @uncheck
+                 if let altIrkData = plist["alt_irk"] as? Data {
+                     altIrkHex = altIrkData.map { String(format: "%02x", $0) }.joined()
+                 }
+-                verboseLog("[IdeviceGateway] finalizeAndSavePairedDevice() parsed pairedUdid: \(pairedUdid), altIrkHex length: \(altIrkHex.count)")
++                verboseLog("[IdeviceGateway] finalizeAndSavePairedDevice() parsed pairedUdid: \(!pairedUdid.isEmpty), altIrkHex length: \(altIrkHex.count)")
+             }
+         }
+ 
+@@ -1918,7 +1918,7 @@ public final class IdeviceGateway: BaseDeviceGateway, DeviceGatewayAPI, @uncheck
+                 guard let pin = pin, let context = context else { return }
+                 let ctxObj = Unmanaged<PinContext>.fromOpaque(context).takeUnretainedValue()
+                 let pinStr = String(cString: pin)
+-                verboseLog("[IdeviceGateway] startWirelessPair() received pin: \(pinStr)")
++                verboseLog("[IdeviceGateway] startWirelessPair() received pin")
+                 ctxObj.callback(pinStr)
+             },
+             pinContextPtr,
+@@ -2054,7 +2054,7 @@ public final class IdeviceGateway: BaseDeviceGateway, DeviceGatewayAPI, @uncheck
+                         var enteredPin: String? = nil
+                         debugLog("[IdeviceGateway] pin_callback invoked, requesting PIN from user UI...")
+                         ctxObj.onRequestPin { pin in
+-                            debugLog("[IdeviceGateway] pin_callback received user entered PIN: '\(pin)'")
++                            debugLog("[IdeviceGateway] pin_callback received user entered PIN")
+                             enteredPin = pin
+                             sema.signal()
+                         }
+diff --git a/DeviceGateway/libimobiledevice/LibimobiledeviceGateway.swift b/DeviceGateway/libimobiledevice/LibimobiledeviceGateway.swift
+index 44de525..b52df68 100644
+--- a/DeviceGateway/libimobiledevice/LibimobiledeviceGateway.swift
++++ b/DeviceGateway/libimobiledevice/LibimobiledeviceGateway.swift
+@@ -407,7 +407,7 @@ public final class LibimobiledeviceGateway: BaseDeviceGateway, DeviceGatewayAPI,
+         do {
+             let hwUdid = try syncGetLockdownValue(key: "UniqueDeviceID")
+             if !hwUdid.isEmpty {
+-                debugLog("[LibimobiledeviceGateway] syncFetchUDID: retrieved hardware UDID: \(hwUdid)")
++                debugLog("[LibimobiledeviceGateway] syncFetchUDID: retrieved hardware UDID")
+                 self.cachedUDID = hwUdid
+                 return hwUdid
+             }
+diff --git a/Sources/Services/WirelessPairService.swift b/Sources/Services/WirelessPairService.swift
+index 1a24b36..53617c6 100644
+--- a/Sources/Services/WirelessPairService.swift
++++ b/Sources/Services/WirelessPairService.swift
+@@ -74,7 +74,7 @@ final internal class WirelessPairService: WirelessPairAPI {
+                     },
+                     onPin: { [weak self] pinString in
+                         guard let self = self else { return }
+-                        debugLog("[WirelessPairService] gateway onPin callback (pin='\(pinString)')")
++                        debugLog("[WirelessPairService] gateway onPin callback")
+                         Task { @MainActor in
+                             self.onPinReceived?(pinString)
+                         }

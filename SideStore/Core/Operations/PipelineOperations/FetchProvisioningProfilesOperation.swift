@@ -474,7 +474,7 @@ private extension FetchProvisioningProfilesOperation{
         // un hueco que nadie rellenó no es un grupo: a Apple no se le pide, y el informe lo dice (ENT-012)
         applicationGroups.removeAll { Firma.marcador($0, grupo: true) }
         // en el de AleStore están los respaldos de todas las apps: no se une a ninguna otra
-        if !self.context.esAleStoreDeVerdad, !self.context.firmaElRespaldo { applicationGroups.removeAll(where: Firma.esDeAleStore) }
+        if !self.context.esAleStoreDeVerdad, !self.context.firmaElRespaldo { applicationGroups.removeAll(where: self.context.esDeOtraAleStore) }
         guard !applicationGroups.isEmpty else { return appID }
         
         // cómo lo pide la app, si aquí se le cambia antes de registrarlo

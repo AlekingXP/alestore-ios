@@ -222,25 +222,44 @@ def programa(permisos, textos=b"", cortos=()):
     return struct.pack("<IIIIIIII", 0xFEEDFACF, 0x0100000C, 0, 2, 1, 16, 0, 0) + struct.pack("<IIII", 0x1D, 16, sitio, len(firma)) + cuerpo + firma
 
 
-GRUPO = {"com.apple.security.application-groups": ["group." + revisar_ipa.ID]}
+ID, DE_PRUEBAS = "net.ale-king-xp.alestore", "net.ale-king-xp.beta.alestore"
+GRUPO = {"com.apple.security.application-groups": ["group." + ID]}
 
 
-def alestore(app=GRUPO, widget=GRUPO, ayudante=GRUPO, mas=None, sin=(), textos=b"", en_widget=b"", responde=b"alestore"):
-    yo = "Payload/AleStore.app/"
-    info = {"CFBundleIdentifier": revisar_ipa.ID, "CFBundleDisplayName": "AleStore", "CFBundleExecutable": "AleStore", "UIFileSharingEnabled": True, "LSSupportsOpeningDocumentsInPlace": True,
-            "CFBundleURLTypes": [{"CFBundleURLSchemes": ["alestore", "alestore-" + revisar_ipa.ID]}], "UTImportedTypeDeclarations": [{"UTTypeTagSpecification": {"public.filename-extension": ["mobiledevicepairing"]}}]}
+def alestore(app=None, widget=None, ayudante=None, mas=None, sin=(), textos=b"", en_widget=b"", responde=b"alestore", id=ID, esquema="alestore", nombre="AleStore", beta="", base=None, base_del_widget=None):
+    """Una AleStore entera. Los permisos que no se digan son los suyos."""
+    yo, base = "Payload/AleStore.app/", base or id
+    app, widget, ayudante = ({"com.apple.security.application-groups": ["group." + id]} if x is None else x for x in (app, widget, ayudante))
+    info = {"CFBundleIdentifier": id, "CFBundleDisplayName": nombre, "CFBundleExecutable": "AleStore", "UIFileSharingEnabled": True, "LSSupportsOpeningDocumentsInPlace": True,
+            "ALTBaseBundleIdentifier": base, "ALTURLScheme": esquema, "ALTBeta": beta,
+            "CFBundleURLTypes": [{"CFBundleURLSchemes": [esquema, "alestore-" + id]}], "UTImportedTypeDeclarations": [{"UTTypeTagSpecification": {"public.filename-extension": ["mobiledevicepairing"]}}]}
     dentro = {
         yo + "Info.plist": plistlib.dumps(info), yo + "AleStore": programa(app, b"ALTPairingFile.mobiledevicepairing\0X-Apple-Client-App-Name\0isAppLimitDisabled\0" + textos),
         yo + "es.lproj/Localizable.strings": b"", yo + "SideStore.conf": b"Endpoint = 127.0.0.1:51820", **{yo + s: b"RIFF" for s in revisar_ipa.SONIDOS},
-        yo + "PlugIns/W.appex/Info.plist": plistlib.dumps({"CFBundleExecutable": "W"}), yo + "PlugIns/W.appex/W": programa(widget, en_widget),
-        yo + "SideBackup.ipa": zip_de({"Payload/B.app/Info.plist": plistlib.dumps({"CFBundleIdentifier": revisar_ipa.ID + ".SideBackup", "CFBundleExecutable": "B"}), "Payload/B.app/B": programa(ayudante, cortos=[responde])}),
+        yo + "PlugIns/W.appex/Info.plist": plistlib.dumps({"CFBundleIdentifier": id + ".AltWidget", "CFBundleExecutable": "W", "ALTBaseBundleIdentifier": base_del_widget or base}),
+        yo + "PlugIns/W.appex/W": programa(widget, en_widget),
+        yo + "SideBackup.ipa": zip_de({"Payload/B.app/Info.plist": plistlib.dumps({"CFBundleIdentifier": id + ".SideBackup", "CFBundleExecutable": "B", "ALTBaseBundleIdentifier": base}),
+                                       "Payload/B.app/B": programa(ayudante, cortos=[responde])}),
         **{yo + k: v for k, v in (mas or {}).items()}}
     return zip_de({k: v for k, v in dentro.items() if k[len(yo):] not in sin})
 
 
 class ElIPA(Carpeta):
-    def fallos(self, **como):
-        return [que for bien, que in revisar_ipa.revisar(self.pon("A.ipa", alestore(**como))) if not bien]
+    def fallos(self, como_beta="", **como):
+        return [que for bien, que in revisar_ipa.revisar(self.pon("A.ipa", alestore(**como)), como_beta) if not bien]
+
+    def test_la_de_pruebas_no_se_parece_a_la_de_siempre(self):
+        suya = dict(id=DE_PRUEBAS, esquema="alestorebeta", nombre="AleStore Beta", beta="1")
+        self.assertEqual(self.fallos("1", **suya), [])
+        # ni la una pasa por la otra, ni vale otro número
+        self.assertTrue(self.fallos(**suya))
+        self.assertTrue(self.fallos("1"))
+        self.assertTrue(any("sabe qué AleStore es" in x for x in self.fallos("2", **suya)))
+        # lo que haría que tocara los datos de la de siempre
+        for cambio, dice in (({"esquema": "alestore"}, "sus propios enlaces"), ({"base": ID}, "sabe qué AleStore es"), ({"base_del_widget": ID}, "el widget es el suyo"),
+                             ({"app": GRUPO}, "el grupo de esta AleStore"), ({"ayudante": GRUPO}, "el grupo de esta AleStore"), ({"nombre": "AleStore"}, "se llama")):
+            self.assertTrue(any(dice in x for x in self.fallos("1", **{**suya, **cambio})), cambio)
+        self.assertTrue(any("sabe qué AleStore es" in x for x in self.fallos(base="$(BASE_BUNDLE_ID)")))
 
     def test_uno_bien_hecho_pasa(self):
         self.assertEqual(self.fallos(), [])
@@ -254,7 +273,7 @@ class ElIPA(Carpeta):
         self.assertTrue(any("huecos" in x for x in self.fallos(app={**GRUPO, "application-identifier": "$(AppIdentifierPrefix)x"})))
         for quien in ("app", "widget", "ayudante"):
             for otro in ({"com.apple.security.application-groups": ["group.com.ejemplo.otro"]}, {}):
-                self.assertTrue(any("comparten el mismo grupo" in x for x in self.fallos(**{quien: otro})), (quien, otro))
+                self.assertTrue(any("el grupo de esta AleStore" in x for x in self.fallos(**{quien: otro})), (quien, otro))
 
     def test_lo_que_se_quito_no_vuelve(self):
         self.assertTrue(any("tope de apps" in x for x in self.fallos(textos=b"MacDirtyCow")))

@@ -1,8 +1,8 @@
 // Configuration settings file format documentation can be found at:
 // https://help.apple.com/xcode/#/dev745c5c974
 
-MARKETING_VERSION = 0.1.7
-CURRENT_PROJECT_VERSION = 8
+MARKETING_VERSION = 0.1.8
+CURRENT_PROJECT_VERSION = 9
 
 // Vars to be overwritten by `CodeSigning.xcconfig` if exists
 DEVELOPMENT_TEAM = S32Z3HMYVQ
@@ -15,6 +15,12 @@ CODE_SIGN_ENTITLEMENTS = ./AltStore/AltStoreFree.entitlements
 #include? "CodeSigning.xcconfig"
 
 PRODUCT_NAME = SideStore
+
+// Cómo se llama AleStore y con qué enlaces se abre. La de pruebas los cambia, junto con ORG_IDENTIFIER (make BETA=1): así se instala al lado de la de siempre
+// y no comparte nada con ella. ALESTORE_BETA es su número.
+ALESTORE_NAME = AleStore
+ALESTORE_URL_SCHEME = alestore
+ALESTORE_BETA =
 
 BASE_BUNDLE_ID                                  = $(ORG_IDENTIFIER).alestore
 MAIN_BUNDLE_IDENTIFIER[config=Debug]            = $(BASE_BUNDLE_ID).$(DEVELOPMENT_TEAM)

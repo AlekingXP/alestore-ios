@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Mira el IPA terminado: que sea AleStore, que sus tres programas compartan carpeta y que no quede nada de lo que se quitó.
 Las llaves y los emparejamientos los busca buscar_secretos.py.
-Uso: revisar_ipa.py AleStore.ipa"""
-import io, plistlib, re, struct, sys, zipfile
+Uso: revisar_ipa.py AleStore.ipa
+     revisar_ipa.py --beta 1 AleStore.ipa   la de pruebas, que no puede parecerse en nada a la de siempre"""
+import argparse, io, plistlib, re, struct, sys, zipfile
 
-ID = "net.ale-king-xp.alestore"
 SONIDOS = [f"son-{n}.wav" for n in ("toque", "clic", "roce", "enciende", "apaga", "bien", "mal", *(f"gota-{k}" for k in range(5)))]
 # el ajuste para no contar el tope de apps de una cuenta gratuita. La 0.1.8 borra lo que dejó guardado, y por eso esos tres nombres sí están en el programa
 QUITADO = (b"MacDirtyCow", b"parseRestore", b"toggleDisableAppLimit", b"disableAppLimitSwitch")
@@ -55,8 +55,9 @@ def textos(x):
     return [t for v in x for t in textos(v)] if isinstance(x, list) else [x] if isinstance(x, str) else []
 
 
-def revisar(ruta):
-    """Lo que se miró, con si estaba bien."""
+def revisar(ruta, beta=""):
+    """Lo que se miró, con si estaba bien. `beta`: el número de la versión de pruebas, si es ella."""
+    ID, esquema = ("net.ale-king-xp.beta.alestore", "alestorebeta") if beta else ("net.ale-king-xp.alestore", "alestore")
     visto = []
     pide = lambda bien, que: visto.append((bool(bien), que))
     z = zipfile.ZipFile(ruta)
@@ -68,8 +69,9 @@ def revisar(ruta):
     i = plistlib.loads(z.read(app + "Info.plist"))
     esquemas = [e for t in i.get("CFBundleURLTypes", []) for e in t.get("CFBundleURLSchemes", [])]
     pide(i["CFBundleIdentifier"] == ID, f"identificador {i['CFBundleIdentifier']}")
-    pide(i.get("CFBundleDisplayName") == "AleStore", "se llama AleStore")
-    pide(set(esquemas) == {"alestore", f"alestore-{ID}"}, f"abre sus propios enlaces: {esquemas}")
+    pide(i.get("CFBundleDisplayName") == ("AleStore Beta" if beta else "AleStore"), f"se llama {i.get('CFBundleDisplayName')}")
+    pide(set(esquemas) == {esquema, f"alestore-{ID}"}, f"abre sus propios enlaces: {esquemas}")
+    pide((i.get("ALTBaseBundleIdentifier"), i.get("ALTURLScheme"), i.get("ALTBeta")) == (ID, esquema, beta), f"sabe qué AleStore es: {i.get('ALTBaseBundleIdentifier')}, {i.get('ALTBeta') or 'la de siempre'}")
     programa = z.read(app + i["CFBundleExecutable"])
     pide(i.get("UIFileSharingEnabled") is True and i.get("LSSupportsOpeningDocumentsInPlace") is True
          and b"ALTPairingFile.mobiledevicepairing" in programa, "la computadora puede dejarle el emparejamiento en Documentos")
@@ -87,7 +89,9 @@ def revisar(ruta):
     widget = carpeta(z, re.escape(app) + r"PlugIns/[^/]+\.appex")
     pide(widget, "trae el widget")
     if widget:
-        suyo = z.read(widget + plistlib.loads(z.read(widget + "Info.plist"))["CFBundleExecutable"])
+        w = plistlib.loads(z.read(widget + "Info.plist"))
+        pide(w.get("ALTBaseBundleIdentifier") == ID and w["CFBundleIdentifier"] == ID + ".AltWidget", f"el widget es el suyo: {w['CFBundleIdentifier']}")
+        suyo = z.read(widget + w["CFBundleExecutable"])
         partes["el widget"] = permisos(suyo)
         pide(b"ALTCertificate" not in suyo, "el widget no sabe dónde puede haber una llave")
     ay = [n for n in nombres if n.endswith("SideBackup.ipa")]
@@ -96,7 +100,7 @@ def revisar(ruta):
         b = zipfile.ZipFile(io.BytesIO(z.read(ay[0])))
         e = carpeta(b, r"Payload/[^/]+\.app")
         d = plistlib.loads(b.read(e + "Info.plist"))
-        pide(d["CFBundleIdentifier"].startswith(ID), f"el ayudante es de AleStore: {d['CFBundleIdentifier']}")
+        pide(d["CFBundleIdentifier"] == ID + ".SideBackup" and d.get("ALTBaseBundleIdentifier") == ID, f"el ayudante es el suyo: {d['CFBundleIdentifier']}")
         suyo = b.read(e + d["CFBundleExecutable"])
         partes["el ayudante"] = permisos(suyo)
         dichos = cortos(suyo)
@@ -105,12 +109,16 @@ def revisar(ruta):
     huecos = {quien: [t for t in textos(x) if "$(" in t or "${" in t] for quien, x in partes.items()}
     pide(not any(huecos.values()), f"los permisos no traen huecos sin rellenar {({k: v for k, v in huecos.items() if v}) or ''}")
     grupos = {quien: sorted(x.get("com.apple.security.application-groups", [])) for quien, x in partes.items()}
-    pide(len(grupos) == 3 and all(x and x == grupos["la app"] for x in grupos.values()), f"los tres programas comparten el mismo grupo: {grupos}")
+    pide(len(grupos) == 3 and all(x == ["group." + ID] for x in grupos.values()), f"los tres programas comparten el grupo de esta AleStore: {grupos}")
     return visto
 
 
 if __name__ == "__main__":
-    visto = revisar(sys.argv[1])
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--beta", default="", metavar="NÚMERO")
+    p.add_argument("ipa")
+    a = p.parse_args()
+    visto = revisar(a.ipa, a.beta)
     for bien, que in visto:
         print(("bien   " if bien else "FALLA  ") + que)
     sys.exit(0 if all(bien for bien, _ in visto) else 1)

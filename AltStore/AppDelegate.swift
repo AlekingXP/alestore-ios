@@ -24,6 +24,7 @@ extension AppDelegate
     
     nonisolated static let importAppDeepLinkURLKey = "fileURL"
     nonisolated static let appBackupResultKey = "result"
+    nonisolated static let appBackupRequestKey = "request"
     nonisolated static let addSourceDeepLinkURLKey = "sourceURL"
     
     static func dumpSideBackupLogsIfNeeded() async {

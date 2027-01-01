@@ -82,7 +82,7 @@ final class StageBackupAppOperation: BasePipelineOperation<InstallAppOperationCo
         var targetAppGroups = instalados.isEmpty ? (targetAppBundle?.entitlements[.appGroups] as? [String]) ?? [] : instalados
         // y el de AleStore, tal como se llama en la que está corriendo: es donde se deja el respaldo
         let backupsGroup = Bundle.main.altstoreAppGroup ?? Bundle.baseAltStoreAppGroupID
-        targetAppGroups.removeAll { Firma.esDeAleStore($0) || Firma.marcador($0, grupo: true) }
+        targetAppGroups.removeAll { self.context.esDeOtraAleStore($0) || Firma.marcador($0, grupo: true) }
         targetAppGroups.append(backupsGroup)
 
         // replace sidebackup app's entitlements with target app's entilements (for appgroup!)

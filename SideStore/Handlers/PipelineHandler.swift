@@ -45,9 +45,12 @@ final class PipelineHandler: PipelineExecutionHandler,
         return self.activePresenter != nil
     }
 
+    /// Lo que esté más arriba: con algo encima, el aviso no saldría y la operación se quedaría esperando una respuesta.
     @MainActor
     private var activePresenter: UIViewController? {
-        return self.presenterProvider?()
+        var presenter = self.presenterProvider?()
+        while let presented = presenter?.presentedViewController, !presented.isBeingDismissed { presenter = presented }
+        return presenter
     }
     
     @MainActor
@@ -73,10 +76,7 @@ final class PipelineHandler: PipelineExecutionHandler,
 
     @MainActor
     func confirmarAleStore(version: String, huella: String?) async -> Bool {
-        guard var arriba = self.activePresenter else { return false }
-        // con algo encima, el aviso no saldría y la operación se quedaría esperando
-        while let encima = arriba.presentedViewController, !encima.isBeingDismissed { arriba = encima }
-        let presenter = arriba
+        guard let presenter = self.activePresenter else { return false }
 
         let message = String(format: NSLocalizedString("This file says it is AleStore %@, but it did not come from where AleStore is published. If you install it, it takes the place of AleStore and gets your Apple account, your signing key and your backups.", comment: ""), version)
         // en grupos de ocho: así se puede comparar con la que se publicó
@@ -96,6 +96,39 @@ final class PipelineHandler: PipelineExecutionHandler,
             alertController.preferredAction = cancelar
             presenter.present(alertController, animated: true)
         }
+    }
+
+    @MainActor
+    func resolveSourceMismatch(sourceID: String, packageID: String, appName: String) async -> SourceMismatchDecision? {
+        guard let presenter = self.activePresenter else { return nil }
+        let title = String(format: NSLocalizedString("“%@” is not the app the source announced", comment: ""), appName)
+        let message = String(format: NSLocalizedString("The source says its identifier is “%@”, and the file says “%@”. It can be the same app under another name, or a different app.\n\nWith the source's identifier it updates the one you got from that source. With the file's identifier it is installed as a separate app.", comment: ""), sourceID, packageID)
+
+        return await withCheckedContinuation { continuation in
+            let alertController = UIAlertController(title: title, message: message, preferredStyle: .alert)
+            alertController.addAction(UIAlertAction(title: NSLocalizedString("Use the Source's Identifier", comment: ""), style: .default) { _ in
+                continuation.resume(returning: .keepSourceID)
+            })
+            alertController.addAction(UIAlertAction(title: NSLocalizedString("Use the File's Identifier", comment: ""), style: .default) { _ in
+                continuation.resume(returning: .usePackageID)
+            })
+            alertController.addAction(UIAlertAction(title: UIAlertAction.cancel.title, style: UIAlertAction.cancel.style) { _ in
+                continuation.resume(returning: .cancel)
+            })
+            presenter.present(alertController, animated: true)
+        }
+    }
+
+    func removeUnusableParts(_ parts: [Firma.Analisis.Sobrante], from appName: String) async -> Bool? {
+        guard await self.isPresenterAvailable else { return nil }
+        // de cada parte, su nombre y por qué no se puede instalar
+        let list = parts.map { part in
+            let reasons = part.motivos.map(\.usuario).reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
+            return "\(part.parte.nombre): \(reasons.joined(separator: " "))"
+        }
+        let title = String(format: NSLocalizedString("Part of “%@” can't be installed", comment: ""), appName)
+        let message = list.joined(separator: "\n\n") + "\n\n" + NSLocalizedString("The rest of the app can. Without that part you lose what it does, such as a widget or the keyboard.", comment: "")
+        return await self.ask(title: title, message: message, yes: NSLocalizedString("Remove It and Continue", comment: ""), unattended: false)
     }
 
     @MainActor
@@ -179,9 +212,8 @@ final class PipelineHandler: PipelineExecutionHandler,
             
             presenter.present(alertController, animated: true) {
                 if presenter.presentedViewController == nil && !alertController.isViewLoaded {
-                    let errMsg = "RemoveAppExtensionsOperation: unable to present dialog, view context not available." +
-                                 "\nDid you move to different screen or background after starting the operation?"
-                    continuation.resume(throwing: OperationError.invalidParameters(errMsg))
+                    let reason = NSLocalizedString("The question about the app's extensions could not be shown, maybe because you changed screens. Try again and stay in AleStore until it starts installing.", comment: "")
+                    continuation.resume(throwing: OperationError.invalidParameters(reason))
                 }
             }
         }
@@ -211,8 +243,7 @@ final class PipelineHandler: PipelineExecutionHandler,
     /// Pregunta con un sí o un no. Sin una pantalla delante contesta `unattended`.
     @MainActor
     private func ask(title: String, message: String, yes: String, unattended: Bool) async -> Bool {
-        guard var presenter = self.activePresenter else { return unattended }
-        while let presented = presenter.presentedViewController, !presented.isBeingDismissed { presenter = presented }
+        guard let presenter = self.activePresenter else { return unattended }
         return await withCheckedContinuation { continuation in
             let alertController = UIAlertController(title: title, message: message, preferredStyle: .alert)
             alertController.addAction(UIAlertAction(title: UIAlertAction.cancel.title, style: UIAlertAction.cancel.style) { _ in
@@ -246,10 +277,8 @@ final class PipelineHandler: PipelineExecutionHandler,
         await withCheckedContinuation { continuation in
             Task { @MainActor in
                 let alert = UIAlertController(
-                    title: "Finish Refresh",
-                    message: """
-                    To finish refreshing, SideStore must be moved to the background. To do this, you can either go to the Home Screen manually or by hitting Continue. Please reopen SideStore after doing this.
-                    """,
+                    title: NSLocalizedString("Finish Installing AleStore", comment: ""),
+                    message: NSLocalizedString("iOS can only replace AleStore while it is in the background. Tap Continue to go to the Home Screen, and open AleStore again in a few seconds.", comment: ""),
                     preferredStyle: .alert
                 )
                 alert.addAction(UIAlertAction(title: NSLocalizedString("Continue", comment: ""), style: .default, handler: { _ in
@@ -583,7 +612,7 @@ final class PipelineHandler: PipelineExecutionHandler,
                 #else
                 TVWebFileTransferManager.shared.startImport(
                     acceptedExtensions: ["png", "jpg", "jpeg"],
-                    title: "Upload Custom App Icon",
+                    title: NSLocalizedString("Upload Custom App Icon", comment: ""),
                     presentingVC: presenter
                 ) { fileURL in
                     guard let fileURL = fileURL,
@@ -644,8 +673,11 @@ final class PipelineHandler: PipelineExecutionHandler,
 
             for profile in allProfiles {
                 let isReady = ProfileManager.shared.isProfileReadyToSign(profile)
-                let certInfo = isReady ? "✓ Ready" : (profile.expirationDate < Date() ? "Expired" : "No Key")
-                let profileTitle = "\(profile.name) (\(certInfo), exp: \(formatter.string(from: profile.expirationDate)))"
+                let date = formatter.string(from: profile.expirationDate)
+                let state = profile.expirationDate < Date()
+                    ? String(format: NSLocalizedString("expired on %@", comment: ""), date)
+                    : String(format: isReady ? NSLocalizedString("valid until %@", comment: "") : NSLocalizedString("without its signing key, until %@", comment: ""), date)
+                let profileTitle = "\(profile.name) (\(state))"
 
                 alert.addAction(UIAlertAction(title: profileTitle, style: .default) { _ in
                     continuation.resume(returning: .profile(profile))

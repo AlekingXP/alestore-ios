@@ -996,3 +996,24 @@
 "“%@” has saved data" = "Hay datos guardados de «%@»";
 "The app was installed again without the data AleStore saved when you deactivated it. Do you want to put it back?" = "La app se instaló otra vez sin los datos que AleStore guardó al desactivarla. ¿Quieres devolvérselos?";
 "Not Now" = "Ahora no";
+
+/* Abrir y analizar el paquete */
+"Replace AleStore?" = "¿Reemplazar AleStore?";
+"Replace AleStore" = "Reemplazar AleStore";
+"This file says it is AleStore %@, but it did not come from where AleStore is published. If you install it, it takes the place of AleStore and gets your Apple account, your signing key and your backups." = "Este archivo dice que es AleStore %@, pero no viene de donde se publica AleStore. Si lo instalas, ocupa su lugar y se queda con tu cuenta de Apple, tu llave de firma y tus respaldos.";
+"Continue only if whoever gave it to you also gave you this SHA-256:\n%@" = "Sigue solo si quien te lo dio te dio también este SHA-256:\n%@";
+"It is a folder, not a file, so there is no SHA-256 to compare it with." = "Es una carpeta y no un archivo: no hay un SHA-256 con que compararla.";
+"“%@” is not the app the source announced" = "«%@» no es la app que anunció la fuente";
+"The source says its identifier is “%@”, and the file says “%@”. It can be the same app under another name, or a different app.\n\nWith the source's identifier it updates the one you got from that source. With the file's identifier it is installed as a separate app." = "La fuente dice que su identificador es «%@», y el archivo dice «%@». Puede ser la misma app con otro nombre, o una distinta.\n\nCon el identificador de la fuente actualiza la que ya tienes de esa fuente. Con el del archivo se instala como una app aparte.";
+"Use the Source's Identifier" = "Usar el identificador de la fuente";
+"Use the File's Identifier" = "Usar el identificador del archivo";
+"Part of “%@” can't be installed" = "Una parte de «%@» no se puede instalar";
+"The rest of the app can. Without that part you lose what it does, such as a widget or the keyboard." = "El resto de la app sí. Sin esa parte pierdes lo que hace, como un widget o un teclado.";
+"Remove It and Continue" = "Quitarla y seguir";
+"Finish Installing AleStore" = "Terminar de instalar AleStore";
+"iOS can only replace AleStore while it is in the background. Tap Continue to go to the Home Screen, and open AleStore again in a few seconds." = "iOS solo puede reemplazar AleStore cuando no está en pantalla. Toca «Continuar» para ir a la pantalla de inicio y vuelve a abrir AleStore en unos segundos.";
+"expired on %@" = "venció el %@";
+"valid until %@" = "vale hasta el %@";
+"without its signing key, until %@" = "sin su llave de firma, hasta el %@";
+"Upload Custom App Icon" = "Subir un icono para la app";
+"The question about the app's extensions could not be shown, maybe because you changed screens. Try again and stay in AleStore until it starts installing." = "No se pudo mostrar la pregunta sobre las extensiones de la app, quizá porque cambiaste de pantalla. Inténtalo otra vez y quédate en AleStore hasta que empiece a instalarse.";

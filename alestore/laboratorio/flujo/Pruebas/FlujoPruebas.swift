@@ -835,4 +835,25 @@ private let salud = "com.apple.developer.healthkit", casa = "com.apple.developer
         print("Firmas de la app revisadas también por el motor de la tienda: \(Mundo.revisadas)")
         #expect(ProcessInfo.processInfo.environment["ALESTORE_NUCLEO"] == nil || Mundo.revisadas > 0)
     }
+    
+    /// Cualquier app puede abrir `alestore://appBackupResponse/failure`. Sin el número de este pedido no cuenta, y el respaldo sigue.
+    @Test func unaRespuestaInventadaNoCortaElRespaldo() async throws
+    {
+        let m = try Mundo()
+        try await m.hacer(.install(conWidget(m)))
+        let app = m.instaladas[0]
+        try m.telefono.escribir(5, desde: app.resignedBundleIdentifier)
+        let pesada = Task.detached {
+            while !Task.isCancelled
+            {
+                let result: Result<Void, Error> = .failure(CocoaError(.fileNoSuchFile))
+                NotificationCenter.default.post(name: AppDelegate.appBackupDidFinish, object: nil, userInfo: [AppDelegate.appBackupResultKey: result, AppDelegate.appBackupRequestKey: UUID().uuidString])
+                try? await Task.sleep(nanoseconds: 1_000_000)
+            }
+        }
+        defer { pesada.cancel() }
+        try await m.hacer(.backup(app))
+        try await m.hacer(.restore(app))
+        #expect(m.telefono.leen(app.resignedBundleIdentifier).first == 5)
+    }
 }

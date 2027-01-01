@@ -2012,7 +2012,7 @@ private extension MyAppsViewController
         #else
         TVWebFileTransferManager.shared.startImport(
             acceptedExtensions: ["png", "jpg", "jpeg"],
-            title: "Upload Custom App Icon",
+            title: NSLocalizedString("Upload Custom App Icon", comment: ""),
             presentingVC: self
         ) { [weak self] fileURL in
             guard let self = self, let fileURL = fileURL else { return }

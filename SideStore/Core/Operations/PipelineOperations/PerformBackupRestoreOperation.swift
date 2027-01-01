@@ -108,9 +108,10 @@ final class PerformBackupRestoreOperation: BasePipelineOperation<InstallAppOpera
     private var isDeactivating: Bool { if case .deactivate? = self.context.operacion { return true } else { return false } }
     
     private func constructURL(request: String, name: String, openAppURL: URL, tolerant: Bool) throws -> URL {
-        var returnURLComponents = URLComponents(string: "alestore://")
+        var returnURLComponents = URLComponents(string: Bundle.Info.urlScheme + "://")
         returnURLComponents?.host = "appBackupResponse"
-        returnURLComponents?.queryItems = [URLQueryItem(name: "targetBundleID", value: Bundle.Info.activeBundleIdentifier)]
+        // con su número: cualquier app puede abrir un enlace de AleStore, y una respuesta inventada cortaría el respaldo
+        returnURLComponents?.queryItems = [URLQueryItem(name: "targetBundleID", value: Bundle.Info.activeBundleIdentifier), URLQueryItem(name: "pedido", value: request)]
         guard let returnURL = returnURLComponents?.url else { throw OperationError.openAppFailed(name: name) }
 
         var queryItems = [URLQueryItem(name: "returnURL", value: returnURL.absoluteString), URLQueryItem(name: "pedido", value: request)]
@@ -147,6 +148,7 @@ final class PerformBackupRestoreOperation: BasePipelineOperation<InstallAppOpera
         let observers = [
             NotificationCenter.default.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: nil) { _ in inbox.comeBack() },
             NotificationCenter.default.addObserver(forName: AppDelegate.appBackupDidFinish, object: nil, queue: nil) { notification in
+                guard notification.userInfo?[AppDelegate.appBackupRequestKey] as? String == request else { return }
                 inbox.deliver(notification.userInfo?[AppDelegate.appBackupResultKey] as? Result<Void, Error> ?? .failure(OperationError.unknownResult))
             }
         ]

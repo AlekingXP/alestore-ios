@@ -1,5 +1,6 @@
 # Compila AleStore para iPhone. Se lanza a mano. Con «publicar» marcado, o al poner una etiqueta de versión,
 # además crea la versión descargable, que es la que la app ya instalada se ofrece en «Mis apps».
+# Con un número en «beta» sale la de pruebas: otra app, que se instala al lado de la de siempre. Nunca se publica, y solo la abre quien tenga la llave de «para».
 name: AleStore para iPhone
 on:
   workflow_dispatch:
@@ -8,21 +9,38 @@ on:
         description: "Publicar esta versión: crea la etiqueta vX.Y.Z y su descarga pública"
         type: boolean
         default: false
+      beta:
+        description: "Número de la versión de pruebas. Vacío, la de siempre"
+        type: string
+        default: ""
+      para:
+        description: "Solo con beta: el certificado de quien la va a abrir, en base64"
+        type: string
+        default: ""
   push:
     tags: ["v[0-9]+.[0-9]+.[0-9]+"]
 permissions:
   contents: write
 concurrency:
   # Publicar va en su propio grupo: no cancela una compilación de prueba ni se deja cancelar por otra.
-  group: ${{ github.ref }}${{ inputs.publicar && '-publicar' || '' }}
+  group: ${{ github.ref }}${{ inputs.publicar && '-publicar' || '' }}${{ inputs.beta && '-beta' || '' }}
   cancel-in-progress: true
 jobs:
   compilar:
     runs-on: xcode-27
     timeout-minutes: 60
+    env: { BETA: "${{ inputs.beta }}" }
     steps:
       - uses: actions/checkout@v7
         with: { submodules: recursive }
+      - name: La de pruebas no se publica, y sale cifrada
+        if: inputs.beta != ''
+        env: { PARA: "${{ inputs.para }}", PUBLICAR: "${{ inputs.publicar }}" }
+        run: |
+          [ "$PUBLICAR" != true ] || { echo "La versión de pruebas no se publica"; exit 1; }
+          [[ "$BETA" =~ ^[0-9]{1,3}$ ]] || { echo "El número de la versión de pruebas son cifras"; exit 1; }
+          printf '%s' "$PARA" | openssl base64 -d -A > "$RUNNER_TEMP/para.pem"
+          openssl x509 -in "$RUNNER_TEMP/para.pem" -noout -fingerprint -sha256
       # Lo que se ve sin compilar, antes de gastar minutos de Mac
       - name: Revisar el código
         run: |
@@ -41,28 +59,39 @@ jobs:
             echo "La etiqueta es $GITHUB_REF_NAME y Build.xcconfig dice $V"; exit 1
           fi
           echo "V=$V" >> "$GITHUB_ENV"
+          echo "IPA=AleStore-$V${BETA:+-beta.$BETA}.ipa" >> "$GITHUB_ENV"
       - name: Compilar
         run: |
           set -o pipefail
           mkdir -p build/logs
-          NSUnbufferedIO=YES make -B build 2>&1 | tee build/logs/compilar.log | xcbeautify --renderer github-actions
-          make fakesign ipa
-          mv SideStore.ipa "AleStore-$V.ipa"
+          NSUnbufferedIO=YES make -B build BETA="$BETA" 2>&1 | tee build/logs/compilar.log | xcbeautify --renderer github-actions
+          make fakesign ipa BETA="$BETA"
+          mv SideStore.ipa "$IPA"
       # Este repositorio es público y sus artefactos los baja cualquiera: nada se guarda sin mirar antes que no lleve llaves
       - name: Que nada lleve llaves
         if: always()
         run: |
           python3 alestore/buscar_secretos.py build/logs || { rm -rf build/logs; exit 1; }
-          [ ! -f "AleStore-$V.ipa" ] || python3 alestore/buscar_secretos.py "AleStore-$V.ipa"
+          [ ! -f "$IPA" ] || python3 alestore/buscar_secretos.py "$IPA"
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: registro, path: build/logs, if-no-files-found: ignore }
       # Se guarda antes de revisar lo demás: si algo falla, se puede mirar sin compilar otra vez.
-      - uses: actions/upload-artifact@v4
+      - if: inputs.beta == ''
+        uses: actions/upload-artifact@v4
         with: { name: AleStore-ipa, path: AleStore-*.ipa, if-no-files-found: error }
       - name: Revisar el IPA
-        run: python3 alestore/revisar_ipa.py "AleStore-$V.ipa"
-      - if: github.ref_type == 'tag' || inputs.publicar
+        run: python3 alestore/revisar_ipa.py --beta "$BETA" "$IPA"
+      - name: Cifrar la de pruebas
+        if: inputs.beta != ''
+        run: |
+          shasum -a 256 "$IPA"
+          openssl smime -encrypt -binary -aes-256-cbc -outform DER -in "$IPA" -out "$IPA.cifrado" "$RUNNER_TEMP/para.pem"
+          rm "$IPA"
+      - if: inputs.beta != ''
+        uses: actions/upload-artifact@v4
+        with: { name: AleStore-beta, path: AleStore-*.ipa.cifrado, if-no-files-found: error, retention-days: 1 }
+      - if: inputs.beta == '' && (github.ref_type == 'tag' || inputs.publicar)
         env: { GH_TOKEN: "${{ github.token }}" }
         # La ficha va junto al IPA: con ella la app ya instalada se ofrece esta versión en «Mis apps».
         # Lanzado a mano, la etiqueta no existe todavía: la crea aquí mismo, en el commit que se compiló.

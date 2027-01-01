@@ -4,10 +4,16 @@
 <dict>
 	<key>ALTAnisetteURL</key>
 	<string>https://new.ani.sidestore.io</string>
+	<key>ALTBaseBundleIdentifier</key>
+	<string>$(BASE_BUNDLE_ID)</string>
+	<key>ALTBeta</key>
+	<string>$(ALESTORE_BETA)</string>
+	<key>ALTURLScheme</key>
+	<string>$(ALESTORE_URL_SCHEME)</string>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>AleStore</string>
+	<string>$(ALESTORE_NAME)</string>
 	<key>CFBundleDocumentTypes</key>
 	<array>
 		<dict>
@@ -57,7 +63,7 @@
 			<string>AleStore</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
-				<string>alestore</string>
+				<string>$(ALESTORE_URL_SCHEME)</string>
 			</array>
 		</dict>
 		<dict>
@@ -80,7 +86,7 @@
 	</array>
 	<key>LSApplicationQueriesSchemes</key>
 	<array>
-		<string>alestore-net.ale-king-xp.alestore</string>
+		<string>alestore-$(BASE_BUNDLE_ID)</string>
 		<string>localdevvpn</string>
 	</array>
 	<key>LSRequiresIPhoneOS</key>

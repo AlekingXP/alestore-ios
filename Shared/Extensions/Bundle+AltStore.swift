@@ -15,8 +15,8 @@ private nonisolated(unsafe) var appGroupsCache: [URL: (modDate: Date?, groups: [
 // @livecontainer
 private extension Bundle {
     @objc dynamic static let activeBundle: Bundle = Bundle.main
-    @objc dynamic static let storeAppBundleIdentifier = "net.ale-king-xp.alestore"
-    @objc dynamic static let appbundleIdentifier = "net.ale-king-xp.alestore"
+    @objc dynamic static let storeAppBundleIdentifier = Bundle.Info.baseIdentifier
+    @objc dynamic static let appbundleIdentifier = Bundle.Info.baseIdentifier
 }
 
 public extension Bundle
@@ -29,11 +29,26 @@ public extension Bundle
             let info = activeBundle.infoDictionary
             let version = (info?["CFBundleShortVersionString"] as? String) ?? "?.?.?"
             let build = (info?["CFBundleVersion"] as? String).map { " (\($0))" } ?? "(????)"
-            return NSLocalizedString(String(format: "Version %@%@", version, build), comment: "SideStore Version")
+            let beta = Self.beta.map { " beta \($0)" } ?? ""
+            return NSLocalizedString(String(format: "Version %@%@", version, beta + build), comment: "SideStore Version")
         }()
         public static let activeBundleIdentifier: String = activeBundle.bundleIdentifier!
         public static let storeAppBundleIdentifier = Bundle.storeAppBundleIdentifier
         public static let appbundleIdentifier = Bundle.appbundleIdentifier
+ 
+        /// Lo que Build.xcconfig dejó escrito en el Info.plist de la app, de su widget y de su ayudante. De ahí salen su grupo y su base de datos: la AleStore de
+        /// pruebas lleva otro y no toca los de la de siempre.
+        fileprivate static let baseIdentifier = Self.escrito("ALTBaseBundleIdentifier") ?? "net.ale-king-xp.alestore"
+        /// Con qué enlaces se abre: `alestore://`, o los suyos la de pruebas.
+        public static let urlScheme = Self.escrito("ALTURLScheme") ?? "alestore"
+        /// El número de la versión de pruebas. Nada, en la de siempre.
+        public static let beta = Self.escrito("ALTBeta")
+        
+        private static func escrito(_ clave: String) -> String?
+        {
+            guard let x = Bundle.main.object(forInfoDictionaryKey: clave) as? String, !x.isEmpty, !x.contains("$(") else { return nil }
+            return x
+        }
  
         public static let certificateID = "ALTCertificateID"
      

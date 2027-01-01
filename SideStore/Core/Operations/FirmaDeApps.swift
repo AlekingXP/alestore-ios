@@ -530,22 +530,30 @@ extension InstallAppOperationContext
         for clave in [Firma.grupos, Firma.llavero]
         {
             guard let suyos = pide[clave]?.textos else { continue }
-            let quedan = suyos.filter { !Firma.esDeAleStore($0) }
-            guard quedan.count < suyos.count else { continue }
+            let ajenos = suyos.filter(self.esDeOtraAleStore), quedan = suyos.filter { !ajenos.contains($0) }
+            guard !ajenos.isEmpty else { continue }
             pide[clave] = quedan.isEmpty ? nil : .textos(quedan)
-            self.registroDeFirma.anotar(Firma.Hallazgo("ENT-013", clave: clave, detalle: "\(parte) pide \(suyos.filter(Firma.esDeAleStore).joined(separator: ", "))."))
+            self.registroDeFirma.anotar(Firma.Hallazgo("ENT-013", clave: clave, detalle: "\(parte) pide \(ajenos.joined(separator: ", "))."))
         }
         return pide
+    }
+    
+    /// ¿Es el grupo o el llavero de una AleStore que no es esta app? La de siempre puede firmar a la de pruebas, y al revés: cada una lleva el suyo, y solo si
+    /// queda en su mismo sitio del teléfono. El de la que está firmando no se lo lleva nadie: para eso está `esAleStoreDeVerdad`.
+    func esDeOtraAleStore(_ x: String) -> Bool
+    {
+        guard let quien = Firma.esDeAleStore(x) else { return false }
+        return quien == Bundle.Info.appbundleIdentifier || quien != self.targetBundleIdentifier.lowercased()
     }
 }
 
 extension Firma
 {
-    /// ¿Es el grupo compartido de una AleStore (la de siempre o la de pruebas), o el de su llavero, con el equipo que sea delante o detrás?
-    static func esDeAleStore(_ x: String) -> Bool
+    /// De qué AleStore es, si es el grupo compartido de una o el de su llavero, con el equipo que sea delante o detrás. Hay dos: la de siempre y la de pruebas.
+    static func esDeAleStore(_ x: String) -> String?
     {
-        let (suyo, base) = (x.lowercased(), "net.ale-king-xp.alestore")
-        return suyo.hasPrefix(base) || [".", ")", "}"].contains { suyo.contains($0 + base) }
+        let suyo = x.lowercased()
+        return ["net.ale-king-xp.alestore", "net.ale-king-xp.beta.alestore"].first { base in suyo.hasPrefix(base) || [".", ")", "}"].contains { suyo.contains($0 + base) } }
     }
     
     /// Los archivos que un respaldo no pudo llevarse, por su nombre y con su porqué. Lo que se vuelve a crear solo no cuenta.
@@ -626,7 +634,7 @@ extension Firma
         e.origen = context.registroDeFirma.origen
         if context.esAleStoreDeVerdad, !context.firmaElRespaldo { e.imprescindible = Bundle.baseAltStoreAppGroupID }
         // el motor anterior no pasa por `pedido`: copia el llavero que la app declare
-        if !context.esAleStoreDeVerdad, !context.firmaElRespaldo { e.ajeno = { Self.esDeAleStore($0) } }
+        if !context.esAleStoreDeVerdad, !context.firmaElRespaldo { e.ajeno = { context.esDeOtraAleStore($0) } }
         e.quitadas = context.registroDeFirma.quitadas
         e.libres = Set(context.customInfoPlistByBundleID.values.flatMap(\.keys)).union(["CFBundleIcons", "CFBundleIcons~original", "CFBundleIcons~ipad~original"])
         e.propios = ["ALTCertificate.p12", "ALTCertificate.der", "AltIcon@1x.png", "AltIcon@2x.png", "AltIcon@3x.png"]

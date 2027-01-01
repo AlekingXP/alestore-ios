@@ -332,7 +332,8 @@ final class IPAExtraction: ObservableObject {
             .appendingPathComponent("BundleInspect_\(UUID().uuidString)")
         do {
             let appURL = try await Task.detached(priority: .userInitiated) {
-                try FileManager.default.unzipAppBundle(at: ipaURL, to: dir)
+                try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+                return try Firma.abrir(ipaURL, en: dir)
             }.value
             await MainActor.run {
                 self.tempDir = dir

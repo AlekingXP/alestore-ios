@@ -165,8 +165,11 @@ test:
 
 # Overrides (will inherit from env if set already)
 BUILD_CONFIG ?= Release
-MARKETING_VERSION ?= 
-BUNDLE_ID_SUFFIX ?= 
+MARKETING_VERSION ?=
+BUNDLE_ID_SUFFIX ?=
+# El número de la versión de pruebas (make BETA=1). Se instala al lado de la de siempre: otro identificador, otro grupo, otros enlaces y otro nombre.
+BETA ?=
+ORG_IDENTIFIER := net.ale-king-xp$(if $(strip $(BETA)),.beta)
 # Common build settings for xcodebuild
 COMMON_BUILD_SETTINGS = \
 	-project AltStore.xcodeproj \
@@ -177,7 +180,11 @@ COMMON_BUILD_SETTINGS = \
 	AD_HOC_CODE_SIGNING_ALLOWED=YES \
 	CODE_SIGNING_ALLOWED=NO \
 	DEVELOPMENT_TEAM=XYZ0123456 \
-	ORG_IDENTIFIER=net.ale-king-xp
+	ORG_IDENTIFIER=$(ORG_IDENTIFIER)
+
+ifneq ($(strip $(BETA)),)
+COMMON_BUILD_SETTINGS += ALESTORE_NAME="AleStore Beta" ALESTORE_URL_SCHEME=alestorebeta ALESTORE_BETA=$(BETA)
+endif
 
 # Append MARKETING_VERSION if it’s not empty (coz otherwise the blank entry becomes override)
 ifneq ($(strip $(MARKETING_VERSION)),)
@@ -249,16 +256,23 @@ clean-build:
 	@echo "Cleaning build artifacts..."
 	@xcodebuild clean -project AltStore.xcodeproj -scheme SideStore
 
-fakesign-apps:
-	ldid -SAltStore/Resources/ReleaseEntitlements.plist SideStore.xcarchive/Products/Applications/SideStore.app/SideStore
-	ldid -SAltWidget/Resources/ReleaseEntitlements.plist SideStore.xcarchive/Products/Applications/SideStore.app/PlugIns/AltWidgetExtension.appex/AltWidgetExtension
+# ldid escribe los permisos tal cual están. Los de la versión de pruebas llevan su propio identificador y su propio grupo
+entitlements:
+	mkdir -p build/permisos
+	sed 's/net\.ale-king-xp\.alestore/$(ORG_IDENTIFIER).alestore/g' AltStore/Resources/ReleaseEntitlements.plist > build/permisos/app.plist
+	sed 's/net\.ale-king-xp\.alestore/$(ORG_IDENTIFIER).alestore/g' AltWidget/Resources/ReleaseEntitlements.plist > build/permisos/widget.plist
+	sed 's/net\.ale-king-xp\.alestore/$(ORG_IDENTIFIER).alestore/g' SideBackup/ReleaseEntitlements.plist > build/permisos/ayudante.plist
 
-fakesign-sidebackup:	
+fakesign-apps: entitlements
+	ldid -Sbuild/permisos/app.plist SideStore.xcarchive/Products/Applications/SideStore.app/SideStore
+	ldid -Sbuild/permisos/widget.plist SideStore.xcarchive/Products/Applications/SideStore.app/PlugIns/AltWidgetExtension.appex/AltWidgetExtension
+
+fakesign-sidebackup: entitlements
 	@echo ''
 	@echo "fake-signing sidebackup even though it will get resigned, only to retain its entitlements (appGroups)"
 	unzip -q -o SideStore.xcarchive/Products/Applications/SideStore.app/SideBackup.ipa -d SideStore.xcarchive/Products/Applications/SideStore.app/
 	@echo "with its entitlements already resolved: ldid does not expand Xcode variables, it would write them as they are"
-	ldid -SSideBackup/ReleaseEntitlements.plist SideStore.xcarchive/Products/Applications/SideStore.app/Payload/SideBackup.app/SideBackup
+	ldid -Sbuild/permisos/ayudante.plist SideStore.xcarchive/Products/Applications/SideStore.app/Payload/SideBackup.app/SideBackup
 	pushd "SideStore.xcarchive/Products/Applications/SideStore.app/"  > /dev/null; \
 	rm -f     SideBackup.ipa; \
 	zip -r SideBackup.ipa Payload; \

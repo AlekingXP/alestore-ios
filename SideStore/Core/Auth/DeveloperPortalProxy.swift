@@ -26,6 +26,12 @@ public class DeveloperPortalProxy {
     
     fileprivate init() {}
     
+    /// La AleStore de pruebas entra en la misma cuenta que la de siempre. Anular un certificado o borrar algo allí dejaría sin abrir a esa y a las apps que firmó.
+    private func impedirEnLaDePruebas() throws {
+        guard Bundle.Info.beta != nil else { return }
+        throw OperationError.forbidden(failureReason: NSLocalizedString("The test version of AleStore does not delete or revoke anything in your Apple account, because the AleStore you use every day shares it. Do it from that one.", comment: ""))
+    }
+    
     private func getSession() async throws -> ALTAppleAPISession {
         try await AuthManager.shared.getAuthenticatedSession()
     }
@@ -55,6 +61,7 @@ public class DeveloperPortalProxy {
     
     @discardableResult
     public func revokeCertificate(_ certificate: ALTX509Certificate, team: ALTTeam? = nil) async throws -> Bool {
+        try self.impedirEnLaDePruebas()
         let session = try await self.getSession()
         let team = try await self.getTeam(team)
         return try await ALTAppleAPI.shared.revokeCertificate(certificate, for: team, session: session)
@@ -82,6 +89,7 @@ public class DeveloperPortalProxy {
 
     @discardableResult
     public func disableDevice(_ device: ALTDevice, team: ALTTeam? = nil) async throws -> ALTDevice {
+        try self.impedirEnLaDePruebas()
         let session = try await self.getSession()
         let team = try await self.getTeam(team)
         return try await ALTAppleAPI.shared.disableDevice(device, team: team, session: session)
@@ -89,6 +97,7 @@ public class DeveloperPortalProxy {
 
     @discardableResult
     public func deleteDevice(_ device: ALTDevice, team: ALTTeam? = nil) async throws -> Bool {
+        try self.impedirEnLaDePruebas()
         let session = try await self.getSession()
         let team = try await self.getTeam(team)
         return try await ALTAppleAPI.shared.deleteDevice(device, team: team, session: session)
@@ -120,6 +129,7 @@ public class DeveloperPortalProxy {
 
     @discardableResult
     public func deleteAppID(_ appID: ALTAppID, team: ALTTeam? = nil) async throws -> Bool {
+        try self.impedirEnLaDePruebas()
         let session = try await self.getSession()
         let team = try await self.getTeam(team)
         return try await ALTAppleAPI.shared.deleteAppID(appID, for: team, session: session)
@@ -168,6 +178,7 @@ public class DeveloperPortalProxy {
 
     @discardableResult
     public func deleteAppGroup(_ group: ALTAppGroup, team: ALTTeam? = nil) async throws -> Bool {
+        try self.impedirEnLaDePruebas()
         let session = try await self.getSession()
         let team = try await self.getTeam(team)
         return try await ALTAppleAPI.shared.deleteAppGroup(group, team: team, session: session)
@@ -233,6 +244,7 @@ public class DeveloperPortalProxy {
 
     @discardableResult
     public func deleteProvisioningProfile(profileID: String, team: ALTTeam? = nil) async throws -> Bool {
+        try self.impedirEnLaDePruebas()
         let session = try await self.getSession()
         let team = try await self.getTeam(team)
         return try await ALTAppleAPI.shared.deleteProvisioningProfile(profileID: profileID, team: team, session: session)

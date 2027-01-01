@@ -37,7 +37,7 @@ extension Bundle
     
     enum Info
     {
-        static let appbundleIdentifier = "net.ale-king-xp.alestore"
+        static let (appbundleIdentifier, urlScheme) = ("net.ale-king-xp.alestore", "alestore")
         /// La propia AleStore, tal como está instalada.
         private static var laInstalada: (id: String, sitio: URL)? { Mundo.actual.telefono.carpetas.first { $0.key == Mundo.actual.idDeAleStore }.map { ($0.key, $0.value) } }
         static var activeBundleIdentifier: String { Self.laInstalada?.id ?? "" }
@@ -126,7 +126,7 @@ struct ImagePipeline { let configuration = (dataCache: DataCache() as Any?, 0); 
 enum AppDelegate
 {
     static let appBackupDidFinish = Notification.Name("appBackupDidFinish")
-    static let appBackupResultKey = "result"
+    static let (appBackupResultKey, appBackupRequestKey) = ("result", "request")
     static func dumpSideBackupLogsIfNeeded() async {}
 }
 
@@ -148,7 +148,10 @@ final class UIApplication: @unchecked Sendable
             do { result = .success(try await telefono.atender(url, en: id)) }
             catch { result = .failure(NSError(domain: (error as NSError).domain, code: (error as NSError).code, userInfo: [NSLocalizedDescriptionKey: error.localizedDescription])) }
             if telefono.ayudante == .pierdeElEnlace { return }
-            NotificationCenter.default.post(name: AppDelegate.appBackupDidFinish, object: nil, userInfo: [AppDelegate.appBackupResultKey: result])
+            // el ayudante devuelve lo que traía el enlace de vuelta, y URLHandler lo lee
+            let vuelta = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "returnURL" }?.value.flatMap { URLComponents(string: $0) }
+            let request = vuelta?.queryItems?.first { $0.name == "pedido" }?.value
+            NotificationCenter.default.post(name: AppDelegate.appBackupDidFinish, object: nil, userInfo: [AppDelegate.appBackupResultKey: result, AppDelegate.appBackupRequestKey: request ?? ""])
         }
     }
 }

@@ -1,0 +1,28 @@
+diff --git a/DeviceGateway/idevice/IdeviceGateway.swift b/DeviceGateway/idevice/IdeviceGateway.swift
+index e9310d0..525041f 100644
+--- a/DeviceGateway/idevice/IdeviceGateway.swift
++++ b/DeviceGateway/idevice/IdeviceGateway.swift
+@@ -879,6 +879,7 @@ public final class IdeviceGateway: BaseDeviceGateway, DeviceGatewayAPI, @uncheck
+                 afc_make_directory(client, dirPtr)
+             }
+             let bundleDir = "\(stagingDir)/\(bundleId)"
++            try self.afcEmptyStaging(client: client, path: bundleDir)
+             verboseLog("[IdeviceGateway] sendAppBundleAfc() creating directory: \(bundleDir)")
+             _ = bundleDir.withCString { dirPtr in
+                 afc_make_directory(client, dirPtr)
+@@ -944,6 +945,15 @@ public final class IdeviceGateway: BaseDeviceGateway, DeviceGatewayAPI, @uncheck
+         }
+     }
+ 
++    /// Lo que dejó un envío anterior, que pudo cortarse a la mitad, no se mezcla con este: la app instalada ya no sería la que se revisó.
++    private func afcEmptyStaging(client: OpaquePointer, path: String) throws {
++        guard (try? afcGetFileInfo(client: client, path: path)) != nil else { return }
++        try afcRemovePathRecursive(client: client, path: path)
++        guard (try? afcGetFileInfo(client: client, path: path)) == nil else {
++            throw IdeviceGatewayError(.serviceError, reason: "Could not remove what an earlier upload left at \(path)")
++        }
++    }
++
+     private func syncInstallAppBundle(bundleId: String, appName: String) throws {
+         debugLog("[IdeviceGateway] installAppBundle() called, bundleId: \(bundleId), appName: \(appName)")
+         try verifyInitialized()

@@ -342,4 +342,22 @@ import Testing
         try await m.hacer(.update(self.app(m, ["group.com.ejemplo.uno", "group.com.ejemplo.dos"])))
         #expect(m.telefono.grupos(self.id)[0] == ["group.com.ejemplo.dos.ABCDE12345", "group.com.ejemplo.mio.ABCDE12345", "group.com.ejemplo.uno.ABCDE12345"])
     }
+    
+    /// La AleStore de pruebas se instala desde la de siempre: lleva su propio grupo, y no el de la que la firma. Con solo parecerse en el nombre, nadie lo recibe.
+    @Test func laAleStoreDePruebasLlevaSuGrupoYNadieMas() async throws
+    {
+        let (beta, grupo) = ("net.ale-king-xp.beta.alestore", "group.net.ale-king-xp.beta.alestore")
+        let m = try Mundo()
+        let c = try await m.hacer(.install(m.app(beta, [Firma.grupos: [grupo]], [".AltWidget": [Firma.grupos: [grupo]]])))
+        #expect(m.telefono.grupos(beta + ".ABCDE12345") == [[grupo + ".ABCDE12345"], [grupo + ".ABCDE12345"]] && !c.informeDeFirma!.hallazgos.contains { $0.codigo == "ENT-013" })
+        #expect(m.huellasPreguntadas.isEmpty && !c.esAleStoreDeVerdad)
+        
+        for id in ["com.ejemplo.d", beta + ".otra", beta + ".ABCDE12345", "net.ale-king-xp.beta.alestorefalsa"]
+        {
+            let m = try Mundo()
+            let c = try await m.hacer(.install(m.app(id, [Firma.grupos: [grupo, "group.net.ale-king-xp.alestore"]])))
+            #expect(m.telefono.grupos(m.instaladas[0].resignedBundleIdentifier) == [[]] && c.informeDeFirma!.hallazgos.contains { $0.codigo == "ENT-013" }, "\(id)")
+            #expect(!m.portal.pedidos().contains { $0.contains(grupo) }, "\(id): \(m.portal.pedidos())")
+        }
+    }
 }
