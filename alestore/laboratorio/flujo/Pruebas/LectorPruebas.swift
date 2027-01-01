@@ -53,7 +53,8 @@ import Testing
     
     @Test func ningunEnlaceSaleDeSuApp() throws
     {
-        for a in ["/etc/passwd", "../../fuera", "../A.app", "..", "", "a/../../../x", "a\\b", "yo", "."]
+        // el penúltimo sale y vuelve a entrar: fuera de la app no hay nada suyo, y al moverla apuntaría a otro sitio
+        for a in ["/etc/passwd", "../../fuera", "../A.app", "..", "", "a/../../../x", "a\\b", "yo", "../../Payload/A.app/A", "."]
         {
             let sale = try self.abre(.app(.enlace("Payload/A.app/yo", a: a)))
             #expect(sale.error == "unsafePath" && sale.fuera.isEmpty, "\(a.debugDescription): \(sale)")

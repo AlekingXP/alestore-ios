@@ -1,6 +1,6 @@
 import XCTest
 
-/// Abre la AleStore de verdad, entra en cada pestaña y en cada pantalla de Ajustes, y vuelve.
+/// Abre la AleStore de verdad, pasa su bienvenida, entra en cada pestaña y en cada pantalla de Ajustes, y vuelve.
 /// No hay cuenta de Apple ni iPhone emparejado: mira que abra, que no se cierre sola, qué textos enseña y qué dice la revisión de accesibilidad de Xcode.
 final class Recorrido: XCTestCase {
     private let app = XCUIApplication(bundleIdentifier: ProcessInfo.processInfo.environment["ALESTORE_ID"] ?? "")
@@ -10,6 +10,8 @@ final class Recorrido: XCTestCase {
     private let pestanas = ["Novedades", "Fuentes", "Explorar", "Mis apps"]
     private let filas = ["Entrar con la cuenta de Apple", "Cambiar ícono", "Revisión general", "Ver errores", "Explorar archivos", "Licencias", "Conexión", "Emparejamiento", "Servidores Anisette", "SideJITServer",
                          "Buscar en la red (mDNS)", "Portal de Apple", "Perfiles", "Certificados", "Respaldar y restaurar", "Personalización", "Ver renovaciones", "Opciones de desarrollo", "Funciones en prueba"]
+    /// Las que cuelgan de otra.
+    private let dentro = ["Personalización": ["Firma de apps"]]
 
     override func setUp() { continueAfterFailure = true }
 
@@ -17,8 +19,11 @@ final class Recorrido: XCTestCase {
     func testConLetraGrande() throws { try recorre(letra: "UICTContentSizeCategoryAccessibilityL") }
 
     private func recorre(letra: String?) throws {
-        app.launchArguments = ["-AppleLanguages", "(es)", "-AppleLocale", "es_GT"] + (letra.map { ["-UIPreferredContentSizeCategoryName", $0] } ?? [])
+        let deSiempre = ["-AppleLanguages", "(es)", "-AppleLocale", "es_GT"] + (letra.map { ["-UIPreferredContentSizeCategoryName", $0] } ?? [])
+        // la bienvenida sale una sola vez por instalación: aquí, una por cada tamaño de letra
+        app.launchArguments = deSiempre + ["-hasCompletedOnboarding", "NO"]
         abre()
+        app.launchArguments = deSiempre
         for pestana in pestanas {
             app.tabBars.buttons[pestana].tap()
             mira(pestana)
@@ -30,6 +35,12 @@ final class Recorrido: XCTestCase {
             guard app.recorre(hasta: suya) else { XCTFail("No está «\(fila)» en Ajustes"); continue }
             suya.tap()
             mira(fila)
+            for otra in dentro[fila] ?? [] {
+                let suya = app.buttons[otra].firstMatch
+                guard app.recorre(hasta: suya) else { XCTFail("No está «\(otra)» en «\(fila)»"); continue }
+                suya.tap()
+                mira(otra)
+            }
             vuelve(de: fila)
         }
         let datos = XCTAttachment(data: try JSONSerialization.data(withJSONObject: pantallas, options: [.prettyPrinted, .sortedKeys]), uniformTypeIdentifier: "public.json")
@@ -43,11 +54,26 @@ final class Recorrido: XCTestCase {
         // La primera vez pide permiso para los avisos, y lo pregunta la pantalla de inicio.
         let permiso = inicio.alerts.firstMatch
         if permiso.waitForExistence(timeout: 15) { permiso.buttons.element(boundBy: permiso.buttons.count - 1).tap() }
+        if app.buttons["Empezar"].waitForExistence(timeout: 20) {
+            for (pagina, sigue) in [("Bienvenida", "Empezar"), ("Bienvenida, emparejamiento", "Hacerlo después"), ("Bienvenida, VPN", "Hacerlo después"), ("Bienvenida, cuenta", "Hacerlo después"), ("Bienvenida, final", "Abrir AleStore")] {
+                mira(pagina)
+                if !toca(sigue) { XCTFail("En «\(pagina)» no se puede tocar «\(sigue)»") }
+            }
+        }
         if !app.tabBars.buttons["Ajustes"].waitForExistence(timeout: 120) {
             foto("no abrió")
             XCTFail("AleStore no llegó a su primera pantalla")
             print(app.debugDescription)
         }
+    }
+
+    /// La bienvenida tiene sus páginas cargadas a la vez, con botones que se llaman igual: vale el que se ve.
+    private func toca(_ nombre: String) -> Bool {
+        let suyos = app.buttons.matching(NSPredicate(format: "label == %@", nombre))
+        _ = suyos.firstMatch.waitForExistence(timeout: 10)
+        guard let visible = (0..<suyos.count).map({ suyos.element(boundBy: $0) }).first(where: { $0.isHittable }) else { return false }
+        visible.tap()
+        return true
     }
 
     private func mira(_ nombre: String) {
