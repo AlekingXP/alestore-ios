@@ -173,7 +173,8 @@ extension Flujo
     {
         let m = try Mundo(), app = try m.ponerAleStore(con: Mundo.gratuita), id = app.resignedBundleIdentifier
         let otro = Mundo.segunda, suyo = try otro.perfil(id, [Firma.grupos: [m.grupoDeAleStore]])
-        let c = try await m.hacer(.resign(app)) { ($0.overrideProvisioningProfile, $0.useMainProfile) = (suyo, true) }
+        (ProfileManager.shared.guardados[suyo.uuid], ProfileManager.shared.asignados[app.bundleIdentifier], m.unSoloPerfil) = (suyo, suyo.uuid, true)
+        let c = try await m.hacer(.resign(app))
         #expect(c.informeDeFirma?.bien == true && otro.certificado.serialNumber != m.cuenta.certificado.serialNumber)
         #expect(m.telefono.apps[id]?[0].info["ALTCertificateID"] as? String == otro.certificado.serialNumber)
     }

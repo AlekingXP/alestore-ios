@@ -79,6 +79,10 @@
   { "texto": "0xE8008021", "codigo": "ACCOUNT-002" },
   { "texto": "AppexBundleIDNotPrefixed", "codigo": "IPA-002" },
   { "texto": "No se ha podido instalar esta app porque no fue posible verificar su integridad.", "codigo": "VERIFY-001" },
+  { "texto": "Failed to verify code signature of /private/var/x.app : 0xe8008018 (The identity used to sign the executable is no longer valid.)", "codigo": "CERT-003" },
+  { "texto": "MismatchedApplicationIdentifierEntitlement: Upgrade's application-identifier entitlement string (ABCDE12345.com.x.app) does not match installed application's application-identifier string (ZZZZZ99999.com.x.app); rejecting upgrade.", "codigo": "DEVICE-002" },
+  { "texto": "0xe8008025", "codigo": "DEVICE-001" },
+  { "texto": "DeviceOSVersionTooLow", "codigo": "IPA-003" },
   { "texto": "La conexión se cortó", "codigo": null }
  ],
  "der": [

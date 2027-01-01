@@ -1,3 +1,6 @@
+#if canImport(CryptoKit)
+import CryptoKit
+#endif
 import Foundation
 #if canImport(SQLite3)
 import SQLite3
