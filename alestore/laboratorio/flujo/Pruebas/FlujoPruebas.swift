@@ -425,7 +425,7 @@ private let salud = "com.apple.developer.healthkit", casa = "com.apple.developer
     
     @Test func renovarlasTodasALaVez() async throws
     {
-        let m = try Mundo()
+        let m = try Mundo(Mundo.dePago) // son cuatro, y con una cuenta gratuita caben tres
         for n in 1 ... 4 { try await m.hacer(.install(conWidget(m, "com.ejemplo.a\(n)", grupo: "group.com.ejemplo.comun", [salud: true]))) }
         try m.telefono.escribir(5, desde: m.instaladas[0].resignedBundleIdentifier)
         let comun = SharedPipelineContext()

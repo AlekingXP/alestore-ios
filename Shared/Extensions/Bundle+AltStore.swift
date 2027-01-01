@@ -55,11 +55,6 @@ public extension Bundle
         return provisioningProfileURL
     }
     
-    var certificateURL: URL {
-        let certificateURL = self.bundleURL.appendingPathComponent("ALTCertificate.p12")
-        return certificateURL
-    }
-    
     var altstorePlistURL: URL {
         let altstorePlistURL = self.bundleURL.appendingPathComponent("AltStore.plist")
         return altstorePlistURL
@@ -105,9 +100,13 @@ public extension Bundle
 }
 
 public extension String {
-    /// El identificador de AleStore, con o sin el sufijo de la cuenta que la firmó, o el de una parte suya. Que solo lo contenga no basta: a otra app con
-    /// un nombre parecido se le pondría su grupo y, dentro, la llave con que se firma.
+    /// El identificador de AleStore, con o sin el sufijo de la cuenta que la firmó, o el de su widget. Que empiece igual no basta: cualquiera puede llamar así
+    /// a su app. Y es solo un nombre: quién es AleStore de verdad lo dice `esAleStoreDeVerdad`.
     var isAltStoreAppID: Bool {
-        return [Bundle.Info.activeBundleIdentifier, Bundle.Info.appbundleIdentifier].contains { !$0.isEmpty && (self == $0 || self.hasPrefix($0 + ".")) }
+        // un equipo de Apple son diez letras mayúsculas y números
+        let detras = "(\\.[A-Z0-9]{10})?(\\.AltWidget)?\\z"
+        return [Bundle.Info.activeBundleIdentifier, Bundle.Info.appbundleIdentifier].contains {
+            !$0.isEmpty && self.range(of: "^" + NSRegularExpression.escapedPattern(for: $0) + detras, options: .regularExpression) != nil
+        }
     }
 }

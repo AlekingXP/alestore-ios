@@ -26,9 +26,11 @@ final class CacheSigningCertOperation: BasePipelineOperation<InstallAppOperation
         
         let resignedID = installedApp.resignedBundleIdentifier
         if resignedID.isAltStoreAppID {
-            debugLog("[CacheSigningCertOperation] Skipping caching of signing cert for self (\(resignedID)) in favor of embedded certificate.")
+            debugLog("[CacheSigningCertOperation] Skipping caching of signing cert for self (\(resignedID)).")
             return
         }
+        // ya está en el iPhone, y sin la llave que le metían las versiones de antes
+        if !self.context.firmaElRespaldo { Firma.apuntar(sinLlave: resignedID) }
         
         // 1. Resolve the certificate used for signing this app
         guard let cert = self.context.targetSigningCertificate else

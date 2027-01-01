@@ -50,7 +50,7 @@ class InstalledAppToInstalledAppMigrationPolicy: NSEntityMigrationPolicy
             
             // We can assume there is an active app limit,
             // but will confirm next time user authenticates.
-            UserDefaults.standard.activeAppsLimit = InstalledApp.freeAccountActiveAppsLimit
+            UserDefaults.standard.activeAppsLimit = LimitesDeCuenta.gratuita.appsActivas
         }
         
         return NSNumber(value: isActive)

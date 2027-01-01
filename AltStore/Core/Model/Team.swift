@@ -27,7 +27,7 @@ public extension ALTTeamType
 
 public extension Team
 {
-    static let maximumFreeAppIDs = 10
+    static var maximumFreeAppIDs: Int { LimitesDeCuenta.gratuita.identificadoresPorSemana ?? .max }
 }
 
 @objc(Team)

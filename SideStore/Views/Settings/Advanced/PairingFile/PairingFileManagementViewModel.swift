@@ -39,6 +39,8 @@ public final class PairingFileManagementViewModel: ObservableObject {
     @Published public var targetImportMode: PairingProtocol? = nil
     @Published public var activeAlert: ActiveAlert? = nil
     @Published public var isActivating: Bool = false
+    /// Cuántos dejó en Archivos el emparejamiento sin cable de las versiones de antes.
+    @Published public var wirelessLeftovers: Int = 0
 
     public let supportedProtocols: [PairingProtocol] = [.lockdown, .rppairing]
 
@@ -53,6 +55,12 @@ public final class PairingFileManagementViewModel: ObservableObject {
     public func refresh() {
         activeProtocol = PairingFileManager.shared.activeProtocol
         preferredProtocol = PairingFileManager.shared.preferredProtocol
+        wirelessLeftovers = PairingFileManager.shared.forgottenWirelessFiles.count
+    }
+
+    public func deleteWirelessLeftovers() {
+        PairingFileManager.shared.deleteForgottenWirelessFiles()
+        refresh()
     }
 
     /// Usa enseguida el emparejamiento recién elegido, sin cerrar la app.

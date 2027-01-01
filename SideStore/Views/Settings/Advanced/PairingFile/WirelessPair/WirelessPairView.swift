@@ -200,7 +200,7 @@ struct WirelessPairView: View {
         } message: {
             Text("Enter the 6-digit code displayed on your Apple TV / device screen.")
         }
-        .sheet(isPresented: $viewModel.isShareSheetPresented) {
+        .sheet(isPresented: $viewModel.isShareSheetPresented, onDismiss: { viewModel.cerrarHoja() }) {
             if let fileURL = viewModel.shareSheetURL {
                 ActivityViewController(activityItems: [fileURL])
             }
@@ -269,10 +269,13 @@ struct WirelessPairPinDialog: View {
             SwiftUI.Button(action: onClose) {
                 Image(systemName: "xmark.circle.fill")
                     .font(.system(size: 26, weight: .semibold))
-                    .foregroundColor(Color.secondary.opacity(0.8))
+                    .foregroundColor(.secondary)
+                    .frame(width: 44, height: 44)
             }
-            .padding([.top, .trailing], 16)
+            .accessibilityLabel("Close")
+            .padding([.top, .trailing], 8)
         }
+        .tapadoAlSalir()
     }
 }
 

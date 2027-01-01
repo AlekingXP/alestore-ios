@@ -203,7 +203,7 @@ final class SignableCertificatesListViewController: UITableViewController {
         let cert = certificates[indexPath.row]
         let isCurrent = (cert.serialNumber == installedApp.certificateSerialNumber)
         
-        debugLog("[SignableCertList] cellForRowAt[\(indexPath.row)]: serial='\(cert.serialNumber)', name='\(cert.name)', machineName='\(cert.machineName ?? "nil")', email='\(cert.requesterEmail ?? "nil")'")
+        debugLog("[SignableCertList] cellForRowAt[\(indexPath.row)]: serial='\(cert.serialNumber)', name='\(cert.name)', machineName='\(cert.machineName ?? "nil")', email='\(Tapar.correo(cert.requesterEmail))'")
         
         if #available(iOS 16.0, tvOS 16.0, *) {
             cell.contentConfiguration = UIHostingConfiguration {

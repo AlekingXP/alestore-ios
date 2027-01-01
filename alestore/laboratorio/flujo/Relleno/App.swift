@@ -50,7 +50,7 @@ extension Bundle
     func url(forResource nombre: String, withExtension ext: String) -> URL? { Mundo.actual.ayudante }
 }
 
-extension Team { static var maximumFreeAppIDs: Int { 10 } }
+extension Team { static var maximumFreeAppIDs: Int { LimitesDeCuenta.gratuita.identificadoresPorSemana! } }
 
 extension UserDefaults
 {
@@ -59,9 +59,14 @@ extension UserDefaults
     var isLegacyDeactivationSupported: Bool { false }
     var skipNonCopyableBackupFiles: Bool { false }
     var customizeAppExtensions: AppExtensionCustomization { .promptUser }
+    var customizeProvisioningProfile: Bool { false }
 }
 
-public enum AppConstants { public static let mandatoryFeatures: Set<ALTFeature> = [.appGroups] }
+public enum AppConstants
+{
+    public static let mandatoryFeatures: Set<ALTFeature> = [.appGroups]
+    enum Sources { static let aleStoreOwnDownloadsPrefix = "https://github.com/AlekingXP/alestore-ios/releases/download/" }
+}
 public enum CertificateStatus: Equatable, Sendable { case valid(isCrossSigned: Bool), revoked, expired }
 enum PermissionReviewMode { case none, all, added }
 enum OperationsLoggingControl { static func isLoggingEnabled(for: Any.Type) -> Bool { false } }
@@ -82,6 +87,8 @@ final class CertificateManager: @unchecked Sendable
     static let shared = CertificateManager()
     var activeCertificate: ALTCertificate? { Mundo.actual.cuenta.certificado }
     func getSignableCertificate(for serie: String) -> ALTCertificate? { Mundo.cuentas.map(\.certificado).first { $0.serialNumber == serie } }
+    /// Lo dice Apple a quien entra en la cuenta. Nada si AleStore no lo tiene apuntado.
+    func machineIdentifier(for x: ALTCertificate) -> String? { Mundo.actual.sinMaquina ? nil : "MAQUINA-" + x.serialNumber }
 }
 
 final class ProfileManager: @unchecked Sendable
@@ -151,8 +158,8 @@ func installProvisioningProfiles(_ datos: Data) async throws { try Mundo.actual.
 // MARK: - Lo que la app guarda de cada app instalada
 
 public class ReleaseTrack: NSManagedObject {}
-public class AppVersion: NSManagedObject { public var app: StoreApp?; public var (appBundleID, version, downloadURL) = ("", "", URL(fileURLWithPath: "/")) }
-public class StoreApp: NSManagedObject { public var (name, bundleIdentifier) = ("", ""); public var latestAvailableVersion: AppVersion? }
+public class AppVersion: NSManagedObject { public var app: StoreApp?; public var (appBundleID, version, downloadURL) = ("", "", URL(fileURLWithPath: "/")); public var sha256: String? }
+public class StoreApp: NSManagedObject { static let altstoreAppID = Bundle.Info.appbundleIdentifier; public var (name, bundleIdentifier) = ("", ""); public var latestAvailableVersion: AppVersion? }
 public class LoggedError: NSManagedObject { public enum Operation: String { case install, update, refresh, activate, deactivate, backup, restore, sideload, signIn, resign, remove, unknown } }
 
 public protocol OptionalProtocol { associatedtype Wrapped; static var none: Self { get } }
@@ -197,7 +204,9 @@ public class InstalledApp: NSManagedObject, InstalledAppProtocol
     
     public var fileURL: URL { Self.payloadURL(forSignature: self.appBundleFingerprint ?? "") }
     public var alternateIconURL: URL { self.directoryURL.appendingPathComponent("icono.png") }
+    public var signingCertificateURL: URL { self.directoryURL.appendingPathComponent("certificado.der") }
     public var installedBackupAppUTI: String { "io.altstore.InstalledBackup." + self.resignedBundleIdentifier }
+    public var requiredActiveSlots: Int { 1 }
     public var openAppURL: URL { Self.openAppURL(targetBundleIdentifier: self.resignedBundleIdentifier) }
     class func all(in: NSManagedObjectContext) -> [InstalledApp] { Mundo.actual.instaladas }
     func update(provisioningProfile x: ALTProvisioningProfile) { self.expirationDate = x.expirationDate }
@@ -210,23 +219,17 @@ public class InstalledApp: NSManagedObject, InstalledAppProtocol
 
 // MARK: - Los pasos que no firman: aquí solo están sus nombres
 
-final class CacheSigningCertOperation {}
-final class CleanStagedAppOperation {}
 final class DeactivateAppOperation {}
 final class DownloadAppOperation {}
-final class ExportResignedIpaOperation {}
 final class InstallAppOperation {}
 final class MarkAppInactiveOperation {}
 final class ChangeAppIconOperation {}
-final class PreflightChecksOperation {}
 final class RemoveAppOperation {}
-final class CreateIpaOperation {}
 final class SendAppOperation {}
 final class UninstallAppOperation {}
 final class UserCustomizationOperation {}
 final class VerifyAppOperation {}
 final class VerifyCertificateOperation {}
-final class EmbedSigningCertOperation {}
 final class SignInOperation {}
 final class BackgroundRefreshAppsOperation {}
 final class EnableJITOperation {}

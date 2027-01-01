@@ -22,6 +22,8 @@ protocol PipelineExecutionHandler: AnyObject, Sendable {
 
 protocol PreflightChecksHandler: AnyObject, Sendable {
     func resolveBundleIDMismatch(targetID: String, activeEffectiveID: String) async -> Bool
+    /// ¿Quiere la persona poner en lugar de AleStore un archivo que no viene de donde se publica? Sin nadie a quien preguntar, no.
+    func confirmarAleStore(version: String, huella: String?) async -> Bool
     var isResignActive: Bool { get }
 }
 

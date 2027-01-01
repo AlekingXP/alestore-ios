@@ -52,6 +52,12 @@ jobs:
       - name: Las apps de prueba, para firmarlas después con los dos motores
         if: always() && env.QUE == 'todo'
         run: alestore/laboratorio/apps/construir.sh
+      - name: Que lo que se guarda no lleve llaves
+        if: always()
+        run: |
+          cd alestore/laboratorio/apps
+          for x in salida compilado/registros; do [ ! -d "$x" ] || python3 ../../buscar_secretos.py "$x" || { rm -rf "$x"; mal=1; }; done
+          exit "${mal:-0}"
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: apps-de-prueba, path: alestore/laboratorio/apps/salida, if-no-files-found: ignore, retention-days: 14 }

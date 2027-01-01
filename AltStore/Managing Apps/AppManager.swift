@@ -98,10 +98,6 @@ final class AppManager: ObservableObject, @unchecked Sendable
 
                     CacheResignedMetadataOperation.clearCustomizations(for: app)
                     dbBackgroundContext.delete(app)
-                    if var patched = UserDefaults.standard.patchedApps {
-                        patched.removeAll { $0 == app.bundleIdentifier }
-                        UserDefaults.standard.patchedApps = patched
-                    }
                 }
 
                 if dbBackgroundContext.hasChanges {
@@ -144,9 +140,7 @@ final class AppManager: ObservableObject, @unchecked Sendable
 
 
     func appsToDeactivate(for installedApp: InstalledApp) -> [InstalledApp]? {
-        guard !UserDefaults.standard.isAppLimitDisabled,
-              let activeAppsLimit = UserDefaults.standard.activeAppsLimit
-        else { return nil }
+        guard let activeAppsLimit = UserDefaults.standard.activeAppsLimit else { return nil }
 
         let activeApps = InstalledApp.fetchActiveApps(in: DatabaseManager.shared.viewContext)
             .filter { $0.resignedBundleIdentifier != installedApp.resignedBundleIdentifier }

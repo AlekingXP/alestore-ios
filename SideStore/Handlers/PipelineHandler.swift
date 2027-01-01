@@ -66,7 +66,34 @@ final class PipelineHandler: PipelineExecutionHandler,
             presenter.present(alertController, animated: true)
         }
     }
-    
+
+    @MainActor
+    func confirmarAleStore(version: String, huella: String?) async -> Bool {
+        guard var arriba = self.activePresenter else { return false }
+        // con algo encima, el aviso no saldría y la operación se quedaría esperando
+        while let encima = arriba.presentedViewController, !encima.isBeingDismissed { arriba = encima }
+        let presenter = arriba
+
+        let message = String(format: NSLocalizedString("This file says it is AleStore %@, but it did not come from where AleStore is published. If you install it, it takes the place of AleStore and gets your Apple account, your signing key and your backups.", comment: ""), version)
+        // en grupos de ocho: así se puede comparar con la que se publicó
+        let grupos = huella.map { x in stride(from: 0, to: x.count, by: 8).map { String(x.dropFirst($0).prefix(8)) }.joined(separator: " ") }
+        let compara = grupos.map { String(format: NSLocalizedString("Continue only if whoever gave it to you also gave you this SHA-256:\n%@", comment: ""), $0) }
+            ?? NSLocalizedString("It is a folder, not a file, so there is no SHA-256 to compare it with.", comment: "")
+
+        return await withCheckedContinuation { continuation in
+            let alertController = UIAlertController(title: NSLocalizedString("Replace AleStore?", comment: ""), message: message + "\n\n" + compara, preferredStyle: .alert)
+            let cancelar = UIAlertAction(title: UIAlertAction.cancel.title, style: UIAlertAction.cancel.style) { _ in
+                continuation.resume(returning: false)
+            }
+            alertController.addAction(cancelar)
+            alertController.addAction(UIAlertAction(title: NSLocalizedString("Replace AleStore", comment: ""), style: .destructive) { _ in
+                continuation.resume(returning: true)
+            })
+            alertController.preferredAction = cancelar
+            presenter.present(alertController, animated: true)
+        }
+    }
+
     @MainActor
     func reviewPermissions(_ permissions: [ALTEntitlement], for app: AppProtocol, mode: PermissionReviewMode) async throws {
         guard let presenter = self.activePresenter else {

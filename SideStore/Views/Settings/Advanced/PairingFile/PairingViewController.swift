@@ -145,7 +145,7 @@ final class PairingViewController: NSObject {
     @MainActor
     private func finalizeImport(from url: URL) {
         do {
-            debugLog("[PairingFile] User picked pairing file from: \(url.path)")
+            debugLog("[PairingFile] User picked a pairing file: \(Tapar.direccion(url))")
             try PairingFileManager.shared.importPairingFile(from: url)
             self.completion?(url)
         } catch {

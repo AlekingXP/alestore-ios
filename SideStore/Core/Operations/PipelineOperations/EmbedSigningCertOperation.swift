@@ -9,6 +9,7 @@
 import Foundation
 import SideSign
 
+/// Antes de firmar: qué llave entra en la app. En casi todas, ninguna. La única que la lleva es una AleStore que va a quedar en otra carpeta.
 final class EmbedSigningCertOperation: BasePipelineOperation<InstallAppOperationContext, Void>, @unchecked Sendable {
     override func execute(parentProgress: Progress?) async throws {
         let startTime = CFAbsoluteTimeGetCurrent()
@@ -19,45 +20,36 @@ final class EmbedSigningCertOperation: BasePipelineOperation<InstallAppOperation
         }
         try await super.executePreconditionCheck(parentProgress: parentProgress)
         
-        // 1. Resolve the certificate used for signing this app
-        guard let cert = self.context.targetSigningCertificate else
-        {
+        guard let cert = self.context.targetSigningCertificate else {
             throw OperationError.invalidParameters("EmbedSigningCertOperation: No signing certificate found in context.")
         }
-        
-        guard let certData = cert.data else {
-            debugLog("[EmbedSigningCertOperation] WARNING: Certificate has no data to embed.")
-            return
-        }
-        
-        // 2. Write ALTCertificate.p12 (if p12) or ALTCertificate.der (if der) directly inside the target app bundle
         guard let appBundle = self.context.targetAppBundle else {
             throw OperationError.invalidParameters("EmbedSigningCertOperation: targetAppBundle is missing in context.")
         }
         
-        // Lo que va dentro de una app lo puede leer esa app, y este archivo lleva la llave privada con que se firma. Solo entra en las que
-        // firman ellas mismas: AleStore y LiveContainer. El motor anterior lo ponía en todas.
-        let firmaSola = appBundle.isAltStoreApp || self.context.bundleIdentifier.hasPrefix("com.kdt.livecontainer")
-        guard firmaSola || UserDefaults.standard.usaMotorAnterior else {
-            debugLog("[EmbedSigningCertOperation] \(appBundle.bundleIdentifier) no firma nada: se queda sin la llave.")
+        // Lo que va dentro de una app lo puede leer esa app. Se quita también de la copia guardada: si no, la revisión diría que la firma borró un archivo.
+        try self.context.quitarLlaves(de: appBundle.fileURL)
+        if let original = self.context.appOriginal { _ = try? Firma.quitarLlaves(de: original) }
+        
+        guard self.context.esAleStoreDeVerdad else {
+            // iOS la tomaría por una actualización y arrancaría con el llavero y la carpeta de AleStore
+            if self.context.ocupaElLugarDeAleStore {
+                throw Firma.NoSePudo(codigo: "SIGN-001", detalle: "\(appBundle.name) no es AleStore y quedaría en su lugar, con tu cuenta y tu llave de firma.")
+            }
             return
         }
         
-        let p12Password = CertificateManager.shared.getPassword(for: cert)
-        
-        do {
-            if let p12Data = try? CertificateManager.convert(cert, password: p12Password) {
-                let p12URL = appBundle.fileURL.appendingPathComponent("ALTCertificate.p12")
-                try p12Data.write(to: p12URL, options: .atomic)
-                debugLog("[EmbedSigningCertOperation] Successfully embedded ALTCertificate.p12 in app bundle: \(p12URL.path)")
-            } else {
-                let derURL = appBundle.fileURL.appendingPathComponent("ALTCertificate.der")
-                try certData.write(to: derURL, options: .atomic)
-                debugLog("[EmbedSigningCertOperation] Successfully embedded ALTCertificate.der in app bundle: \(derURL.path)")
-            }
-        } catch {
-            debugLog("[EmbedSigningCertOperation] ERROR: Failed to embed signing certificate into app bundle: \(error)")
-            throw error
+        // En su misma carpeta iOS le conserva el llavero, y la llave ya está ahí. En otra, con otra cuenta, llega con el llavero vacío y Apple no deja bajar una
+        // llave dos veces: sin esto habría que crear otro certificado.
+        guard !self.context.ocupaElLugarDeAleStore else { return }
+        self.context.apuntarAleStore()
+        guard let clave = CertificateManager.shared.machineIdentifier(for: cert), let certificado = cert.data else {
+            debugLog("[EmbedSigningCertOperation] Sin el dato con que se cifra, AleStore va sin llave: al entrar en la cuenta pedirá otro certificado.")
+            return
         }
+        // va cifrada con un dato que solo da Apple a quien entra en esa cuenta (CertificateProvisioningFlow)
+        let p12 = try Firma.P12.cifrar(certificado: certificado, llave: cert.privateKey, clave: clave)
+        try p12.write(to: appBundle.fileURL.appendingPathComponent("ALTCertificate.p12"), options: .atomic)
+        debugLog("[EmbedSigningCertOperation] AleStore va a otra carpeta: lleva su llave cifrada.")
     }
 }

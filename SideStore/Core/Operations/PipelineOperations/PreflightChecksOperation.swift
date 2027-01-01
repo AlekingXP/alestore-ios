@@ -32,6 +32,7 @@ final class PreflightChecksOperation: BasePipelineOperation<StandaloneOperationC
 
         let currentTeam = try await AuthManager.shared.getAuthenticatedTeam()
         let currentTeamID = currentTeam.identifier
+        if let noCabe = await self.noCabe(LimitesDeCuenta.de(gratuita: currentTeam.type == .free)) { throw noCabe }
 
         let startProgress = self.progress.completedUnitCount
         let endProgress: Int64 = 90
@@ -100,5 +101,25 @@ final class PreflightChecksOperation: BasePipelineOperation<StandaloneOperationC
         }
         self.setProgress(100)
         return true
+    }
+    
+    /// Una app nueva que no cabe en la cuenta se dice aquí, antes de bajarla, de gastar un identificador y de firmarla: si no, lo descubre el iPhone al final.
+    /// Solo cuando es seguro: la que ya está activa ocupa su mismo sitio, y un perfil puesto a mano puede ser de una cuenta de pago.
+    private func noCabe(_ limites: LimitesDeCuenta) async -> Firma.NoSePudo?
+    {
+        let nuevas = Set(self.operations.compactMap { x -> String? in
+            guard case .install(_, let suyo) = x, ProfileManager.shared.getAssignedProfile(for: x.bundleIdentifier) == nil else { return nil }
+            return suyo?.isEmpty == false ? suyo : x.bundleIdentifier
+        })
+        guard limites.appsActivas != nil, !nuevas.isEmpty, !UserDefaults.standard.customizeProvisioningProfile else { return nil }
+        let db = self.context.dbBackgroundContext
+        return await db.perform {
+            let activas = InstalledApp.all(in: db).filter(\.isActive)
+            let yaEstan = Set(activas.flatMap { [$0.bundleIdentifier, $0.resignedBundleIdentifier, $0.customBundleIdentifier].compactMap { $0 } })
+            let faltan = nuevas.subtracting(yaEstan).count
+            // solo cuentan las firmadas con una cuenta gratuita, sea la que sea: el tope lo lleva el iPhone
+            let ocupan = activas.filter { $0.team?.type == .free }.map(\.requiredActiveSlots).reduce(0, +)
+            return faltan > 0 ? limites.noCabe(ocupan: ocupan, pide: faltan) : nil
+        }
     }
 }

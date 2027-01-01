@@ -96,7 +96,7 @@ struct PairingFileManagementView: View {
         VStack(alignment: .leading, spacing: 8) {
             Text("ACTIVE PROTOCOL")
                 .font(.system(size: 13, weight: .semibold))
-                .foregroundColor(Color.white.opacity(0.6))
+                .foregroundColor(Color.white.opacity(0.9))
                 .padding(.horizontal, 4)
 
             VStack(spacing: 0) {
@@ -170,7 +170,7 @@ struct PairingFileManagementView: View {
         VStack(alignment: .leading, spacing: 8) {
             Text("PAIRING FILES")
                 .font(.system(size: 13, weight: .semibold))
-                .foregroundColor(Color.white.opacity(0.6))
+                .foregroundColor(Color.white.opacity(0.9))
                 .padding(.horizontal, 4)
 
             VStack(spacing: 12) {
@@ -349,7 +349,7 @@ struct PairingFileManagementView: View {
 
             Image(systemName: "chevron.right")
                 .font(.system(size: 13, weight: .semibold))
-                .foregroundColor(Color.white.opacity(0.3))
+                .foregroundColor(Color.white.opacity(0.7))
         }
         .padding(.horizontal, 16)
         .frame(height: 56)
@@ -359,7 +359,7 @@ struct PairingFileManagementView: View {
         HStack(spacing: 12) {
             Image(systemName: proto == .rppairing ? "bolt.horizontal.circle" : "lock.shield")
                 .font(.system(size: 22))
-                .foregroundColor(Color.white.opacity(0.3))
+                .foregroundColor(Color.white.opacity(0.7))
 
             Text(LocalizedStringKey(proto == .rppairing ? "Remote Pairing File" : "Lockdown Pairing File"))
                 .font(.system(size: 16, weight: .bold))
@@ -393,7 +393,7 @@ struct PairingFileManagementView: View {
             HStack {
                 Text(label)
                     .font(.system(size: 14))
-                    .foregroundColor(Color.white.opacity(0.6))
+                    .foregroundColor(Color.white.opacity(0.9))
                 Spacer()
                 Text(displayValue)
                     .font(.system(size: 13, weight: .medium, design: isRevealed ? .monospaced : .default))
@@ -409,7 +409,7 @@ struct PairingFileManagementView: View {
         HStack {
             Text(label)
                 .font(.system(size: 14))
-                .foregroundColor(Color.white.opacity(0.6))
+                .foregroundColor(Color.white.opacity(0.9))
             Spacer()
             Text(value)
                 .font(.system(size: 13, weight: .medium, design: isMonospaced ? .monospaced : .default))
@@ -426,7 +426,7 @@ struct PairingFileManagementView: View {
         HStack {
             Text("Status")
                 .font(.system(size: 14))
-                .foregroundColor(Color.white.opacity(0.6))
+                .foregroundColor(Color.white.opacity(0.9))
 
             Spacer()
 
@@ -472,7 +472,7 @@ struct PairingFileManagementView: View {
         VStack(alignment: .leading, spacing: 8) {
             Text("PAIRING METHODS")
                 .font(.system(size: 13, weight: .semibold))
-                .foregroundColor(Color.white.opacity(0.6))
+                .foregroundColor(Color.white.opacity(0.9))
                 .padding(.horizontal, 4)
 
             VStack(spacing: 0) {
@@ -487,7 +487,7 @@ struct PairingFileManagementView: View {
                         Spacer()
                         Image(systemName: "chevron.right")
                             .font(.system(size: 14, weight: .semibold))
-                            .foregroundColor(Color.white.opacity(0.4))
+                            .foregroundColor(Color.white.opacity(0.7))
                     }
                     .padding(.horizontal, 16)
                     .frame(height: 50)
@@ -502,7 +502,7 @@ struct PairingFileManagementView: View {
         VStack(alignment: .leading, spacing: 8) {
             Text("MANAGEMENT")
                 .font(.system(size: 13, weight: .semibold))
-                .foregroundColor(Color.white.opacity(0.6))
+                .foregroundColor(Color.white.opacity(0.9))
                 .padding(.horizontal, 4)
 
             VStack(spacing: 0) {
@@ -521,15 +521,47 @@ struct PairingFileManagementView: View {
                     .padding(.horizontal, 16)
                     .frame(height: 50)
                 }
+
+                if viewModel.wirelessLeftovers > 0 {
+                    divider
+                    SwiftUI.Button(action: confirmDeleteLeftovers) {
+                        HStack(spacing: 12) {
+                            Image(systemName: "trash")
+                                .font(.system(size: 18, weight: .semibold))
+                                .foregroundColor(.red)
+                            Text("Delete Wireless Pairing Files (\(viewModel.wirelessLeftovers))")
+                                .font(.system(size: 17, weight: .bold))
+                                .foregroundColor(.red)
+                            Spacer()
+                        }
+                        .padding(.horizontal, 16)
+                        .frame(minHeight: 50)
+                    }
+                }
             }
             .background(Color.settingsRowBackground)
             .cornerRadius(14)
 
             Text("Resetting pairing files removes stored Lockdown and Remote Pairing credentials. You will need to re-pair or re-import a pairing file and restart AleStore.")
                 .font(.system(size: 12))
-                .foregroundColor(Color.white.opacity(0.5))
+                .foregroundColor(Color.white.opacity(0.85))
                 .padding(.horizontal, 4)
                 .padding(.top, 4)
+
+            if viewModel.wirelessLeftovers > 0 {
+                Text("AleStore 0.1.7 left the wireless pairing files in Files, and they go into your backups. Each one carries a private key.")
+                    .font(.system(size: 12))
+                    .foregroundColor(Color.white.opacity(0.85))
+                    .padding(.horizontal, 4)
+            }
+        }
+    }
+
+    private func confirmDeleteLeftovers() {
+        Secreto.preguntar(NSLocalizedString("Delete the wireless pairing files?", comment: ""),
+                          NSLocalizedString("If you still use one to connect to another device, save it somewhere else first. The pairing AleStore uses is not touched.", comment: ""),
+                          si: NSLocalizedString("Delete", comment: "")) {
+            viewModel.deleteWirelessLeftovers()
         }
     }
 

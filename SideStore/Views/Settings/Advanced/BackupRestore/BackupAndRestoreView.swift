@@ -24,11 +24,11 @@ struct BackupAndRestoreView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
-                // Section 1: Account, Certificate, & Pairing Data
+                // Section 1: Account and Certificate
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("ACCOUNT, CERTIFICATE, & PAIRING DATA")
+                    Text("ACCOUNT AND CERTIFICATE")
                         .font(.system(size: 13, weight: .semibold))
-                        .foregroundColor(Color.white.opacity(0.6))
+                        .foregroundColor(Color.white.opacity(0.8))
                         .padding(.horizontal, 16)
                     
                     VStack(spacing: 0) {
@@ -171,7 +171,11 @@ struct BackupAndRestoreView: View {
         }
         .sheet(isPresented: Binding<Bool>(
             get: { exportFileURL != nil },
-            set: { if !$0 { exportFileURL = nil } }
+            set: {
+                guard !$0 else { return }
+                ArchivoParaCompartir.borrar(exportFileURL)
+                exportFileURL = nil
+            }
         )) {
             if let url = exportFileURL {
                 ActivityViewController(activityItems: [url])
@@ -194,32 +198,33 @@ struct BackupAndRestoreView: View {
             top = presented
         }
         
-        let alert = UIAlertController(title: NSLocalizedString("Export Account", comment: ""), message: nil, preferredStyle: .alert)
+        let alert = UIAlertController(
+            title: NSLocalizedString("Export Account", comment: ""),
+            message: NSLocalizedString("The file carries the email of your Apple account, your signing key and the identity of this device. Only this password protects it, and AleStore cannot recover it: use at least 8 characters.", comment: ""),
+            preferredStyle: .alert
+        )
         let alertVC = ExportAccountAlertViewController()
         alert.setValue(alertVC, forKey: "contentViewController")
-        
+
         let exportAction = UIAlertAction(title: NSLocalizedString("Export", comment: ""), style: .default) { _ in
             let filePassword = alertVC.passwordTextField.text ?? ""
             let includeApplePassword = alertVC.isIncludePasswordChecked
-            
-            guard !filePassword.isEmpty else {
-                showAlert(title: "Export Error", message: "File password cannot be empty.")
+
+            if let pega = RespaldoDeCuenta.pega(clave: filePassword, otraVez: alertVC.repeatTextField.text ?? "", laDeApple: AuthManager.shared.password) {
+                showAlert(title: NSLocalizedString("The account was not exported", comment: ""), message: pega.explicada)
                 return
             }
-            
-            do {
-                let encryptedData = try ImportExport.exportAccount(password: filePassword, includeApplePassword: includeApplePassword)
-                guard AuthManager.shared.currentAppleID != nil else { return }
-                
-                let tempDir = FileManager.default.temporaryDirectory
-                let fileURL = tempDir.appendingPathComponent(AppConstants.accountConfigurationFileName)
-                try encryptedData.write(to: fileURL)
-                
-                DispatchQueue.main.async {
-                    self.exportFileURL = fileURL
+
+            Task { @MainActor in
+                do {
+                    // cifrar cuesta a propósito cerca de un segundo
+                    let encryptedData = try await Task.detached(priority: .userInitiated) {
+                        try ImportExport.exportAccount(password: filePassword, includeApplePassword: includeApplePassword)
+                    }.value
+                    self.exportFileURL = try ArchivoParaCompartir.crear(encryptedData, nombre: AppConstants.accountConfigurationFileName)
+                } catch {
+                    showAlert(title: NSLocalizedString("The account was not exported", comment: ""), message: error.localizedDescription)
                 }
-            } catch {
-                showAlert(title: "Export Error", message: error.localizedDescription)
             }
         }
         

@@ -316,6 +316,8 @@ class InstallAppOperationContext: PipelineOperationContext
     var registroDeFirma = Firma.Registro()
     var decisiones: Firma.Decisiones?
     var informeDeFirma: Firma.Informe?
+    /// De dónde salió, si lo que se instala dice ser AleStore (AleStoreDeVerdad.swift).
+    var origenDeAleStore: OrigenDeAleStore?
     
     var beginInstallationHandler: ((InstalledApp) -> Void)?
 

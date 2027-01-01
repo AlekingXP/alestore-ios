@@ -40,8 +40,6 @@ struct DeveloperOptionsView: View {
     @State private var showDeleteConfirmation: Bool = false
     @State private var showClearRefreshAttemptsConfirmation: Bool = false
     @State private var showClearKeychainConfirmation: Bool = false
-    @State private var showExportPasswordPrompt: Bool = false
-    @State private var exportCertPassword: String = ""
     @State private var showOnboardingSheet: Bool = false
     @State private var isDumpingProfiles: Bool = false
     @State private var showDumpProfilesAlert: Bool = false
@@ -487,62 +485,6 @@ struct DeveloperOptionsView: View {
                     .cornerRadius(14)
                 }
                 
-                #if DEBUG
-                // Section 3: Account Management
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("ACCOUNT MANAGEMENT")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundColor(Color.white.opacity(0.6))
-                        .padding(.horizontal, 16)
-                    
-                    VStack(spacing: 0) {
-                        SwiftUI.Button(action: { showImportAccountPicker() }) {
-                            HStack(spacing: 12) {
-                                Image(systemName: "square.and.arrow.down")
-                                    .font(.system(size: 18, weight: .semibold))
-                                    .foregroundColor(.white)
-                                Text("Import Account JSON")
-                                    .font(.system(size: 17, weight: .bold))
-                                    .foregroundColor(.white)
-                                Spacer()
-                            }
-                            .padding(.horizontal, 16)
-                            .frame(height: 50)
-                        }
-                        
-                        divider
-                        
-                        SwiftUI.Button(action: {
-                            if AuthManager.shared.currentAppleID == nil ||
-                               AuthManager.shared.password == nil ||
-                               CertificateManager.shared.activeCertificate == nil {
-                                if let top = UIApplication.shared.topViewController() {
-                                    let toastView = ToastView(text: NSLocalizedString("Failed to export account!", comment: ""), detailText: "Account not found or missing credentials.")
-                                    toastView.show(in: top)
-                                }
-                            } else {
-                                exportCertPassword = ""
-                                showExportPasswordPrompt = true
-                            }
-                        }) {
-                            HStack(spacing: 12) {
-                                Image(systemName: "square.and.arrow.up")
-                                    .font(.system(size: 18, weight: .semibold))
-                                    .foregroundColor(.white)
-                                Text("Export Account JSON")
-                                    .font(.system(size: 17, weight: .bold))
-                                    .foregroundColor(.white)
-                                Spacer()
-                            }
-                            .padding(.horizontal, 16)
-                            .frame(height: 50)
-                        }
-                    }
-                    .background(Color.settingsRowBackground)
-                    .cornerRadius(14)
-                }
-                #endif
-                
                 VStack(alignment: .leading, spacing: 8) {
                     Text("PROVISIONING PROFILES")
                         .font(.system(size: 13, weight: .semibold))
@@ -659,17 +601,6 @@ struct DeveloperOptionsView: View {
         } message: {
             Text("Are you sure you want to clear all existing refresh attempt entries?")
         }
-        #if DEBUG
-        .alert("Export Account", isPresented: $showExportPasswordPrompt) {
-            SecureField("Certificate Password", text: $exportCertPassword)
-            SwiftUI.Button("Export") {
-                exportAccountJSON(password: exportCertPassword)
-            }
-            SwiftUI.Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("Please enter a password for the certificate.")
-        }
-        #endif
         .alert("Clear Keychain Items", isPresented: $showClearKeychainConfirmation) {
             SwiftUI.Button("Clear All", role: .destructive) {
                 Keychain.shared.clearAll()
@@ -702,79 +633,6 @@ struct DeveloperOptionsView: View {
             showDumpProfilesAlert = true
         }
     }
-    
-    #if DEBUG
-    private func showImportAccountPicker() {
-        guard let top = UIApplication.shared.topViewController() else { return }
-        #if !os(tvOS)
-        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [UTType(filenameExtension: "sideconf")!, .json], asCopy: false)
-        ImportExport.documentPickerHandler = DocumentPickerHandler { selectedURL in
-            guard let url = selectedURL else { return }
-            Task { @MainActor in
-                do {
-                    try await ImportExport.importAccountJSON(from: url)
-                    let email = AuthManager.shared.currentAppleID ?? ""
-                    let toastView = ToastView(text: NSLocalizedString("Successfully imported '\(email)'!", comment: ""), detailText: "AleStore should be fully operational!")
-                    toastView.show(in: top)
-                } catch {
-                    let toastView = ToastView(text: NSLocalizedString("Failed to import account JSON!", comment: ""), detailText: error.localizedDescription)
-                    toastView.show(in: top)
-                }
-            }
-        }
-        picker.delegate = ImportExport.documentPickerHandler
-        top.present(picker, animated: true)
-        #else
-        TVWebFileTransferManager.shared.startImport(
-            acceptedExtensions: ["sideconf", "json"],
-            title: "Import Account",
-            presentingVC: top
-        ) { selectedURL in
-            guard let url = selectedURL else { return }
-            Task { @MainActor in
-                do {
-                    try await ImportExport.importAccountJSON(from: url)
-                    let email = AuthManager.shared.currentAppleID ?? ""
-                    let toastView = ToastView(text: NSLocalizedString("Successfully imported '\(email)'!", comment: ""), detailText: "AleStore should be fully operational!")
-                    toastView.show(in: top)
-                } catch {
-                    let toastView = ToastView(text: NSLocalizedString("Failed to import account JSON!", comment: ""), detailText: error.localizedDescription)
-                    toastView.show(in: top)
-                }
-            }
-        }
-        #endif
-    }
-    
-    private func exportAccountJSON(password: String) {
-        guard let top = UIApplication.shared.topViewController() else { return }
-        guard let account = ImportExport.exportAccountJSON(password: password) else {
-            let toastView = ToastView(text: NSLocalizedString("Failed to export account!", comment: ""), detailText: "Account not found or missing credentials.")
-            toastView.show(in: top)
-            return
-        }
-        
-        guard let accountData = try? Foundation.JSONEncoder().encode(account) else {
-            let toastView = ToastView(text: NSLocalizedString("Failed to export account data!", comment: ""), detailText: "Account malformed.")
-            toastView.show(in: top)
-            return
-        }
-        
-        let tmpPath = FileManager.default.temporaryDirectory.appendingPathComponent("\(account.email).sideconf")
-        do {
-            try accountData.write(to: tmpPath)
-            #if !os(tvOS)
-            let exportVC = UIDocumentPickerViewController(forExporting: [tmpPath], asCopy: false)
-            top.present(exportVC, animated: true)
-            #else
-            TVWebFileTransferManager.shared.startExport(fileURL: tmpPath, title: "Export Account", presentingVC: top)
-            #endif
-        } catch {
-            let toastView = ToastView(text: NSLocalizedString("Failed to export account!", comment: ""), detailText: error.localizedDescription)
-            toastView.show(in: top)
-        }
-    }
-    #endif
     
     private func clearRefreshAttempts() {
         let context = DatabaseManager.shared.persistentContainer.newBackgroundContext()
@@ -811,19 +669,26 @@ struct DeveloperOptionsView: View {
     
     private func exportDatabase() {
         guard !isExportingDB else { return }
-        isExportingDB = true
-        
-        Task {
-            do {
-                let exportedURL = try await CoreDataHelper.exportCoreDataStore()
-                debugLog("[DeveloperOptionsView] ExportedURL: \(exportedURL)")
-                await MainActor.run {
-                    isExportingDB = false
-                }
-            } catch {
-                debugLog("[DeveloperOptionsView] Export error: \(error)")
-                await MainActor.run {
-                    isExportingDB = false
+        Secreto.preguntar(NSLocalizedString("Export the database?", comment: ""),
+                          NSLocalizedString("It carries the email of your Apple account and the list of your apps. Share it only with someone you trust.", comment: ""),
+                          si: NSLocalizedString("Export", comment: "")) {
+            isExportingDB = true
+            Task { @MainActor in
+                defer { isExportingDB = false }
+                guard let top = UIApplication.shared.topViewController() else { return }
+                do {
+                    let archivos = try await CoreDataHelper.exportCoreDataStore()
+                    #if !os(tvOS)
+                    let hoja = UIActivityViewController(activityItems: archivos, applicationActivities: nil)
+                    hoja.completionWithItemsHandler = { _, _, _, _ in ArchivoParaCompartir.borrar(archivos.first) }
+                    hoja.popoverPresentationController?.sourceView = top.view
+                    top.present(hoja, animated: true)
+                    #else
+                    if let base = archivos.first { TVWebFileTransferManager.shared.startExport(fileURL: base, title: "Export Database", presentingVC: top) }
+                    #endif
+                } catch {
+                    debugLog("[DeveloperOptionsView] Export error: \(error)")
+                    ToastView(error: error).show(in: top)
                 }
             }
         }

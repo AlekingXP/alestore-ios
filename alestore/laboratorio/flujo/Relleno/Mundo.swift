@@ -54,6 +54,7 @@ final class Mundo: @unchecked Sendable
         try FileManager.default.createDirectory(at: Self.raiz.appendingPathComponent("tmp"), withIntermediateDirectories: true)
         Self.actual = self
         UserDefaults.standard.usaMotorAnterior = false
+        Self.olvidar()
         self.manejador = Manejador { [unowned self] in self.quita($0) }
         self.ayudante = try self.app("net.ale-king-xp.alestore.SideBackup", [Firma.grupos: ["group.net.ale-king-xp.alestore"]]).fileURL
     }
@@ -118,11 +119,15 @@ final class Mundo: @unchecked Sendable
     @discardableResult
     func hacer(_ op: AppOperation, comun: SharedPipelineContext = .init(), decide: (InstallAppOperationContext) -> Void = { _ in }) async throws -> InstallAppOperationContext
     {
+        // igual que PipelineRunner.runPipeline: antes de bajar nada
+        _ = try await PreflightChecksOperation(operations: [op], handler: self.manejador, context: StandaloneOperationContext(steps: .preflightChecks, dbBackgroundContext: NSManagedObjectContext())).execute()
         // igual que PipelineRunner.performPipeline
         let pasos = PipelineStepDefinition.steps(for: op)
         let c = InstallAppOperationContext(pipelineSteps: pasos, bundleIdentifier: op.bundleIdentifier, dbBackgroundContext: NSManagedObjectContext(), sharedContext: comun,
                                            handler: self.manejador, activeSigningCertificate: self.cuenta.certificado)
-        defer { try? FileManager.default.removeItem(at: c.temporaryDirectory) }
+        // igual que PipelineExecutor.executePipeline: termine como termine, no queda nada a medias. Y ni entonces hay una llave a la vista
+        defer { c.vaciarTemporal() }
+        defer { if self.enTemporales.isEmpty { self.enTemporales = self.conLlave(Self.raiz) } }
         switch op
         {
         case .install(_, let suyo), .update(_, let suyo), .reinstall(_, let suyo): c.customBundleIdentifier = suyo
@@ -145,6 +150,8 @@ final class Mundo: @unchecked Sendable
                 let sitio = c.temporaryDirectory.appendingPathComponent("App.app")
                 try FileManager.default.copyItem(at: op.app.url!, to: sitio)
                 c.targetAppBundle = ALTApplication(fileURL: sitio)
+                try self.apuntarDescarga(op, c)
+                try await c.revisarLoDescargado()
             case .cacheApp:                    _ = try await CacheAppOperation(context: c).execute()
             case .stageApp:                    _ = try await StageAppOperation(context: c).execute()
             case .userCustomization:           decide(c)
@@ -153,10 +160,15 @@ final class Mundo: @unchecked Sendable
             case .updateAppCertificate:        try await UpdateAppCertificateOperation(context: c).execute()
             case .fetchProvisioningProfiles:   c.provisioningProfiles = try await FetchProvisioningProfilesOperation(context: c).execute()
             case .prepareAppExtensionBundleIDs: try await PrepareAppExtensionBundleIDsOperation(context: c).execute()
+            case .embedSigningCert:            try await EmbedSigningCertOperation(context: c).execute()
             case .resignApp:
                 c.resignedAppBundle = try await ResignAppOperation(context: c).execute()
                 try self.segundaOpinion(c)
+            case .createIPA:                   _ = try await CreateIpaOperation(context: c).execute()
+            case .exportResignedIPA:           _ = try await ExportResignedIpaOperation(context: c).execute()
             case .installApp:                  try self.instalar(c)
+            case .cacheSigningCert:            try await CacheSigningCertOperation(context: c).execute()
+            case .cleanStagedApp:              try await CleanStagedAppOperation(context: c).execute()
             case .cacheResignedMetadata:       try await CacheResignedMetadataOperation(context: c).execute()
             case .refreshApp:                  c.installedApp = try await RefreshAppOperation(context: c).execute()
             case .stageBackupApp:              c.installedApp = try await StageBackupAppOperation(app: op.app as? InstalledApp, context: c).execute()
@@ -169,6 +181,7 @@ final class Mundo: @unchecked Sendable
             default: break
             }
         }
+        if let x = self.llavesALaVista.first, !x.hasPrefix("iPhone/apps/\(self.idDeAleStore)") { throw Telefono.Rechazo("Hay una llave privada a la vista en \(x)") }
         return c
     }
     
@@ -179,10 +192,11 @@ final class Mundo: @unchecked Sendable
     func respaldo(_ id: String) -> URL { self.telefono.carpeta(delGrupo: self.grupoDeAleStore).appendingPathComponent("Backups").appendingPathComponent(id) }
     
     /// AleStore puesta en el iPhone por otra herramienta: con el certificado y el perfil de esa cuenta, y sin nada apuntado.
-    func ponerAleStore(con cuenta: Cuenta, _ permisos: [String: Any] = [:], dias: Double = 6) throws -> InstalledApp
+    func ponerAleStore(con cuenta: Cuenta, _ permisos: [String: Any] = [:], dias: Double = 6, conLlave: Bool = false) throws -> InstalledApp
     {
         let id = Bundle.Info.appbundleIdentifier + "." + cuenta.equipo.identifier, grupo = [Firma.grupos: ["group." + id]]
         let app = try self.app(id, permisos.merging(grupo) { $1 }, [".AltWidget": grupo])
+        if conLlave { try cuenta.llave.p12.write(to: app.fileURL.appendingPathComponent("ALTCertificate.p12")) }
         var e = Firma.Encargo(carpeta: app.fileURL, original: nil, p12: cuenta.llave.p12, perfiles: [:], pedidos: [:])
         for x in app.allAppBundles
         {
@@ -272,11 +286,7 @@ final class Mundo: @unchecked Sendable
     private func arrancarAleStore(firmadaCon certificado: ALTCertificate) throws
     {
         guard let yo = ALTApplication(fileURL: Bundle.Info.activeBundleURL), let app = self.instaladas.first(where: { $0.resignedBundleIdentifier == yo.bundleIdentifier }) else { return }
-        let copia = FileManager.default.uniqueTemporaryURL()
-        defer { try? FileManager.default.removeItem(at: copia) }
-        try FileManager.default.copyItem(at: yo.fileURL, to: copia)
-        for x in ALTApplication(fileURL: copia)!.allAppBundles { try x.updateInfoPlist(with: ["CFBundleIdentifier": x.bundleIdentifier.replacingOccurrences(of: yo.bundleIdentifier, with: Bundle.Info.appbundleIdentifier)]) }
-        app.appBundleFingerprint = try CacheAppOperation.cachePayload(for: copia).signature
+        app.appBundleFingerprint = try CacheAppOperation.guardarAleStore(yo.fileURL, ids: Dictionary(uniqueKeysWithValues: yo.allAppBundles.map { ($0.bundleIdentifier, $0.bundleIdentifier.replacingOccurrences(of: yo.bundleIdentifier, with: Bundle.Info.appbundleIdentifier)) }))
         app.certificateSerialNumber = certificado.serialNumber
         app.expirationDate = yo.provisioningProfile!.expirationDate
     }
@@ -311,6 +321,7 @@ final class Manejador: PipelineExecutionHandler, PreflightChecksHandler, Entitle
     
     var isResignActive: Bool { true }
     func resolveBundleIDMismatch(targetID: String, activeEffectiveID: String) async -> Bool { true }
+    func confirmarAleStore(version: String, huella: String?) async -> Bool { Mundo.actual.confirmar(huella) }
     func reviewPermissions(_ permissions: [ALTEntitlement], for app: AppProtocol, mode: PermissionReviewMode) async throws {}
     func resolveUnsupportediOSVersion(errorDescription: String, appName: String, compatibleVersion: String) async throws -> Bool { true }
     func requestBackgroundSuspension() async {}

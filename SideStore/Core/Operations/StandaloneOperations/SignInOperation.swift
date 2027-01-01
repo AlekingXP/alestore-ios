@@ -195,7 +195,7 @@ final class SignInOperation: BaseStandaloneOperation<StandaloneOperationContext,
         if !self.skipDeviceRegistration {
             self.verboseLog("[SignInOperation] Registering current device...")
             if let device = try await self.deviceRegistrationFlow.registerCurrentDevice(for: team) {
-                self.debugLog("[SignInOperation] Registered current device UDID: \(device.identifier).")
+                self.debugLog("[SignInOperation] Registered current device UDID: \(Tapar.udid(device.identifier)).")
                 reportProgress(stepWeight * 3)
             } else {
                 self.debugLog("[SignInOperation] Device registration skipped by user.")
@@ -307,17 +307,7 @@ private extension SignInOperation {
                     otherTeam.isActiveTeam = false
                 }
 
-                let isSparseRestorePatched   = ProcessInfo().sparseRestorePatched
-                let isAppLimitDisabled       = UserDefaults.standard.isAppLimitDisabled
-
-                UserDefaults.standard.activeAppsLimit = nil
-                if team.type == .free {
-                    if !isAppLimitDisabled && isSparseRestorePatched ||
-                        isAppLimitDisabled && !isSparseRestorePatched 
-                    {
-                        UserDefaults.standard.activeAppsLimit = InstalledApp.freeAccountActiveAppsLimit
-                    }
-                }
+                UserDefaults.standard.activeAppsLimit = LimitesDeCuenta.de(gratuita: team.type == .free).appsActivas
             }
             
             try context.save()

@@ -171,10 +171,6 @@ public extension UserDefaults
         get { self.bool(forKey: #function) }
         set { self.set(newValue, forKey: #function) }
     }
-    @objc var isAppLimitDisabled: Bool {
-        get { self.bool(forKey: #function) }
-        set { self.set(newValue, forKey: #function) }
-    }
     @objc var isRotateLogsOnStartupEnabled: Bool {
         get {
             if self.object(forKey: #function) == nil {
@@ -389,11 +385,6 @@ public extension UserDefaults
         set { self.set(newValue, forKey: #function) }
     }
     
-    @objc var patchedApps: [String]? {
-        get { self.stringArray(forKey: #function) }
-        set { self.set(newValue, forKey: #function) }
-    }
-    
     @objc var defaultSourceIDs: [String]? {
         get { self.stringArray(forKey: "defaultSourceIDs") }
         set { self.set(newValue, forKey: "defaultSourceIDs") }
@@ -405,12 +396,6 @@ public extension UserDefaults
     
     @objc var betaUdpatesTrack: String? {
         get { self.string(forKey: #function) }
-        set { self.set(newValue, forKey: #function) }
-    }
-    
-    // Including "MacDirtyCow" in name triggers false positives with malware detectors 🤷‍♂️
-    @objc var isCowExploitSupported: Bool {
-        get { self.bool(forKey: #function) }
         set { self.set(newValue, forKey: #function) }
     }
     
@@ -507,17 +492,6 @@ public extension UserDefaults
         let isLegacyDeactivationSupported = !ProcessInfo.processInfo.isOperatingSystemAtLeast(ios13_5)
         let activeAppLimitIncludesExtensions = !ProcessInfo.processInfo.isOperatingSystemAtLeast(ios13_5)
         
-        let ios14 = OperatingSystemVersion(majorVersion: 14, minorVersion: 0, patchVersion: 0)
-        
-        let ios16 = OperatingSystemVersion(majorVersion: 16, minorVersion: 0, patchVersion: 0)
-        let ios16_2 = OperatingSystemVersion(majorVersion: 16, minorVersion: 2, patchVersion: 0)
-        let ios15_7_2 = OperatingSystemVersion(majorVersion: 15, minorVersion: 7, patchVersion: 2)
-        
-        // MacDirtyCow supports iOS 14.0 - 15.7.1 OR 16.0 - 16.1.2
-        let isMacDirtyCowSupported =
-        (ProcessInfo.processInfo.isOperatingSystemAtLeast(ios14) && !ProcessInfo.processInfo.isOperatingSystemAtLeast(ios15_7_2)) ||
-        (ProcessInfo.processInfo.isOperatingSystemAtLeast(ios16) && !ProcessInfo.processInfo.isOperatingSystemAtLeast(ios16_2))
-        
         let preferredAppSorting: AppSorting = .default
         
         let defaults = [
@@ -526,8 +500,6 @@ public extension UserDefaults
             #keyPath(UserDefaults.activeAppLimitIncludesExtensions): activeAppLimitIncludesExtensions,
             
             // still used on ios 15+
-            #keyPath(UserDefaults.isAppLimitDisabled): false,
-            #keyPath(UserDefaults.isCowExploitSupported): isMacDirtyCowSupported,
             #keyPath(UserDefaults._preferredAppSorting): preferredAppSorting.rawValue,
 
             // sidestore actively used
@@ -596,13 +568,6 @@ public extension UserDefaults
         UserDefaults.standard.isDebugModeEnabled = true
         
         UserDefaults.standard.register(defaults: defaults)
-        
-        // MDC is unsupported and spareRestore is patched
-        if !isMacDirtyCowSupported && ProcessInfo().sparseRestorePatched
-        {
-            // Disable isAppLimitDisabled if running iOS version that doesn't support MacDirtyCow.
-            UserDefaults.standard.isAppLimitDisabled = false
-        }
     }
     
     static func enableGlobalLogging() {

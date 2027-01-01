@@ -29,6 +29,7 @@ final class PipelineExecutor: @unchecked Sendable {
         operationProgress: Progress?
     ) async throws -> InstalledApp {
         var finalApp: InstalledApp?
+        defer { context.vaciarTemporal() }
         
         for pipelineStep in pipelineSteps {
             if let result = try await executeStep(
@@ -91,6 +92,7 @@ final class PipelineExecutor: @unchecked Sendable {
                                                     context: context)
                 let downloadedAppBundle = try await step.execute(parentProgress: progress)
                 context.targetAppBundle = downloadedAppBundle
+                try await context.revisarLoDescargado()
                 result = downloadedAppBundle
                 return nil
                 

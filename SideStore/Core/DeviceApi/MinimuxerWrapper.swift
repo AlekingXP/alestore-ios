@@ -366,7 +366,7 @@ func fetchUDID(forceLive: Bool = false) async throws -> String {
     
     #else
     if !forceLive, let cachedUDID = Keychain.shared.deviceUDID, !cachedUDID.isEmpty {
-        debugLog("[SideStore] fetchUDID() returning cached UDID from Keychain: \(cachedUDID)")
+        debugLog("[SideStore] fetchUDID() returning cached UDID from Keychain: \(Tapar.udid(cachedUDID))")
         return cachedUDID
     }
     debugLog("[SideStore] fetchUDID() invoked (forceLive: \(forceLive))")
@@ -558,7 +558,8 @@ public final class WirelessPairWrapper {
         debugLog("[WirelessPairWrapper] start(outPath: '\(outPath)')")
         #if !targetEnvironment(simulator)
         minimuxer.wirelessPair.start(outPath: outPath, resolveFileName: resolveFileName) { result in
-            debugLog("[WirelessPairWrapper] start callback received: result=\(result)")
+            // lo que llega trae dentro el emparejamiento entero, con su llave: al registro solo va de quién es
+            debugLog("[WirelessPairWrapper] start callback received: \(result.map(\.name))")
             switch result {
             case .success(let device):
                 completion(.success(MinimuxerPairedDevice(
@@ -594,7 +595,7 @@ public final class WirelessPairWrapper {
             outPath: outPath,
             resolveFileName: resolveFileName
         ) { result in
-            debugLog("[WirelessPairWrapper] trigger callback received: result=\(result)")
+            debugLog("[WirelessPairWrapper] trigger callback received: \(result.map(\.name))")
             switch result {
             case .success(let device):
                 completion(.success(MinimuxerPairedDevice(
