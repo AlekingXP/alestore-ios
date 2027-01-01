@@ -190,6 +190,8 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
                 await Self.reconcileSelfReinstallationIfNeeded()
                 debugLog("Reconcile any staged drafts completed.")
                 
+                await DatabaseManager.shared.persistentContainer.performBackgroundTask { FileManager.default.marcarDesactivadas(InstalledApp.all(in: $0)) }
+                
                 await WidgetDataManager.publishCurrentInstalledAppsIfNeeded(in: DatabaseManager.shared.viewContext)
                 
                 if isFirstLaunch

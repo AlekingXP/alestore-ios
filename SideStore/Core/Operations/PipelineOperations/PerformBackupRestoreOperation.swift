@@ -90,7 +90,9 @@ final class PerformBackupRestoreOperation: BasePipelineOperation<InstallAppOpera
             // que el ayudante diga que sí no basta: el paso siguiente puede ser quitar la app
             let suyos = (self.context.resignedAppBundle?.entitlements[.appGroups] as? [String] ?? []).filter { $0 != Bundle.main.altstoreAppGroup }
             do {
-                self.context.respaldoConfirmado = try Respaldo.confirmar(backups, app: app, pedido: request, grupos: suyos)
+                let confirmed = try Respaldo.confirmar(backups, app: app, pedido: request, grupos: suyos)
+                self.context.respaldoConfirmado = confirmed
+                Respaldo.apuntarSello(confirmed)
             } catch let falla as Respaldo.Falla {
                 throw Firma.NoSePudo(codigo: falla.codigo, detalle: falla.explicacion)
             }

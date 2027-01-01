@@ -41,6 +41,10 @@ final class UninstallAppOperation: BasePipelineOperation<InstallAppOperationCont
         if isDeactivating, self.context.respaldoConfirmado == nil {
             throw Firma.NoSePudo(codigo: "BACKUP-004", detalle: "La app no se ha quitado.")
         }
+        // Desde que se quite y hasta que se restaure, lo único que queda de sus datos es ese respaldo. Se apunta antes: si AleStore se cierra aquí, al volver hay que
+        // saber que la app entraría vacía. Sin poder apuntarlo, no se quita.
+        let backups = isDeactivating ? FileManager.default.appBackupsDirectory : nil
+        if let backups { try Respaldo.marcarSinDevolver(backups, app: resignedBundleIdentifier) }
         
         // send uninstall payload to device
         do {
@@ -51,12 +55,13 @@ final class UninstallAppOperation: BasePipelineOperation<InstallAppOperationCont
             await CellularRefreshManager.shared.turnOnDataIfNeeded()
             // la conexión puede cortarse con la app ya quitada: volver a ponerla la dejaría sin sus datos
             let isStillThere = await installedApp.managedObjectContext?.perform { installedApp.isOnDevice } ?? true
-            guard !isStillThere else { throw error }
+            guard !isStillThere else {
+                if let backups { Respaldo.quitarMarca(backups, app: resignedBundleIdentifier) }
+                throw error
+            }
             debugLog("[UninstallAppOperation] \(resignedBundleIdentifier) ya no está, aunque la conexión falló: \(error)")
         }
         self.context.quitarAyudante(resignedBundleIdentifier)
-        // hasta que se restaure, lo único que queda de sus datos es ese respaldo
-        if isDeactivating, let backups = FileManager.default.appBackupsDirectory { try? Respaldo.marcarSinDevolver(backups, app: resignedBundleIdentifier) }
         
         self.setProgress(100)
         return installedApp

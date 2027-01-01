@@ -85,22 +85,22 @@ class ImportExport {
         return account
     }
     
-    /// Trae un respaldo de fuera, en una carpeta o en un ZIP. Lo prepara y lo comprueba aparte: si no sirve, el que había sigue en su sitio. Devuelve si se pudo
-    /// comprobar entero; uno de antes de la 0.1.8 no trae la lista de lo que guardó.
-    private static func importBackupContents(from documentPickerURL: URL, for app: String, in backups: URL) throws -> Bool {
-        let fileManager = FileManager.default
-        let isDirectory = (try? documentPickerURL.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory ?? false
-        if isDirectory {
-            return try Respaldo.importar(documentPickerURL, app: app, en: backups)
+    /// Traerlo borraría el de antes, y no se sabe si es el único bueno: lo decide la persona.
+    @MainActor
+    private static func confirmReplacingPrevious(appName: String, presentingViewController: UIViewController) async -> Bool {
+        // el selector de archivos puede estar cerrándose todavía, y encima de él la pregunta no saldría
+        for _ in 0 ..< 30 where presentingViewController.presentedViewController != nil { try? await Task.sleep(nanoseconds: 100_000_000) }
+        guard presentingViewController.presentedViewController == nil else { return false }
+        return await withCheckedContinuation { continuation in
+            let alertController = UIAlertController(
+                title: String(format: NSLocalizedString("“%@” already has two backups", comment: ""), appName),
+                message: NSLocalizedString("The current one and the previous one. At least one of them can't be checked, because it is from an older version or is damaged. If you import this one, the current one takes the place of the previous one, and the previous one is deleted.", comment: ""),
+                preferredStyle: .alert
+            )
+            alertController.addAction(UIAlertAction(title: NSLocalizedString("Cancel", comment: ""), style: .cancel) { _ in continuation.resume(returning: false) })
+            alertController.addAction(UIAlertAction(title: NSLocalizedString("Import and Delete the Previous One", comment: ""), style: .destructive) { _ in continuation.resume(returning: true) })
+            presentingViewController.present(alertController, animated: true)
         }
-        guard documentPickerURL.pathExtension.lowercased() == "zip" else {
-            throw OperationError.invalidParameters("Unsupported backup format: \(documentPickerURL.lastPathComponent)")
-        }
-        let unzipped = fileManager.uniqueTemporaryURL()
-        defer { try? fileManager.removeItem(at: unzipped) }
-        try fileManager.createDirectory(at: unzipped, withIntermediateDirectories: true, attributes: nil)
-        try fileManager.unzipArchive(at: documentPickerURL, to: unzipped)
-        return try Respaldo.importar(unzipped, app: app, en: backups)
     }
     
     public static func importBackup(presentingViewController: UIViewController,
@@ -110,7 +110,7 @@ class ImportExport {
         guard let backups = FileManager.default.appBackupsDirectory else {
             return completionHandler(.failure(OperationError.missingAppGroup(name: Bundle.baseAltStoreAppGroupID)))
         }
-        let app = installedApp.resignedBundleIdentifier
+        let (app, appName) = (installedApp.resignedBundleIdentifier, installedApp.name)
         guard !Respaldo.enMarcha(backups, app: app) else {
             return completionHandler(.failure(Firma.NoSePudo(codigo: "BACKUP-004", detalle: NSLocalizedString("The backup helper is using it right now.", comment: ""))))
         }
@@ -133,7 +133,13 @@ class ImportExport {
             // copiar y comprobar un respaldo grande tarda: fuera del hilo de la pantalla
             Task.detached(priority: .userInitiated) {
                 do {
-                    let isVerified = try Self.importBackupContents(from: selectedURL, for: app, in: backups)
+                    var isVerified = false
+                    do {
+                        isVerified = try FileManager.default.importarRespaldo(selectedURL, de: app)
+                    } catch let falla as Respaldo.Falla where falla.conTolera {
+                        guard await Self.confirmReplacingPrevious(appName: appName, presentingViewController: presentingViewController) else { throw OperationError.cancelled }
+                        isVerified = try FileManager.default.importarRespaldo(selectedURL, de: app, reemplaza: true)
+                    }
                     debugLog("Backup of \(app) imported. Verified: \(isVerified)")
                     completionHandler(.success(isVerified))
                 } catch {

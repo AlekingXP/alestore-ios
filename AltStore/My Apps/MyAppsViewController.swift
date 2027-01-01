@@ -299,11 +299,11 @@ class MyAppsViewController: UICollectionViewController
             message = NSLocalizedString("AleStore closed while its backup helper was in the app's place. Your data is safe. Finish now to get the app back.", comment: "")
             actionTitle = NSLocalizedString("Finish", comment: "")
             action = { [weak self] in
-                switch halfway[app.resignedBundleIdentifier]
+                switch LoPendiente(haciendo: halfway[app.resignedBundleIdentifier], app: app.resignedBundleIdentifier, en: backups)
                 {
-                case "restaurar": self?.restore(app)
-                case "activar": self?.activate(app)
-                default: self?.resign(app)
+                case .restaurar: self?.restore(app)
+                case .activar: self?.activate(app)
+                case .firmar: self?.resign(app)
                 }
             }
         }
@@ -1532,6 +1532,7 @@ private extension MyAppsViewController
                         app.isActive = true
                         try? app.managedObjectContext?.save()
                     }
+                    self.warnIfActivatedWithoutBackup(app)
                 }
                 catch is CancellationError
                 {
@@ -1910,21 +1911,12 @@ private extension MyAppsViewController
         guard let backupURL = FileManager.default.backupDirectoryURL(for: installedApp) else { return }
         
         #if !os(tvOS)
-        let exportURL: URL
         if asZip {
-            let zipURL = FileManager.default.temporaryDirectory.appendingPathComponent("\(installedApp.name) Backup.zip")
-            do {
-                try FileManager.default.zipDirectory(at: backupURL, to: zipURL)
-                exportURL = zipURL
-            } catch {
-                ToastView(error: error, opensLog: true).show(in: self)
-                return
-            }
-        } else {
-            exportURL = backupURL
+            self.exportBackupAsZip(for: installedApp)
+            return
         }
-        
-        let documentPicker = UIDocumentPickerViewController(forExporting: [exportURL], asCopy: true)
+
+        let documentPicker = UIDocumentPickerViewController(forExporting: [backupURL], asCopy: true)
         
         // Don't set delegate to avoid conflicting with import callbacks.
         // documentPicker.delegate = self

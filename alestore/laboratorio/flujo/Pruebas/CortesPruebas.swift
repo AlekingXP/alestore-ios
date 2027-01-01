@@ -271,6 +271,171 @@ import Testing
         try await m.hacer(.backup(app))
     }
     
+    /// Una app desactivada con la 0.1.7: su respaldo no trae lista y nadie dejó la marca. Al abrir la versión nueva se marca, y entonces está igual de protegida.
+    @Test func lasDesactivadasConUnaVersionViejaSeMarcanAlAbrir() async throws
+    {
+        let m = try Mundo()
+        let app = try await self.puesta(m)
+        let (datos, respaldos) = (m.telefono.todo(self.id), m.respaldo(self.id).deletingLastPathComponent())
+        try await m.hacer(.deactivate(app))
+        Respaldo.quitarMarca(respaldos, app: self.id)
+        try FileManager.default.removeItem(at: m.respaldo(self.id).appendingPathComponent(Respaldo.archivoDelManifiesto))
+        Keychain.shared.sellos = [:]
+        
+        FileManager.default.marcarDesactivadas(m.instaladas)
+        #expect(Respaldo.sinDevolver(respaldos, app: self.id))
+        let grupo = [Firma.grupos: ["group.com.ejemplo.d"]]
+        try await m.hacer(.install(m.app("com.ejemplo.d", grupo, [".widget": grupo])))
+        for op in [AppOperation.backup(app), .deactivate(app)] { #expect(await self.codigo(m, op) == "BACKUP-007", "\(op)") }
+        // vale, y se dice que es de antes
+        try await m.hacer(.restore(app))
+        #expect(m.telefono.todo(self.id) == datos && m.preguntas.last == "respaldo: viejo")
+        
+        // una que está puesta tiene sus datos, y marcarla no la dejaría respaldar
+        #expect(Respaldo.hay(respaldos, app: self.id))
+        for activa in [true, false]
+        {
+            app.isActive = activa
+            FileManager.default.marcarDesactivadas(m.instaladas)
+            #expect(!Respaldo.sinDevolver(respaldos, app: self.id), "activa: \(activa)")
+        }
+    }
+    
+    /// Y si ya la habían vuelto a firmar vacía con la versión vieja, no hay marca que valga: lo que no se puede es borrar el único bueno.
+    @Test func elRespaldoViejoDeUnaAppVaciaSeGuarda() async throws
+    {
+        let m = try Mundo()
+        let app = try await self.puesta(m)
+        try await m.hacer(.backup(app))
+        try FileManager.default.removeItem(at: m.respaldo(self.id).appendingPathComponent(Respaldo.archivoDelManifiesto))
+        try FileManager.default.removeItem(at: m.telefono.sitio("Documents/notas.txt", de: self.id))
+        for op in [AppOperation.backup(app), .backup(app), .deactivate(app), .activate(app)] { try await m.hacer(op) }
+        let bak = Respaldo.lugarDelDeAntes(m.respaldo(self.id).deletingLastPathComponent(), self.id)
+        #expect((try? String(contentsOf: bak.appendingPathComponent("App/Documents/notas.txt"), encoding: .utf8)) == "hola")
+    }
+    
+    /// La marca se escribe antes de mandar quitar la app: si AleStore muere ahí, al volver se sabe que entraría vacía. Si al final no se quitó, no queda.
+    @Test func laMarcaSeEscribeAntesDeQuitarLaApp() async throws
+    {
+        let m = try Mundo()
+        let app = try await self.puesta(m)
+        let (datos, respaldos) = (m.telefono.todo(self.id), m.respaldo(self.id).deletingLastPathComponent())
+        final class Vista: @unchecked Sendable { var estaba: [Bool] = [] }
+        let v = Vista()
+        m.telefono.alQuitar = { v.estaba.append(Respaldo.sinDevolver(respaldos, app: $0)) }
+        m.telefono.seCorta = .antes
+        #expect(await self.codigo(m, .deactivate(app)) != nil)
+        #expect(v.estaba == [true] && !Respaldo.sinDevolver(respaldos, app: self.id) && m.telefono.todo(self.id) == datos)
+        try await m.hacer(.backup(app))
+        
+        // se cerró justo después de quitarla: sigue apuntado que el ayudante estaba puesto
+        m.telefono.seCorta = nil
+        try await m.hacer(.deactivate(app))
+        UserDefaults.standard.ayudantesPuestos = [self.id: "desactivar"]
+        #expect(v.estaba == [true, true] && LoPendiente(haciendo: UserDefaults.standard.ayudantesPuestos[self.id], app: self.id, en: respaldos) == .activar)
+        try await m.hacer(.activate(app))
+        #expect(m.telefono.todo(self.id) == datos && UserDefaults.standard.ayudantesPuestos.isEmpty && !Respaldo.sinDevolver(respaldos, app: self.id))
+    }
+    
+    /// El ayudante se quedó en el lugar de la app al desactivarla. Sin la marca no se llegó a quitar, y sus datos son más nuevos que los del respaldo que haya.
+    @Test func loQueSeQuedoAMediasSeTerminaSinPerderDatos() async throws
+    {
+        for conMarca in [false, true]
+        {
+            let m = try Mundo()
+            let app = try await self.puesta(m)
+            let respaldos = m.respaldo(self.id).deletingLastPathComponent()
+            try await m.hacer(.backup(app))
+            try m.telefono.poner("Documents/notas.txt", "de hoy", en: self.id)
+            let datos = m.telefono.todo(self.id)
+            m.telefono.seCorta = .antes
+            m.antesDe = { paso, _, c in if c.ayudantePuesto, paso == .sendApp { throw Self.corte } }
+            #expect(await self.codigo(m, .deactivate(app)) == "BACKUP-008" && m.telefono.esElAyudante(self.id))
+            (m.telefono.seCorta, m.antesDe) = (nil, { _, _, _ in })
+            if conMarca { try Respaldo.marcarSinDevolver(respaldos, app: self.id) }
+            let como = LoPendiente(haciendo: UserDefaults.standard.ayudantesPuestos[self.id], app: self.id, en: respaldos)
+            #expect(como == (conMarca ? .activar : .firmar))
+            try await m.hacer(como == .activar ? .activate(app) : .resign(app))
+            #expect(m.telefono.todo(self.id) == datos && !m.telefono.esElAyudante(self.id) && UserDefaults.standard.ayudantesPuestos.isEmpty, "con marca: \(conMarca)")
+        }
+        let nada = Mundo.raiz.appendingPathComponent("nada")
+        for (haciendo, espera) in [("restaurar", LoPendiente.restaurar), ("activar", .activar), ("respaldar", .firmar), ("desactivar", .firmar)] { #expect(LoPendiente(haciendo: haciendo, app: self.id, en: nada) == espera, "\(haciendo)") }
+    }
+    
+    // MARK: De dónde viene el respaldo
+    
+    /// Cambiado y vuelto a sellar está entero, pero no es el que AleStore confirmó.
+    @Test func unRespaldoCambiadoYVueltoASellarSePregunta() async throws
+    {
+        let m = try Mundo()
+        let app = try await self.puesta(m)
+        let datos = m.telefono.todo(self.id)
+        try await m.hacer(.backup(app))
+        try await m.hacer(.restore(app))
+        #expect(!m.preguntas.contains { $0.hasPrefix("respaldo:") })
+        try await m.hacer(.backup(app))
+        let suyo = m.respaldo(self.id), notas = suyo.appendingPathComponent("App/Documents/notas.txt")
+        var x = try #require(try Respaldo.manifiesto(de: suyo))
+        try Data("otra cosa".utf8).write(to: notas)
+        let i = try #require(x.fichas.firstIndex { $0.ruta == "App/Documents/notas.txt" })
+        (x.fichas[i].sha256, x.fichas[i].bytes) = try Respaldo.resumen(notas)
+        x.sello = x.suSello()
+        try JSONEncoder().encode(x).write(to: suyo.appendingPathComponent(Respaldo.archivoDelManifiesto))
+        try Respaldo.comprobar(suyo, app: self.id)
+        
+        let antes = m.telefono.intentos
+        #expect(await self.codigo(m, .restore(app)) == "cancelada")
+        #expect(m.preguntas.last == "respaldo: deFuera" && m.telefono.intentos == antes && m.telefono.todo(self.id) == datos && Respaldo.existe(notas))
+        m.aceptaDeFuera = true
+        try await m.hacer(.restore(app))
+        #expect(m.telefono.todo(self.id)["app/Documents/notas.txt"] == "otra cosa")
+    }
+    
+    /// Uno que llega de fuera se pregunta aunque AleStore nunca hubiera guardado ninguno de esa app. El suyo, exportado y vuelto a traer, no.
+    @Test func elZipVaYVuelveYSeSabeDeQuienEs() async throws
+    {
+        let m = try Mundo()
+        let app = try await self.puesta(m)
+        try m.telefono.poner("Documents/grande.bin", String(repeating: "no se repite ", count: 50_000), en: self.id)
+        try FileManager.default.createSymbolicLink(atPath: m.telefono.sitio("Documents/acceso", de: self.id).path, withDestinationPath: "grande.bin")
+        try await m.hacer(.backup(app))
+        let hecho = try Respaldo.comprobar(m.respaldo(self.id), app: self.id)
+        let zip = try FileManager.default.comprimirRespaldo(de: self.id, nombre: "Notas / 2")
+        // el enlace va como enlace, y lo que señala solo una vez
+        let resumen = try Firma.Paquete.revisar(zip, deApp: false)
+        #expect(zip.lastPathComponent == "Notas - 2 Backup.zip" && resumen.enlaces == ["App/Documents/acceso"] && resumen.descomprimido < hecho.bytes + 20_000)
+        
+        #expect(try FileManager.default.importarRespaldo(zip, de: self.id))
+        #expect(try Respaldo.comprobar(m.respaldo(self.id), app: self.id) == hecho && FileManager.default.origenDelRespaldo(self.id) == .suyo)
+        // en un iPhone que no lo conoce
+        Keychain.shared.sellos = [:]
+        #expect(try FileManager.default.origenDelRespaldo(self.id) == .viejo)
+        #expect(try FileManager.default.importarRespaldo(zip, de: self.id) && FileManager.default.origenDelRespaldo(self.id) == .deFuera)
+        #expect(m.temporales.isEmpty)
+    }
+    
+    /// Antes de abrirlo: una bomba, uno que se sale de su carpeta y uno que no es un ZIP no llegan a tocar nada.
+    @Test func unZipPeligrosoNoSeAbre() async throws
+    {
+        let m = try Mundo()
+        let app = try await self.puesta(m)
+        try await m.hacer(.backup(app))
+        let t = Mundo.raiz.appendingPathComponent("zips/dentro/App")
+        try FileManager.default.createDirectory(at: t, withIntermediateDirectories: true)
+        try Data("fuera".utf8).write(to: Mundo.raiz.appendingPathComponent("zips/fuera.txt"))
+        _ = try Taller.corre(["sh", "-c", "cd \"$1\" && truncate -s 100M App/ceros && zip -qr ../bomba.zip App && zip -q ../sale.zip ../fuera.txt && echo hola > ../roto.zip", "sh", t.deletingLastPathComponent().path])
+        Keychain.shared.sellos = [:]
+        for (nombre, espera) in [("bomba", "IPA-009"), ("sale", "IPA-008"), ("roto", "IPA-010")]
+        {
+            let x = #expect(throws: (any Error).self) { try FileManager.default.importarRespaldo(Mundo.raiz.appendingPathComponent("zips/\(nombre).zip"), de: self.id) }
+            #expect((x as? Firma.NoSePudo)?.codigo == espera, "\(nombre): \(String(describing: x))")
+        }
+        try Respaldo.comprobar(m.respaldo(self.id), app: self.id)
+        #expect(!Respaldo.existe(Respaldo.lugarDelDeAntes(m.respaldo(self.id).deletingLastPathComponent(), self.id)) && m.temporales.isEmpty)
+        // uno que no entró no cambia lo que se sabe del que hay
+        #expect(try FileManager.default.origenDelRespaldo(self.id) == .viejo)
+    }
+    
     @Test func restaurarSinRespaldoSeDiceAntesDeTocarNada() async throws
     {
         let m = try Mundo()

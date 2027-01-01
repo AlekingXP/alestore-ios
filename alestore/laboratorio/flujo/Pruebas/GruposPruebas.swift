@@ -344,6 +344,34 @@ import Testing
     }
     
     /// La AleStore de pruebas se instala desde la de siempre: lleva su propio grupo, y no el de la que la firma. Con solo parecerse en el nombre, nadie lo recibe.
+    /// Una app puede llamar a su grupo como quiera detrás del nombre de AleStore. Buscarlo por «contiene» la dejaba sin poder respaldarse.
+    @Test func unGrupoQueEmpiezaComoElDeAleStoreNoEsElSuyo() async throws
+    {
+        let base = "group.net.ale-king-xp.alestore", suyo = base + ".ABCDE12345"
+        #expect(GruposDeRespaldo.elDeAleStore(base, entre: [base + ".contador", base + ".contador.ABCDE12345", "group.otra." + base, base + ".abcde12345", suyo]) == suyo)
+        #expect(GruposDeRespaldo.elDeAleStore(base, entre: [base + ".contador", "group.net.ale-king-xp.beta.alestore"]) == nil && GruposDeRespaldo.elDeAleStore(base, entre: [base]) == base)
+        
+        let (siempre, pruebas) = ("net.ale-king-xp.alestore", "net.ale-king-xp.beta.alestore")
+        for id in [siempre, pruebas]
+        {
+            for x in ["group.\(id)", "group.\(id).ABCDE12345", "ZZZZZ99999.\(id)", "ZZZZZ99999.\(id).ABCDE12345", "$(AppIdentifierPrefix)\(id)", "${TeamIdentifierPrefix}\(id)", id, "GROUP.\(id.uppercased())", "ZZZZZ99999.group.\(id)", "group.\(id).$(DEVELOPMENT_TEAM)"]
+            {
+                #expect(Firma.esDeAleStore(x) == id, "\(x)")
+            }
+            for x in ["group.\(id).contador", "group.\(id)falsa", "group.\(id).contador.ABCDE12345", "group.com.ejemplo.\(id)", "group.\(id).ABCDE1234", "group.x\(id)"] { #expect(Firma.esDeAleStore(x) == nil, "\(x)") }
+        }
+        
+        let m = try Mundo()
+        let pide: [String: Any] = [Firma.grupos: [base + ".contador"]]
+        try await m.hacer(.install(m.app("com.ejemplo.d", pide, [".widget": pide])))
+        let app = m.instaladas[0]
+        #expect(m.telefono.grupos(self.id) == [[base + ".contador.ABCDE12345"], [base + ".contador.ABCDE12345"]])
+        try m.telefono.escribir(7, desde: self.id)
+        let datos = m.telefono.todo(self.id)
+        for op in [AppOperation.backup(app), .deactivate(app), .activate(app)] { try await m.hacer(op) }
+        #expect(m.telefono.todo(self.id) == datos && datos.values.contains("7"))
+    }
+    
     @Test func laAleStoreDePruebasLlevaSuGrupoYNadieMas() async throws
     {
         let (beta, grupo) = ("net.ale-king-xp.beta.alestore", "group.net.ale-king-xp.beta.alestore")

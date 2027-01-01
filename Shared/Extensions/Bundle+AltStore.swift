@@ -108,8 +108,7 @@ public extension Bundle
     
     // @livecontainer
     @objc dynamic var altstoreAppGroup: String? {
-        let appGroup = self.appGroups.first { $0.contains(Bundle.baseAltStoreAppGroupID) }
-        return appGroup
+        return GruposDeRespaldo.elDeAleStore(Bundle.baseAltStoreAppGroupID, entre: self.appGroups)
     }
     
 }

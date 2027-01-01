@@ -84,13 +84,18 @@ extension Firma
         var laRechazoElIPhone: Bool { self.rechazo.map { ($0.quien ?? "iphone") == "iphone" } ?? false }
         
         /// El estado de la firma, con la misma regla que la tienda. No dice nada de si la app se instaló, abre o funciona.
-        var resumen: Resumen { Firma.resumen(bien: self.bien, rechazada: self.laRechazoElIPhone, codigos: self.hallazgos.map(\.codigo)) }
+        var resumen: Resumen
+        {
+            let soloAvisan = self.hallazgos.filter { Firma.bloquea($0.codigo) && !Firma.bloquea($0) }
+            let x = Firma.resumen(bien: self.bien, rechazada: self.laRechazoElIPhone, codigos: self.hallazgos.filter { !soloAvisan.contains($0) }.map(\.codigo))
+            return x == .verificado && !soloAvisan.isEmpty ? .advertencias : x
+        }
         
         /// Las etapas del contrato, cada una por su cuenta. Nada: nadie lo ha comprobado todavía.
         var etapas: [(id: String, si: Bool?)]
         {
             // si la rechazó el iPhone, el código que se anota es suyo: la firma sigue valiendo lo que dijo la revisión
-            let firmada = !self.laRechazoElIPhone && self.hallazgos.contains { Firma.bloquea($0.codigo) } ? false : self.bien
+            let firmada = !self.laRechazoElIPhone && self.hallazgos.contains(where: { Firma.bloquea($0) }) ? false : self.bien
             return [("recibida", true), ("analizada", true), ("firmada", firmada), ("instalada", self.instalada), ("abre", nil), ("funciona", nil)]
         }
         

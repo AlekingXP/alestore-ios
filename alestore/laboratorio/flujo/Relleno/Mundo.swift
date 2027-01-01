@@ -52,6 +52,8 @@ final class Mundo: @unchecked Sendable
     /// Lo que se le pregunta por el camino y lo que contesta: si acepta perder algo de lo que la app pide (nada, si AleStore trabaja sin nadie delante), y si
     /// sigue sin los archivos que no se dejan copiar.
     var (acepta, sigueSinArchivos): (Bool?, Bool) = (true, false)
+    /// Y si devuelve un respaldo que AleStore no reconoce.
+    var aceptaDeFuera = false
     private(set) var preguntas: [String] = []
     /// Con qué identificador sigue si el paquete no es el que anunciaba la fuente, y si quita las partes que no se pueden instalar. Nada: no hay a quién preguntar.
     var (decideFuente, quitaLoQueNoSirve): (SourceMismatchDecision?, Bool?) = (.usePackageID, true)
@@ -74,6 +76,7 @@ final class Mundo: @unchecked Sendable
         UserDefaults.standard.usaMotorAnterior = false
         Self.olvidar()
         UserDefaults.standard.ayudantesPuestos = [:]
+        Keychain.shared.sellos = [:]
         PerformBackupRestoreOperation.Patience.current = .init(silence: 0.4, step: 0.01, attempts: 3)
         self.manejador = Manejador()
         // como sale de Xcode: el grupo todavía no tiene nombre
@@ -368,6 +371,13 @@ final class Manejador: PipelineExecutionHandler, PreflightChecksHandler, Entitle
     {
         Mundo.actual.pregunta((isRestoring ? "devuelve sin: " : "guarda sin: ") + files)
         return Mundo.actual.sigueSinArchivos
+    }
+    
+    /// Uno de antes se acepta siempre: solo se dice.
+    func restoreUnknownBackup(_ origin: Respaldo.Origen, appName: String) async -> Bool
+    {
+        Mundo.actual.pregunta("respaldo: \(origin.rawValue)")
+        return origin == .viejo || Mundo.actual.aceptaDeFuera
     }
     
     var preflightChecksHandler: PreflightChecksHandler { self }

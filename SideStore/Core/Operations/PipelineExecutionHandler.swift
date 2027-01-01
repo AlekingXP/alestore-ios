@@ -29,6 +29,8 @@ protocol SigningHandler: AnyObject, Sendable {
 protocol BackupHandler: AnyObject, Sendable {
     /// Al respaldo le faltan archivos que no se dejan leer, o a la restauración los que están dañados.
     func continueWithoutFiles(_ files: String, appName: String, isRestoring: Bool) async -> Bool
+    /// El respaldo que se va a devolver no es uno que AleStore confirmó: es de antes de que los apuntara, viene de fuera o cambió.
+    func restoreUnknownBackup(_ origin: Respaldo.Origen, appName: String) async -> Bool
 }
 
 

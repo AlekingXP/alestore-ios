@@ -94,6 +94,7 @@ PERDONADOS = {
     ("OperationsLoggingControl.swift", "Step_\0"): "el nombre del ajuste",
     ("Keychain.swift", "importedCert_"): "una clave del llavero",
     ("Keychain.swift", "certMetadata_"): "una clave del llavero",
+    ("Keychain.swift", "sellosDeRespaldo_"): "una clave del llavero",
     ("AltAppIconsViewController.swift", "Original"): "se compara con el de AltIcons.plist: se enseña con NSLocalizedString",
     ("AnisetteServerList.swift", "Server list fetch timed out after 5 seconds."): "no se enseña: se mira que es .timedOut y sale otra frase",
     ("SettingsViewController.swift", "iOS \0 (\0)"): "el nombre del sistema y su número",

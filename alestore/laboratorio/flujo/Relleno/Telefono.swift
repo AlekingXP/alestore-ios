@@ -124,8 +124,11 @@ final class Telefono: @unchecked Sendable
     /// Lo que pide AleStore al quitar una app. `seCorta`: la conexión falla, antes o después de que el iPhone haga caso.
     enum Corte { case antes, despues }
     var seCorta: Corte?
+    /// Lo que hay justo antes de que el iPhone quite una app.
+    var alQuitar: (String) -> Void = { _ in }
     func quitar(_ id: String) throws
     {
+        self.alQuitar(id)
         if self.seCorta == .antes { throw Rechazo("InvalidVPN: broken pipe") }
         self.desinstalar(id)
         if self.seCorta == .despues { throw Rechazo("InvalidVPN: broken pipe") }

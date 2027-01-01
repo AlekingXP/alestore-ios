@@ -328,9 +328,19 @@ extension Respaldo
     private static func enCurso(_ respaldos: URL) -> URL { respaldos.appendingPathComponent(".en-curso", isDirectory: true) }
     private static func anterior(_ respaldos: URL, _ app: String) -> URL { respaldos.appendingPathComponent(".anterior." + app, isDirectory: true) }
     private static func marca(_ respaldos: URL, _ app: String) -> URL { respaldos.appendingPathComponent(".sin-devolver." + app) }
+    /// Donde espera el que se está cambiando de sitio, y el que se va cuando el cambio termina. Con nombre propio: lo de `.en-curso` se borra al empezar.
+    private static func cambiando(_ respaldos: URL, _ app: String) -> URL { respaldos.appendingPathComponent(".cambiando." + app, isDirectory: true) }
+    private static func saliente(_ respaldos: URL, _ app: String) -> URL { respaldos.appendingPathComponent(".saliente." + app, isDirectory: true) }
     static func lugar(_ respaldos: URL, _ app: String) -> URL { respaldos.appendingPathComponent(app, isDirectory: true) }
-    /// El que la persona tenía antes de importar otro.
+    /// El que la persona tenía antes de importar otro, o uno sin lista que se guardó al hacer el siguiente.
     static func lugarDelDeAntes(_ respaldos: URL, _ app: String) -> URL { respaldos.appendingPathComponent(app + ".bak", isDirectory: true) }
+    /// Ese y los que esperan detrás de él: `app.bak`, `app.bak.2`…
+    private static func losDeAntes(_ respaldos: URL, _ app: String) -> [URL]
+    {
+        let numero = { (n: String) in n == app + ".bak" ? 1 : n.hasPrefix(app + ".bak.") ? Int(n.dropFirst(app.count + 5)) : nil }
+        let hay = ((try? FileManager.default.contentsOfDirectory(atPath: respaldos.path)) ?? []).compactMap { n in numero(n).map { ($0, n) } }
+        return hay.sorted { $0.0 < $1.0 }.map { respaldos.appendingPathComponent($0.1, isDirectory: true) }
+    }
 
     /// ¿Hay un respaldo de esta app que se pueda usar?
     static func hay(_ respaldos: URL, app: String) -> Bool { Self.existe(Self.lugar(respaldos, app).appendingPathComponent(GruposDeRespaldo.deLaApp)) }
@@ -348,22 +358,59 @@ extension Respaldo
     {
         for x in Self.aMedias(respaldos, app) { try? disco.borrar(x) }
 
+        Self.terminarElCambio(respaldos, app, disco)
         let (suyo, viejo) = (Self.lugar(respaldos, app), Self.anterior(respaldos, app))
         guard Self.existe(viejo) else { return }
         if Self.existe(suyo)
         {
             // se cortó con el nuevo ya puesto: vale si está entero
-            if (try? Self.comprobar(suyo, app: app)) != nil { try? disco.borrar(viejo); return }
+            if (try? Self.comprobar(suyo, app: app)) != nil { Self.jubilar(viejo, respaldos, app, disco); return }
             try? disco.borrar(suyo)
         }
         try? disco.mover(viejo, suyo)
+    }
+
+    /// Un intercambio o una importación que se cortó. Por lo que hay se sabe en qué paso fue, y se termina o se vuelve atrás sin que falte ninguno.
+    private static func terminarElCambio(_ respaldos: URL, _ app: String, _ disco: Disco)
+    {
+        let (suyo, bak, cambiando, saliente) = (Self.lugar(respaldos, app), Self.lugarDelDeAntes(respaldos, app), Self.cambiando(respaldos, app), Self.saliente(respaldos, app))
+        if Self.existe(cambiando)
+        {
+            if !Self.existe(suyo) { try? disco.mover(cambiando, suyo) }
+            else if !Self.existe(bak) { try? disco.mover(cambiando, bak) }
+            else
+            {
+                // lo que se traía ya estaba puesto y el de antes todavía no se había quitado. Lo traído sigue fuera: vuelve el que había
+                let sobra = Self.enCurso(respaldos).appendingPathComponent(app + "~" + UUID().uuidString, isDirectory: true)
+                try? FileManager.default.createDirectory(at: sobra.deletingLastPathComponent(), withIntermediateDirectories: true)
+                if (try? disco.mover(suyo, sobra)) != nil
+                {
+                    try? disco.mover(cambiando, suyo)
+                    try? disco.borrar(sobra)
+                }
+            }
+        }
+        if Self.existe(saliente) { if Self.existe(bak) { try? disco.borrar(saliente) } else { try? disco.mover(saliente, bak) } }
+        // el que esperaba detrás pasa a ser el de antes: es el que se puede pedir
+        if !Self.existe(bak), let otro = Self.losDeAntes(respaldos, app).first { try? disco.mover(otro, bak) }
+    }
+
+    /// Ya hay uno nuevo y entero. El anterior se va si trae su lista: el nuevo tiene lo suyo. Sin ella es de una versión vieja, y puede ser lo único que queda de los
+    /// datos de una app que se reinstaló vacía: se guarda como el de antes, sin quitar el que hubiera.
+    private static func jubilar(_ viejo: URL, _ respaldos: URL, _ app: String, _ disco: Disco)
+    {
+        guard Self.existe(viejo) else { return }
+        if let m = try? Self.manifiesto(de: viejo), m.version > 0 { try? disco.borrar(viejo); return }
+        let puestos = Self.losDeAntes(respaldos, app).map(\.lastPathComponent)
+        let libre = (1...).lazy.map { $0 == 1 ? app + ".bak" : "\(app).bak.\($0)" }.first { !puestos.contains($0) }!
+        try? disco.mover(viejo, respaldos.appendingPathComponent(libre, isDirectory: true))
     }
 
     /// Quita el respaldo de una app, y con él lo que quedara de otros intentos. El que la persona tenía antes de importar otro, solo si se pide.
     static func quitar(_ respaldos: URL, app: String, tambienElDeAntes: Bool = false) throws
     {
         for x in Self.aMedias(respaldos, app) + [Self.anterior(respaldos, app), Self.marca(respaldos, app), Self.sitioDelResultado(respaldos, app)] where Self.existe(x) { try FileManager.default.removeItem(at: x) }
-        for x in [Self.lugar(respaldos, app)] + (tambienElDeAntes ? [Self.lugarDelDeAntes(respaldos, app)] : []) where Self.existe(x) { try FileManager.default.removeItem(at: x) }
+        for x in [Self.lugar(respaldos, app)] + (tambienElDeAntes ? [Self.cambiando(respaldos, app), Self.saliente(respaldos, app)] + Self.losDeAntes(respaldos, app) : []) where Self.existe(x) { try FileManager.default.removeItem(at: x) }
     }
 
     /// Todo lo que hay en la carpeta de respaldos, por la app a la que pertenece: también los intentos cortados y el que había antes de importar otro.
@@ -373,8 +420,8 @@ extension Respaldo
         let nombres = { (x: URL) in (try? FileManager.default.contentsOfDirectory(atPath: x.path)) ?? [] }
         for n in nombres(respaldos) where n != ".en-curso"
         {
-            let app = [".anterior.", ".sin-devolver.", ".resultado."].first(where: n.hasPrefix).map { String(n.dropFirst($0.count)) }.map { $0.hasSuffix(".json") ? String($0.dropLast(5)) : $0 }
-                ?? (n.hasSuffix(".bak") ? String(n.dropLast(4)) : n)
+            let app = [".anterior.", ".sin-devolver.", ".resultado.", ".cambiando.", ".saliente."].first(where: n.hasPrefix).map { String(n.dropFirst($0.count)) }.map { $0.hasSuffix(".json") ? String($0.dropLast(5)) : $0 }
+                ?? n.range(of: "\\.bak(\\.[0-9]+)?\\z", options: .regularExpression).map { String(n[..<$0.lowerBound]) } ?? n
             sale[app, default: []].append(respaldos.appendingPathComponent(n))
         }
         for n in nombres(Self.enCurso(respaldos)) { sale[n.split(separator: "~").first.map(String.init) ?? n, default: []].append(Self.enCurso(respaldos).appendingPathComponent(n)) }
@@ -385,6 +432,28 @@ extension Respaldo
     static func sinDevolver(_ respaldos: URL, app: String) -> Bool { Self.existe(Self.marca(respaldos, app)) && Self.hay(respaldos, app: app) }
     static func marcarSinDevolver(_ respaldos: URL, app: String) throws { try Data().write(to: Self.marca(respaldos, app), options: .atomic) }
     static func quitarMarca(_ respaldos: URL, app: String) { try? FileManager.default.removeItem(at: Self.marca(respaldos, app)) }
+}
+
+// MARK: - De dónde viene
+
+extension Respaldo
+{
+    /// Qué sabe AleStore del respaldo que hay. El sello de dentro prueba que está entero; que sea el que ella confirmó solo lo dice el que guardó fuera.
+    enum Origen: String, Sendable, Equatable
+    {
+        case suyo
+        /// De antes de que AleStore guardara su lista o su sello. Vale, pero no hay con qué compararlo.
+        case viejo
+        /// Viene de fuera, o cambió después de que AleStore lo confirmara.
+        case deFuera
+    }
+
+    /// `sellos`: los que AleStore guardó de esta app. Nada, si nunca guardó ninguno.
+    static func origen(_ m: Manifiesto?, sellos: [String]?) -> Origen
+    {
+        guard let m, m.version > 0, let sellos else { return .viejo }
+        return sellos.contains(m.sello) ? .suyo : .deFuera
+    }
 }
 
 // MARK: - Comprobar
@@ -664,7 +733,7 @@ extension Respaldo
             let trae = Set(m.fichas.filter { $0.clase == .carpeta }.map(\.ruta))
             let faltan = grupos.filter { !trae.contains($0) }
             guard faltan.isEmpty else { throw Falla(motivo: .incompleto, detalle: "No trae lo que la app comparte en \(faltan.joined(separator: ", ")).") }
-            try? disco.borrar(viejo)
+            Self.jubilar(viejo, respaldos, app, disco)
             return m
         }
         catch
@@ -912,9 +981,10 @@ extension Respaldo
 extension Respaldo
 {
     /// Pone un respaldo que la persona trae de fuera, ya abierto en una carpeta. Hasta que se sabe que sirve, no se toca ni el que hay ni el de antes. El que
-    /// había queda guardado. Devuelve si se pudo comprobar: uno viejo no trae su lista.
+    /// había queda guardado. Devuelve si se pudo comprobar: uno viejo no trae su lista. El que había pasa a ser el de antes, y el de antes se va: si alguno de
+    /// esos dos no se puede comprobar, no se sabe cuál es el bueno, y se detiene con `conTolera` hasta que la persona diga `reemplaza`.
     @discardableResult
-    static func importar(_ carpeta: URL, app: String, en respaldos: URL, disco: Disco = .deVerdad) throws -> Bool
+    static func importar(_ carpeta: URL, app: String, en respaldos: URL, reemplaza: Bool = false, disco: Disco = .deVerdad) throws -> Bool
     {
         Self.recuperar(respaldos, app: app, disco: disco)
         let nuevo = Self.enCurso(respaldos).appendingPathComponent(app + "~" + UUID().uuidString, isDirectory: true)
@@ -951,22 +1021,30 @@ extension Respaldo
             }
         }
 
-        let (suyo, bak) = (Self.lugar(respaldos, app), Self.lugarDelDeAntes(respaldos, app))
+        let (suyo, bak, cambiando, saliente) = (Self.lugar(respaldos, app), Self.lugarDelDeAntes(respaldos, app), Self.cambiando(respaldos, app), Self.saliente(respaldos, app))
         guard Self.existe(suyo) else { try disco.mover(nuevo, suyo); return trae != nil }
-        let aparte = Self.enCurso(respaldos).appendingPathComponent(app + "~" + UUID().uuidString, isDirectory: true)
-        let habiaBak = Self.existe(bak)
-        if habiaBak { try disco.mover(bak, aparte) }
+        if !reemplaza, Self.existe(bak), ![suyo, bak].allSatisfy({ (try? Self.comprobar($0, app: app)) != nil })
+        {
+            throw Falla(motivo: .sinConfirmar, detalle: "Se borraría el que había antes, y no se puede comprobar cuál de los dos que tienes está entero.", conTolera: true)
+        }
         do
         {
-            try disco.mover(suyo, bak)
-            do { try disco.mover(nuevo, suyo) } catch { try? disco.mover(bak, suyo); throw error }
+            try disco.mover(suyo, cambiando)
+            try disco.mover(nuevo, suyo)
+            if Self.existe(bak) { try disco.mover(bak, saliente) }
+            try disco.mover(cambiando, bak)
         }
         catch
         {
-            if habiaBak { try? disco.mover(aparte, bak) }
+            if Self.existe(saliente) { try? disco.mover(saliente, bak) }
+            if Self.existe(cambiando)
+            {
+                if Self.existe(suyo) { try? disco.mover(suyo, nuevo) }
+                try? disco.mover(cambiando, suyo)
+            }
             throw error
         }
-        try? disco.borrar(aparte)
+        try? disco.borrar(saliente)
         return trae != nil
     }
 
@@ -974,14 +1052,12 @@ extension Respaldo
     static func intercambiar(_ respaldos: URL, app: String, disco: Disco = .deVerdad) throws
     {
         Self.recuperar(respaldos, app: app, disco: disco)
-        let (suyo, bak) = (Self.lugar(respaldos, app), Self.lugarDelDeAntes(respaldos, app))
+        let (suyo, bak, cambiando) = (Self.lugar(respaldos, app), Self.lugarDelDeAntes(respaldos, app), Self.cambiando(respaldos, app))
         guard Self.existe(bak) else { throw Falla(motivo: .noHay) }
         guard Self.existe(suyo) else { try disco.mover(bak, suyo); return }
-        // con el mismo nombre que usa un cambio cortado: si se apaga aquí, `recuperar` lo devuelve
-        let aparte = Self.anterior(respaldos, app)
-        try disco.mover(suyo, aparte)
-        do { try disco.mover(bak, suyo) } catch { try? disco.mover(aparte, suyo); throw error }
-        do { try disco.mover(aparte, bak) } catch { try? disco.mover(suyo, bak); try? disco.mover(aparte, suyo); throw error }
+        try disco.mover(suyo, cambiando)
+        do { try disco.mover(bak, suyo) } catch { try? disco.mover(cambiando, suyo); throw error }
+        do { try disco.mover(cambiando, bak) } catch { try? disco.mover(suyo, bak); try? disco.mover(cambiando, suyo); throw error }
     }
 }
 
