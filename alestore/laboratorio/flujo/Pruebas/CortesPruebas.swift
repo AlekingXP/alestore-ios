@@ -424,6 +424,7 @@ import Testing
         try FileManager.default.createDirectory(at: t, withIntermediateDirectories: true)
         try Data("fuera".utf8).write(to: Mundo.raiz.appendingPathComponent("zips/fuera.txt"))
         _ = try Taller.corre(["sh", "-c", "cd \"$1\" && truncate -s 100M App/ceros && zip -qr ../bomba.zip App && zip -q ../sale.zip ../fuera.txt && echo hola > ../roto.zip", "sh", t.deletingLastPathComponent().path])
+        Keychain.shared.sellos = [:]
         for (nombre, espera) in [("bomba", "IPA-009"), ("sale", "IPA-008"), ("roto", "IPA-010")]
         {
             let x = #expect(throws: (any Error).self) { try FileManager.default.importarRespaldo(Mundo.raiz.appendingPathComponent("zips/\(nombre).zip"), de: self.id) }
@@ -431,6 +432,8 @@ import Testing
         }
         try Respaldo.comprobar(m.respaldo(self.id), app: self.id)
         #expect(!Respaldo.existe(Respaldo.lugarDelDeAntes(m.respaldo(self.id).deletingLastPathComponent(), self.id)) && m.temporales.isEmpty)
+        // uno que no entró no cambia lo que se sabe del que hay
+        #expect(try FileManager.default.origenDelRespaldo(self.id) == .viejo)
     }
     
     @Test func restaurarSinRespaldoSeDiceAntesDeTocarNada() async throws

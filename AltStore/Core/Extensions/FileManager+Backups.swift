@@ -103,9 +103,13 @@ extension FileManager {
     /// comprobar entero; uno de antes de la 0.1.8 no trae la lista de lo que guardó. `reemplaza`: la persona acepta perder el de antes.
     func importarRespaldo(_ sitio: URL, de app: String, reemplaza: Bool = false) throws -> Bool {
         guard let respaldos = self.appBackupsDirectory else { throw OperationError.missingAppGroup(name: Bundle.baseAltStoreAppGroupID) }
+        let entero = try self.traerRespaldo(sitio, de: app, a: respaldos, reemplaza: reemplaza)
         // desde ahora hay con qué comparar: uno que llega de fuera no pasa por uno de antes de guardar los sellos
-        defer { if Keychain.shared[sellosDeRespaldo: app] == nil { Keychain.shared[sellosDeRespaldo: app] = [] } }
+        if Keychain.shared[sellosDeRespaldo: app] == nil { Keychain.shared[sellosDeRespaldo: app] = [] }
+        return entero
+    }
 
+    private func traerRespaldo(_ sitio: URL, de app: String, a respaldos: URL, reemplaza: Bool) throws -> Bool {
         if (try? sitio.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true { return try Respaldo.importar(sitio, app: app, en: respaldos, reemplaza: reemplaza) }
         guard sitio.pathExtension.lowercased() == "zip" else { throw OperationError.invalidParameters("Unsupported backup format: \(sitio.lastPathComponent)") }
         // antes de abrirlo: que nada se salga de su carpeta, que no sea una bomba y que quepa
