@@ -63,6 +63,7 @@ class FetchProvisioningProfilesOperation: BasePipelineOperation<InstallAppOperat
         self.debugLog("[FetchProvisioningProfiles] Executing for app \(targetAppBundle.bundleIdentifier), targetBundleID: \(effectiveBundleId), team: \(team.identifier), useMainProfile: \(self.context.useMainProfile)")
         
         self.setProgress(10)
+        try await self.context.avisarSiEsOtraCuenta(equipo: team.identifier, appName: targetAppBundle.name)
         if let suyos = await self.context.perfilesQueDuran(equipo: team.identifier) {
             self.debugLog("[FetchProvisioningProfiles] La firmó otra cuenta y su perfil todavía dura: se queda con él.")
             self.setProgress(100)
@@ -203,6 +204,14 @@ class FetchProvisioningProfilesOperation: BasePipelineOperation<InstallAppOperat
         if !UserDefaults.standard.usaMotorAnterior || (self.context.soloRenueva && instalado != nil) {
             if parentAppBundle == nil { self.context.cargarDecisiones(app: parentID) }
             pide = self.context.pedido(id: targetAppBundle.bundleIdentifier, declara: declara, instalado: instalado)
+            // con un solo perfil para todo, lo que solo pide una extensión también se lo tiene que dar Apple a este identificador. Cada parte firma solo lo suyo
+            if parentAppBundle == nil, self.context.useMainProfile {
+                for x in targetAppBundle.appExtensions {
+                    let suya = self.context.permisosInstalados(app: parentID, parte: parentID + x.bundleIdentifier.dropFirst(targetAppBundle.bundleIdentifier.count))
+                    let mas = self.context.pedido(id: x.bundleIdentifier, declara: Firma.Valor.diccionario(x.entitlements), instalado: suya)
+                    pide?.merge(mas) { a, b in a.textos.flatMap { xs in b.textos.map { ys in .textos(xs + ys.filter { !xs.contains($0) }) } } ?? a }
+                }
+            }
         }
         
         self.debugLog("[FetchProvisioningProfiles] Updating features for App ID \(appID.bundleIdentifier)...")
@@ -225,7 +234,7 @@ class FetchProvisioningProfilesOperation: BasePipelineOperation<InstallAppOperat
         // estar activada en el portal no es estar autorizada: cuenta lo que el perfil trae
         let trae = profile.entitlements
         let registro = self.context.registroDeFirma
-        for clave in (pide ?? [:]).keys where clave != Firma.grupos && Firma.Contrato.portal[clave] != nil && trae[clave] == nil && registro.faltas[clave] == nil {
+        for (clave, valor) in pide ?? [:] where clave != Firma.grupos && !Firma.noPideNada(valor) && Firma.Contrato.portal[clave] != nil && trae[clave] == nil && registro.faltas[clave] == nil {
             registro.falta(clave, Firma.Falta(codigo: "ENT-011", detalle: "Se activó en el identificador, pero el perfil que devolvió Apple no la trae."))
         }
         // y grupo por grupo: uno que está en la cuenta y unido al identificador, y que Apple no puso en el perfil, no es un grupo que no exista
@@ -411,13 +420,13 @@ private extension FetchProvisioningProfilesOperation{
     }
     
     /// Con qué nombre se registra un grupo en la cuenta. La regla está en `Firma.nombreDeGrupo`.
-    private func nombre(de grupo: String, instalados: [String], appID: ALTAppID, targetAppBundle: ALTApplication, team: ALTTeam) async throws -> String {
+    private func nombre(de grupo: String, entre otros: [String], instalados: [String], appID: ALTAppID, targetAppBundle: ALTApplication, team: ALTTeam) async throws -> String {
         // al ayudante le hace falta el grupo que AleStore lleva ahora, se llame como se llame
         if self.context.firmaElRespaldo, grupo == Bundle.main.altstoreAppGroup { return grupo }
         let registrados = (self.context.sharedContext.appGroups ?? []).map { $0.groupIdentifier }
         let registro = self.context.registroDeFirma
         let regla = Firma.nombreDeGrupo(grupo, equipo: team.identifier, origen: registro.origen, instalados: instalados, registrados: registrados, renueva: self.context.soloRenueva,
-                                        quiereOriginal: self.context.decisiones?.gruposOriginales == true, propio: self.context.esAleStoreDeVerdad && grupo.contains(Bundle.baseAltStoreAppGroupID))
+                                        quiereOriginal: self.context.decisiones?.gruposOriginales == true, propio: self.context.esAleStoreDeVerdad && grupo.contains(Bundle.baseAltStoreAppGroupID), otros: otros)
         if regla.nombre == grupo || (instalados.contains(regla.nombre) && !regla.intentaOriginal) {
             if regla.codigo == "GROUP-007", regla.nombre == grupo { registro.anotar(Firma.Hallazgo("GROUP-007", clave: Firma.grupos, detalle: grupo)) }
             return regla.nombre
@@ -522,10 +531,16 @@ private extension FetchProvisioningProfilesOperation{
             } else if let ya = registro.nombres[pedido] {
                 nombre = ya
             } else {
-                nombre = registro.nombrar(pedido, try await self.nombre(de: groupIdentifier, instalados: instalados, appID: appID, targetAppBundle: targetAppBundle, team: team))
+                nombre = registro.nombrar(pedido, try await self.nombre(de: groupIdentifier, entre: applicationGroups, instalados: instalados, appID: appID, targetAppBundle: targetAppBundle, team: team))
+            }
+            // quitado el equipo de quien la firmó, el nombre puede ser el de AleStore, y antes de quitarlo no se veía
+            if !self.context.esAleStoreDeVerdad, !self.context.firmaElRespaldo, self.context.esDeOtraAleStore(nombre) {
+                registro.anotar(Firma.Hallazgo("ENT-013", clave: Firma.grupos, detalle: "\(bundleID) pide \(pedido)."))
+                continue
             }
             if !elegidos.contains(where: { $0.nombre == nombre }) { elegidos.append((nombre, pedido)) }
         }
+        guard !elegidos.isEmpty else { return appID }
         
         // la lista de la cuenta puede estar vieja: si alguno se borró en la página de Apple, unirlo falla. Se lee otra vez y se intenta una vez más
         for ultima in [false, true] {
@@ -553,8 +568,10 @@ private extension FetchProvisioningProfilesOperation{
                     _ = try await self.gruposDeLaCuenta(team)
                     continue
                 }
+                // están en la cuenta y no en el identificador: el informe enseña en qué paso se quedaron
+                registro.asignar([], a: appID.bundleIdentifier, cuenta: (self.context.sharedContext.appGroups ?? []).map(\.groupIdentifier))
                 for x in elegidos where registro.faltas[x.pedido] == nil {
-                    registro.falta(x.pedido, Firma.Falta(codigo: "GROUP-011", detalle: "Apple no dejó unir «\(x.nombre)» a \(appID.bundleIdentifier): \(error.localizedDescription)"))
+                    registro.falta(x.pedido, Firma.Falta(codigo: "GROUP-019", detalle: "Apple no dejó unir «\(x.nombre)» a \(appID.bundleIdentifier): \(error.localizedDescription)"))
                 }
             }
         }
@@ -594,7 +611,9 @@ private extension FetchProvisioningProfilesOperation{
         let isExactCaseMatch = rawGroupID == targetBundleID || rawGroupID == contextTargetBundleID
 
         if matchesBundleID && !isExactCaseMatch {
-            let correctedGroup = "group." + appID.bundleIdentifier
+            // el de una extensión se corrige con el identificador de su app: con el suyo sería otro grupo, y no compartirían nada
+            let suya = targetBundleID.dropFirst(self.context.targetAppBundle?.bundleIdentifier.count ?? targetBundleID.count)
+            let correctedGroup = "group." + (appID.bundleIdentifier.hasSuffix(suya) ? appID.bundleIdentifier.dropLast(suya.count) : appID.bundleIdentifier[...])
             let originalGroupWithTeam = groupIdentifier + "." + team.identifier
             
             if UserDefaults.standard.autoFixAppGroupIDs {

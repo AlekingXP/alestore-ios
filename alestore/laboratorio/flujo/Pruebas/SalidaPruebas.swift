@@ -162,6 +162,26 @@ import Testing
         #expect(cuantas() == 2 && m.preguntas.last?.contains("Push Notifications") == false, "\(m.preguntas)")
     }
     
+    /// Aceptar quedarse sin un grupo no es aceptar quedarse sin el que traiga la versión siguiente. Si la siguiente pierde menos, no hay nada que preguntar.
+    @Test func cadaGrupoQueSePierdeSePregunta() async throws
+    {
+        let m = try Mundo(), (uno, dos, tres) = ("group.com.ejemplo.uno", "group.com.ejemplo.dos", "group.com.ejemplo.tres")
+        m.portal.ajenos = [uno + ".ABCDE12345", dos + ".ABCDE12345"]
+        let pregunto = { () -> [String] in defer { m.olvidarPreguntas() }; return m.preguntas.filter { $0.hasPrefix("pierde:") } }
+        let pide = { (x: [String]) in try m.app("com.ejemplo.d", [Firma.grupos: x]) }
+        try await m.hacer(.install(pide([uno, tres])))
+        #expect(pregunto().first?.contains("Se queda sin «\(uno)».") == true)
+        try await m.hacer(.update(pide([uno, tres])))
+        #expect(pregunto().isEmpty)
+        try await m.hacer(.update(pide([uno, dos, tres])))
+        #expect(pregunto().first?.contains(dos) == true)
+        for quedan in [[uno, dos, tres], [dos, tres], [tres]]
+        {
+            try await m.hacer(.update(pide(quedan)))
+            #expect(pregunto().isEmpty, "\(quedan)")
+        }
+    }
+    
     /// Con datos móviles se juntan los perfiles de varias apps y se mandan de una vez.
     @Test func renovarPorLotes() async throws
     {

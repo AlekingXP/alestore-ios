@@ -86,16 +86,18 @@ extension InstallAppOperationContext
     var ocupaElLugarDeAleStore: Bool { self.identificadorFinal.lowercased() == Bundle.Info.activeBundleIdentifier.lowercased() }
     
     /// Recién bajado el paquete, antes de guardarlo y de pedirle nada a Apple. Si trae una llave se quita aquí, para que tampoco quede en la copia guardada. Y
-    /// si dice ser AleStore y no viene de donde se publica, se pregunta: iOS la trataría como una actualización.
+    /// si dice ser AleStore y no viene de donde se publica, se pregunta: iOS la trataría como una actualización. Son dos, la de siempre y la de pruebas: la que
+    /// no está corriendo también tiene dentro una cuenta.
     func revisarLoDescargado() async throws
     {
         // ya está abierto, y mientras se firma hay varias copias de la app a la vez en el disco
         defer { if let x = self.ipaURL, x.path.hasPrefix(self.temporaryDirectory.path + "/") { try? FileManager.default.removeItem(at: x) } }
         guard let app = self.targetAppBundle else { return }
         try self.quitarLlaves(de: app.fileURL)
-        guard app.isAltStoreApp else { return }
+        guard app.isAltStoreApp || Firma.esDeAleStore(app.bundleIdentifier) != nil else { return }
         
-        if self.ipaURL == nil, self.appVersion == nil, self.laInstaladaEsAleStore
+        // la otra, al volver a firmarla, sale de la copia que se guardó cuando se dijo que sí
+        if self.ipaURL == nil, self.appVersion == nil, self.laInstaladaEsAleStore || !app.isAltStoreApp
         {
             self.origenDeAleStore = .suCopia
             return
@@ -110,7 +112,7 @@ extension InstallAppOperationContext
             self.origenDeAleStore = .publicada
             return
         }
-        guard await self.handler.preflightChecksHandler.confirmarAleStore(version: app.version, huella: huella) else { throw OperationError.cancelled }
+        guard await self.handler.preflightChecksHandler.confirmarAleStore(version: app.version, huella: huella, otra: !app.isAltStoreApp) else { throw OperationError.cancelled }
         self.origenDeAleStore = .confirmada
     }
     

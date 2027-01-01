@@ -225,6 +225,14 @@ private let salud = "com.apple.developer.healthkit", casa = "com.apple.developer
         m.acepta = false
         await #expect(throws: CancellationError.self) { try await m.hacer(.resign(app)) }
         #expect(m.telefono.grupos(id) == [["group.com.ejemplo.d.ABCDE12345"], ["group.com.ejemplo.d.ABCDE12345"]] && m.preguntas.last?.contains("pasa a llamarse «group.com.ejemplo.d»") == true)
+        // quien dijo que no sigue con el nombre de antes, y puede volver a firmarla y actualizarla sin que se lo pidan otra vez
+        try await m.hacer(.resign(app))
+        #expect(m.telefono.grupos(id) == [["group.com.ejemplo.d.ABCDE12345"], ["group.com.ejemplo.d.ABCDE12345"]] && m.preguntas.filter { $0.contains("pasa a llamarse") }.count == 1)
+        try Firma.apuntarGrupos(de: primera.informeDeFirma!, originales: true)
+        // y sin nadie que lo lea no se hace: el iPhone borraría lo compartido
+        try m.telefono.escribir(1, desde: id)
+        m.acepta = nil
+        #expect(await seDetiene(m, .resign(app)) == "GROUP-015" && m.telefono.leen(id) == [1])
         m.acepta = true
         let c = try await m.hacer(.resign(app))
         #expect(m.telefono.grupos(id) == [["group.com.ejemplo.d"], ["group.com.ejemplo.d"]] && codigos(c).contains("GROUP-007"))
@@ -687,7 +695,8 @@ private let salud = "com.apple.developer.healthkit", casa = "com.apple.developer
         let grupo = [Firma.grupos: ["group.net.ale-king-xp.alestore"]]
         try await m.hacer(.install(m.app("net.ale-king-xp.alestore", grupo)))
         m.portal.calla = ["APG3427HIY"]
-        await #expect(throws: Firma.NoSePudo.self) { try await m.hacer(.install(m.app("net.ale-king-xp.alestore", grupo))) }
+        // lo dice el motor antes de firmar nada, y no otro control más adelante
+        #expect(await seDetiene(m, .install(try m.app("net.ale-king-xp.alestore", grupo))) == "GROUP-002")
         try m.telefono.abrir("net.ale-king-xp.alestore.ABCDE12345") // sigue la de antes
     }
     

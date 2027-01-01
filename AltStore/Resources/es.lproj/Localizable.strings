@@ -2394,6 +2394,9 @@
 "“%@” would work without some features" = "«%@» funcionaría sin algunas cosas";
 "The rest of the app is signed and checked. Nothing has been installed yet." = "El resto de la app ya está firmado y revisado. Todavía no se ha instalado nada.";
 "Install Anyway" = "Instalar así";
+"“%@” will be a separate app" = "«%@» quedará como otra app";
+"The one you have was signed with another Apple account. This one is installed next to it, without its data, and takes another place on your account. To keep the one you have, sign in with the account that signed it." = "La que tienes la firmó otra cuenta de Apple. Esta se instala al lado, sin sus datos, y ocupa otro lugar en tu cuenta. Para seguir con la que tienes, entra con la cuenta que la firmó.";
+"Install as a Separate App" = "Instalar como otra app";
 "Part of the backup of “%@” is damaged" = "Una parte del respaldo de «%@» está dañada";
 "Some files of “%@” cannot be backed up" = "Hay archivos de «%@» que no se pueden respaldar";
 "You can restore everything else. The backup is kept." = "Puedes restaurar todo lo demás. El respaldo no se borra.";
@@ -2411,6 +2414,9 @@
 
 /* Abrir y analizar el paquete */
 "Replace AleStore?" = "¿Reemplazar AleStore?";
+"Install the other AleStore?" = "¿Instalar la otra AleStore?";
+"Install It" = "Instalarla";
+"This file says it is the other AleStore, %@. If you already have that one, this one takes its place and gets the Apple account, the signing key and the backups inside it. The AleStore you are using now is not touched." = "Este archivo dice que es la otra AleStore, %@. Si ya la tienes, ocupa su lugar y se queda con la cuenta de Apple, la llave de firma y los respaldos que tenga dentro. La AleStore que usas ahora no se toca.";
 "Replace AleStore" = "Reemplazar AleStore";
 "This file says it is AleStore %@, but it did not come from where AleStore is published. If you install it, it takes the place of AleStore and gets your Apple account, your signing key and your backups." = "Este archivo dice que es AleStore %@, pero no viene de donde se publica AleStore. Si lo instalas, ocupa su lugar y se queda con tu cuenta de Apple, tu llave de firma y tus respaldos.";
 "Continue only if whoever gave it to you also gave you this SHA-256:\n%@" = "Sigue solo si quien te lo dio te dio también este SHA-256:\n%@";

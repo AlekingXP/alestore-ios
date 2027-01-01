@@ -935,6 +935,20 @@
   {
    "bloquea": false,
    "clase": "parcial",
+   "codigo": "GROUP-019",
+   "componente": "cuenta",
+   "en_parte": "",
+   "gravedad": "grave",
+   "motor": "aparato",
+   "origen": "apple",
+   "quien": "cuenta",
+   "recomendacion": "Inténtalo otra vez más tarde: el grupo ya existe y falta el último paso, que lo da Apple. Si se repite, comparte su informe de firma.",
+   "tecnica": "El grupo está registrado en la cuenta y el portal rechazó asignarlo al identificador de la app, también después de leer otra vez la lista.",
+   "usuario": "El grupo está en tu cuenta, pero Apple no dejó unirlo a esta app."
+  },
+  {
+   "bloquea": false,
+   "clase": "parcial",
    "codigo": "GROUP-013",
    "componente": "perfil",
    "en_la_app": "Quita el perfil que pusiste a mano y vuelve a firmarla: AleStore le pide a Apple uno propio de la app.",

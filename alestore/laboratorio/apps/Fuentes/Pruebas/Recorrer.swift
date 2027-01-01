@@ -13,6 +13,11 @@ extension XCUIApplication {
         }
         return false
     }
+    
+    /// Los textos que hay en la pantalla, para decir qué salió en lugar de lo que se esperaba.
+    var loQueSeLee: String {
+        descendants(matching: .any).allElementsBoundByIndex.prefix(150).map(\.label).filter { !$0.isEmpty }.reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }.joined(separator: " | ")
+    }
 }
 
 extension XCTestCase {

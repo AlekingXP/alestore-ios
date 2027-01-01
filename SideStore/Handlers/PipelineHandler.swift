@@ -75,22 +75,25 @@ final class PipelineHandler: PipelineExecutionHandler,
     }
 
     @MainActor
-    func confirmarAleStore(version: String, huella: String?) async -> Bool {
+    func confirmarAleStore(version: String, huella: String?, otra: Bool) async -> Bool {
         guard let presenter = self.activePresenter else { return false }
 
-        let message = String(format: NSLocalizedString("This file says it is AleStore %@, but it did not come from where AleStore is published. If you install it, it takes the place of AleStore and gets your Apple account, your signing key and your backups.", comment: ""), version)
+        let message = String(format: otra
+            ? NSLocalizedString("This file says it is the other AleStore, %@. If you already have that one, this one takes its place and gets the Apple account, the signing key and the backups inside it. The AleStore you are using now is not touched.", comment: "")
+            : NSLocalizedString("This file says it is AleStore %@, but it did not come from where AleStore is published. If you install it, it takes the place of AleStore and gets your Apple account, your signing key and your backups.", comment: ""), version)
         // en grupos de ocho: así se puede comparar con la que se publicó
         let grupos = huella.map { x in stride(from: 0, to: x.count, by: 8).map { String(x.dropFirst($0).prefix(8)) }.joined(separator: " ") }
         let compara = grupos.map { String(format: NSLocalizedString("Continue only if whoever gave it to you also gave you this SHA-256:\n%@", comment: ""), $0) }
             ?? NSLocalizedString("It is a folder, not a file, so there is no SHA-256 to compare it with.", comment: "")
 
         return await withCheckedContinuation { continuation in
-            let alertController = UIAlertController(title: NSLocalizedString("Replace AleStore?", comment: ""), message: message + "\n\n" + compara, preferredStyle: .alert)
+            let title = otra ? NSLocalizedString("Install the other AleStore?", comment: "") : NSLocalizedString("Replace AleStore?", comment: "")
+            let alertController = UIAlertController(title: title, message: message + "\n\n" + compara, preferredStyle: .alert)
             let cancelar = UIAlertAction(title: UIAlertAction.cancel.title, style: UIAlertAction.cancel.style) { _ in
                 continuation.resume(returning: false)
             }
             alertController.addAction(cancelar)
-            alertController.addAction(UIAlertAction(title: NSLocalizedString("Replace AleStore", comment: ""), style: .destructive) { _ in
+            alertController.addAction(UIAlertAction(title: otra ? NSLocalizedString("Install It", comment: "") : NSLocalizedString("Replace AleStore", comment: ""), style: .destructive) { _ in
                 continuation.resume(returning: true)
             })
             alertController.preferredAction = cancelar
@@ -261,6 +264,13 @@ final class PipelineHandler: PipelineExecutionHandler,
         let title = String(format: NSLocalizedString("“%@” would work without some features", comment: ""), appName)
         let message = losses.joined(separator: "\n\n") + "\n\n" + NSLocalizedString("The rest of the app is signed and checked. Nothing has been installed yet.", comment: "")
         return await self.ask(title: title, message: message, yes: NSLocalizedString("Install Anyway", comment: ""), unattended: false)
+    }
+
+    func separateApp(appName: String) async -> Bool? {
+        guard await self.isPresenterAvailable else { return nil }
+        return await self.ask(title: String(format: NSLocalizedString("“%@” will be a separate app", comment: ""), appName),
+                              message: NSLocalizedString("The one you have was signed with another Apple account. This one is installed next to it, without its data, and takes another place on your account. To keep the one you have, sign in with the account that signed it.", comment: ""),
+                              yes: NSLocalizedString("Install as a Separate App", comment: ""), unattended: false)
     }
 
     func continueWithoutFiles(_ files: String, appName: String, isRestoring: Bool) async -> Bool {

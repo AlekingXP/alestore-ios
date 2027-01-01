@@ -30,6 +30,8 @@ final class Telefono: @unchecked Sendable
     private(set) var perfiles: [String: ALTProvisioningProfile] = [:]
     
     private static let grupoDeAleStore = "group.net.ale-king-xp.alestore"
+    /// Varias renovaciones entran a la vez. El iPhone de verdad las atiende de una en una.
+    private let candado = NSRecursiveLock()
     private static var raiz: URL { Mundo.raiz.appendingPathComponent("iPhone") }
     func carpeta(delGrupo g: String) -> URL { Self.raiz.appendingPathComponent("grupos").appendingPathComponent(g) }
     private func datos(_ id: String) -> URL { Self.raiz.appendingPathComponent("datos").appendingPathComponent(id) }
@@ -89,6 +91,8 @@ final class Telefono: @unchecked Sendable
     
     func instalar(_ carpeta: URL) throws
     {
+        self.candado.lock()
+        defer { self.candado.unlock() }
         self.intentos += 1
         if let x = self.rechaza { throw Rechazo(x) }
         let firma = SignatureVerifier.verify(url: carpeta)
@@ -119,7 +123,7 @@ final class Telefono: @unchecked Sendable
         self.vaciarSinUso()
     }
     
-    func instalarPerfil(_ x: ALTProvisioningProfile) { self.perfiles[x.bundleIdentifier] = x }
+    func instalarPerfil(_ x: ALTProvisioningProfile) { self.candado.withLock { self.perfiles[x.bundleIdentifier] = x } }
     
     /// Lo que pide AleStore al quitar una app. `seCorta`: la conexión falla, antes o después de que el iPhone haga caso.
     enum Corte { case antes, despues }
@@ -136,6 +140,8 @@ final class Telefono: @unchecked Sendable
     
     func desinstalar(_ id: String)
     {
+        self.candado.lock()
+        defer { self.candado.unlock() }
         (self.apps[id], self.carpetas[id]) = (nil, nil)
         try? FileManager.default.removeItem(at: self.datos(id))
         self.vaciarSinUso()
@@ -144,6 +150,8 @@ final class Telefono: @unchecked Sendable
     /// Abre la app y sus extensiones con el perfil que hay ahora. Lanza por qué no, si no abre.
     func abrir(_ id: String) throws
     {
+        self.candado.lock()
+        defer { self.candado.unlock() }
         guard let partes = self.apps[id] else { throw Rechazo("\(id) no está instalada") }
         for p in partes
         {

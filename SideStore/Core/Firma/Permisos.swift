@@ -93,6 +93,23 @@ extension Firma
         return String(decoding: x, as: UTF8.self)
     }
     
+    /// El nombre de un grupo sin ningún equipo detrás, sea de quien sea: diez letras mayúsculas o cifras. Solo vale para reconocer el que ya tenía una app: por
+    /// sí solo no dice que dos grupos sean el mismo, que un autor puede llamar `group.x.PRODUCTION` a otro suyo.
+    static func sinNingunEquipo(_ x: String) -> String
+    {
+        var x = x[...]
+        while let punto = x.lastIndex(of: "."), x[..<punto].contains(".")
+        {
+            let cola = x[x.index(after: punto)...].utf8
+            guard cola.count == 10, cola.allSatisfy({ (65...90).contains($0) || (48...57).contains($0) }) else { break }
+            x = x[..<punto]
+        }
+        return String(x)
+    }
+    
+    /// Un permiso en «no» o con la lista vacía: es lo que deja Xcode al activar una capacidad sin marcar nada. No pide nada, así que no se puede perder.
+    static func noPideNada(_ x: Valor?) -> Bool { x == .booleano(false) || x?.textos?.isEmpty == true }
+    
     /// Para cada grupo que el perfil no autoriza, el autorizado que es el mismo con otro nombre. Si se sabe con cuál se registró (`sabidos`), es ese. Si no,
     /// el que lleva detrás el equipo que firma (`group.x` → `group.x.ABCDE12345`). Uno que solo empieza igual es de otra app: ponerlo le abriría sus datos.
     /// Un autorizado es de un solo pedido, el que más se le parece: entre `group.x` y `group.x.Datos`, `group.x.Datos.ABCDE12345` es del segundo.
@@ -252,7 +269,10 @@ extension Firma
         
         for (clave, v) in pide.sorted(by: { $0.key < $1.key }) where !Contrato.delSistema.contains(clave)
         {
+            if da[clave] == nil, Self.noPideNada(v) { continue }
             var r = Self.resolver(clave, pide: v, da: da[clave], prefijo: prefijo)
+            // si el perfil no trae ningún grupo se pierden todos, y se dicen por su nombre
+            if clave == Self.grupos, da[clave] == nil { r.perdidos = (v.textos ?? []).filter { !r.marcados.contains($0) } }
             // la cuenta registró el mismo grupo con otro nombre: va el que el perfil autoriza, nunca uno inventado
             let renombres = clave == Self.grupos ? Self.renombres(r.perdidos, pedidos: v.textos ?? [], da: da[clave], equipo: perfil.equipo, origen: origen, sabidos: nombres) : []
             // cada cosa por su nombre: lo que está con otro, lo que no es ni un permiso y lo que no se autoriza
@@ -333,7 +353,7 @@ extension Firma
         var (piden, faltas): ([Activacion], [String: Falta]) = ([], [:])
         for (clave, valor) in pide.sorted(by: { $0.key < $1.key }) where !Contrato.delSistema.contains(clave)
         {
-            if valor == .booleano(false) || valor.textos?.isEmpty == true { continue }
+            if Self.noPideNada(valor) { continue }
             let capacidad = Contrato.capacidad(de: clave)
             let portal = Contrato.portal[clave] ?? deSideSign(clave).map { Portal(id: $0, valores: [:]) }
             
@@ -368,8 +388,8 @@ extension Firma
     /// El orden importa. Primero, lo que ya lleva la app instalada: cambiarle el nombre al renovar la dejaría sin abrir, y al actualizar, sin los datos que
     /// comparte con su widget. Después, el nombre original si ya está en la cuenta. Y si no, el sufijo. Registrar el original solo se intenta si la persona
     /// dijo que la app es suya (`quiereOriginal`): hacerlo con la de otro le quita el nombre a su autor. Si la app llegó firmada por otra cuenta (`origen`),
-    /// el sufijo de esa cuenta no es parte del nombre: se cambia, no se encadena.
-    static func nombreDeGrupo(_ pedido: String, equipo: String, origen: String = "", instalados: [String], registrados: [String], renueva: Bool, quiereOriginal: Bool = false, propio: Bool = false) -> NombreDeGrupo
+    /// el sufijo de esa cuenta no es parte del nombre: se cambia, no se encadena. `otros`: los demás grupos que pide la misma parte.
+    static func nombreDeGrupo(_ pedido: String, equipo: String, origen: String = "", instalados: [String], registrados: [String], renueva: Bool, quiereOriginal: Bool = false, propio: Bool = false, otros: [String] = []) -> NombreDeGrupo
     {
         let sufijo = "." + equipo
         // ya lo trae: añadirlo otra vez crea un grupo nuevo y vacío en cada firma
@@ -377,10 +397,18 @@ extension Firma
         
         let base = origen == equipo ? pedido : Self.sinSufijo(pedido, origen)
         if let x = [pedido, base].first(where: instalados.contains) { return NombreDeGrupo(nombre: x, codigo: "GROUP-007") }
-        // sin distinguir mayúsculas: hay una corrección que las cambia por las del identificador de la app, y ese es el que tiene instalado
-        let suyo = [pedido, base].lazy.compactMap { nombre in
-            instalados.first { x in x.lowercased() != nombre.lowercased() && Self.sinSufijo(x, equipo).lowercased() == nombre.lowercased() }
+        // primero el que se llama igual; y si no, sin distinguir mayúsculas: hay una corrección que las cambia por las del identificador de la app, y ese es el que
+        // tiene instalado. Al revés, una app y un widget con grupos que solo cambian en eso acabarían los dos con el de la app
+        var suyo = [pedido, base].lazy.compactMap { nombre in
+            let quedan = instalados.filter { $0.lowercased() != nombre.lowercased() }
+            return quedan.first { Self.sinSufijo($0, equipo) == nombre } ?? quedan.first { Self.sinSufijo($0, equipo).lowercased() == nombre.lowercased() }
         }.first
+        // la versión nueva puede venir de otro sitio, con el equipo de un tercero detrás: sigue siendo el que ya tiene, si no puede ser otro de sus grupos
+        let pelado = Self.sinNingunEquipo(base)
+        if suyo == nil, pelado != base, !otros.contains(where: { $0 != pedido && Self.sinNingunEquipo($0) == pelado })
+        {
+            suyo = instalados.first { Self.sinNingunEquipo($0) == pelado }
+        }
         var conSufijo = NombreDeGrupo(nombre: suyo ?? base + sufijo, codigo: "GROUP-006")
         // al renovar no se firma, y los grupos de AleStore llevan siempre el sufijo: así los encuentra ella misma
         if renueva || propio { return conSufijo }

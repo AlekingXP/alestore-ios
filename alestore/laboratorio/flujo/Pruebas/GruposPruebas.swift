@@ -83,7 +83,22 @@ import Testing
         #expect(m.telefono.leen(self.id) == [5] && m.portal.grupos(m.cuenta.equipo).map(\.identifier) == [self.conSufijo])
     }
     
-    // MARK: 2. Está en la cuenta y Apple no lo puso en el perfil
+    // MARK: 2. Está en la cuenta y Apple no lo unió, o no lo puso en el perfil
+    
+    /// El grupo existe y falta el último paso: no es lo mismo que un nombre que no sirve para la cuenta, y el camino enseña dónde se quedó.
+    @Test func registradoPeroAppleNoLoUne() async throws
+    {
+        let m = try Mundo()
+        m.portal.noUne = [self.conSufijo]
+        let x = try await m.hacer(.install(self.app(m, [self.suyo]))).informeDeFirma
+        for parte in ["", "PlugIns/widget.appex"]
+        {
+            #expect(hallazgo("GROUP-019", x, parte: parte)?.detalle.contains(self.conSufijo) == true && hallazgo("GROUP-011", x, parte: parte) == nil)
+            let c = try #require(camino(self.suyo, x, parte: parte))
+            #expect(c.enLaCuenta == true && c.asignado == false && c.enElPerfil == false && c.codigo == "GROUP-019")
+        }
+        #expect(m.portal.grupos(m.cuenta.equipo).map(\.identifier) == [self.conSufijo] && m.telefono.grupos(self.id) == [[], []])
+    }
     
     @Test func registradoYUnidoPeroFueraDelPerfil() async throws
     {
@@ -110,6 +125,8 @@ import Testing
             #expect(hallazgo(espera, x) != nil && m.portal.pedidos().isEmpty, "\(perfil)")
             // con un perfil a mano no se le pregunta a Apple: de la cuenta no se sabe
             #expect(camino(self.suyo, x)?.enLaCuenta == nil && camino(self.suyo, x)?.asignado == nil && camino(self.suyo, x)?.enElPerfil == false)
+            // y el camino dice por qué se perdió, aunque el perfil no traiga ningún grupo
+            #expect(camino(self.suyo, x)?.codigo == espera && hallazgo(espera, x)?.detalle.contains(self.suyo) == true, "\(perfil)")
         }
     }
     
@@ -125,6 +142,52 @@ import Testing
         for op in [AppOperation.resign(m.instaladas[0]), .refresh(m.instaladas[0]), .backup(m.instaladas[0])] { try await m.hacer(op) }
         #expect(m.telefono.grupos(self.id)[0] == ["group.com.ejemplo.PRODUCTION.ABCDE12345", self.conSufijo] && m.telefono.leen(self.id) == [1])
         #expect(camino("group.com.ejemplo.d.ZZZZZ99999", x)?.nombre == self.conSufijo)
+    }
+    
+    /// La versión nueva llega de otro sitio, con el equipo de un tercero detrás de su grupo y firmada por otro más. Es el mismo grupo: lo compartido sigue ahí.
+    @Test func elSufijoDeUnTerceroTampocoCambiaElGrupo() async throws
+    {
+        let m = try Mundo()
+        try await m.hacer(.install(self.app(m, [self.suyo])))
+        try m.telefono.escribir(7, desde: self.id)
+        try await m.hacer(.update(self.app(m, [self.suyo + ".ZZZZZ99999"], equipo: "YYYYY88888")))
+        #expect(m.telefono.leen(self.id) == [7] && m.telefono.grupos(self.id) == [[self.conSufijo], [self.conSufijo]] && m.portal.grupos(m.cuenta.equipo).count == 1)
+        // un grupo que de verdad es otro, aunque termine en diez mayúsculas, no se queda con el que había
+        try await m.hacer(.update(self.app(m, [self.suyo, self.suyo + ".PRODUCTION"])))
+        #expect(Set(m.telefono.grupos(self.id)[0]) == [self.conSufijo, self.suyo + ".PRODUCTION.ABCDE12345"] && m.telefono.leen(self.id) == [7])
+    }
+    
+    /// Una app propia que llegó firmada por otra cuenta: su nombre original es el de antes de ese sufijo. Se pregunta, y si se acepta, sigue pudiéndose firmar.
+    @Test func elNombreOriginalDespuesDeInstalada() async throws
+    {
+        let m = try Mundo()
+        let x = try await m.hacer(.install(self.app(m, ["group.com.ejemplo.d.ZZZZZ99999"]))).informeDeFirma
+        try Firma.apuntarGrupos(de: try #require(x), originales: true)
+        let app = m.instaladas[0]
+        try await m.hacer(.resign(app))
+        #expect(m.telefono.grupos(self.id) == [[self.suyo], [self.suyo]] && m.preguntas.contains { $0.contains("pasa a llamarse «\(self.suyo)»") })
+        try m.telefono.escribir(3, desde: self.id)
+        for op in [AppOperation.resign(app), .update(try self.app(m, ["group.com.ejemplo.d.ZZZZZ99999"])), .backup(app), .deactivate(app), .activate(app), .refresh(app)] { try await m.hacer(op) }
+        #expect(m.telefono.leen(self.id) == [3] && m.telefono.grupos(self.id) == [[self.suyo], [self.suyo]])
+    }
+    
+    /// La app y su widget piden grupos que solo cambian en las mayúsculas. Para iOS son dos: no comparten, y cada uno tiene que seguir con el suyo.
+    @Test func losGruposQueSoloCambianEnLasMayusculasSiguenCadaUnoConElSuyo() async throws
+    {
+        // y si se llaman como la app, AleStore corrige las mayúsculas y los dos quedan con el mismo, pida quien pida el torcido
+        for (uno, dos, cuantos) in [("group.com.ejemplo.Casa", "group.com.ejemplo.casa", 2), ("group.com.ejemplo.casa", "group.com.ejemplo.Casa", 2), ("group.com.ejemplo.D", self.suyo, 1), (self.suyo, "group.com.ejemplo.D", 1)]
+        {
+            let m = try Mundo()
+            try await m.hacer(.install(self.app(m, [uno], widget: [dos])))
+            let (app, eran) = (m.instaladas[0], m.telefono.grupos(self.id))
+            #expect(Set(eran.joined()).count == cuantos, "\(uno): \(eran)")
+            for op in [AppOperation.resign(app), .update(try self.app(m, [uno], widget: [dos])), .refresh(app), .backup(app), .deactivate(app), .activate(app)]
+            {
+                #expect(await self.codigo(m, op) == nil, "\(op), \(uno)")
+                if case .deactivate = op { continue }
+                #expect(m.telefono.grupos(self.id) == eran, "\(op), \(uno)")
+            }
+        }
     }
     
     /// «Es mi app: usar el nombre original» pide el original de verdad, no el de la cuenta anterior.
@@ -260,6 +323,76 @@ import Testing
         #expect(m.telefono.grupos(self.id) == [[], []] && hallazgo("ENT-012", x) != nil && hallazgo("ENT-011", x) == nil && !m.portal.pedidos().contains { $0.hasPrefix("grupo ") })
     }
     
+    // MARK: Lo que no pide nada, y lo que pide una sola parte
+    
+    /// Xcode deja la lista vacía al activar una capacidad sin marcar nada. No se pierde nada: ni se pregunta, ni se dice, ni se le pide a Apple.
+    @Test func unaListaVaciaNoEsUnaPerdida() async throws
+    {
+        let vacios: [String: Any] = [Firma.grupos: [String](), "com.apple.developer.icloud-container-identifiers": [String](), "com.apple.developer.associated-domains": [String](), "com.apple.developer.healthkit": false, "com.apple.developer.siri": false]
+        for comodin in [false, true]
+        {
+            let m = try Mundo(), suyo = try m.cuenta.perfil("*", [:])
+            let x = try #require(try await m.hacer(.install(m.app("com.ejemplo.d", vacios))) { if comodin { $0.overrideProvisioningProfile = suyo } }.informeDeFirma)
+            #expect(m.preguntas.filter { $0.hasPrefix("pierde:") }.isEmpty && !x.hallazgos.contains { $0.codigo.hasPrefix("ENT-01") || $0.codigo.hasPrefix("GROUP-0") || $0.codigo == "ENT-002" }, "\(x.hallazgos)")
+            // a la app le puede quedar su lista vacía, igual que se la pone Xcode; un permiso que no pidió, no
+            let quedan = m.telefono.permisos(m.instaladas[0].resignedBundleIdentifier).filter { vacios[$0.key] != nil && ($0.value as? [String])?.isEmpty != true }
+            #expect(quedan.isEmpty, "\(quedan)")
+        }
+    }
+    
+    /// Con un solo perfil para todo, el identificador de la app es el único que se registra: tiene que llevar también lo que solo pide el widget.
+    @Test func conUnSoloPerfilSePideLoDeTodasLasPartes() async throws
+    {
+        let m = try Mundo(), salud = "com.apple.developer.healthkit"
+        m.unSoloPerfil = true
+        let app = try m.app("com.ejemplo.d", [Firma.grupos: [self.suyo]], [".widget": [Firma.grupos: [self.suyo, "group.com.ejemplo.widget"], salud: true]])
+        let x = try await m.hacer(.install(app)).informeDeFirma
+        #expect(m.telefono.grupos(self.id) == [[self.conSufijo], [self.conSufijo, "group.com.ejemplo.widget.ABCDE12345"]] && m.portal.ids(m.cuenta.equipo).count == 1)
+        #expect(m.telefono.apps[self.id]?[1].permisos[salud] as? Bool == true && m.telefono.apps[self.id]?[0].permisos[salud] == nil && !x!.hallazgos.contains { ["GROUP-002", "ENT-002"].contains($0.codigo) })
+        for op in [AppOperation.refresh(m.instaladas[0]), .resign(m.instaladas[0])] { try await m.hacer(op) }
+        try m.telefono.abrir(self.id)
+    }
+    
+    /// Un corte de un momento mientras Apple activa una capacidad no es que Apple diga que no: si se tomara por eso, la app entraría sin ella.
+    @Test func unCorteDeUnMomentoNoEsUnaNegativa() async throws
+    {
+        let (salud, casa) = ("com.apple.developer.healthkit", "com.apple.developer.homekit")
+        var cortes = 0
+        for n in 0 ..< 40
+        {
+            let m = try Mundo()
+            (m.portal.rechaza, m.portal.fallaSolo) = (["homeKit"], n)
+            let dio = await self.codigo(m, .install(try m.app("com.ejemplo.d", [salud: true, casa: true])))
+            if m.portal.fallaSolo != nil { break } // ya no se le pregunta tantas veces
+            cortes += dio == nil ? 0 : 1
+            #expect(dio != nil ? m.telefono.intentos == 0 : m.telefono.permisos(self.id)[salud] as? Bool == true, "corte \(n): \(dio ?? "salió")")
+        }
+        #expect(cortes > 4)
+    }
+    
+    /// Con otra cuenta no se firma la misma app: queda otra al lado. Se dice antes de gastar un identificador, y sin nadie delante no se hace.
+    @Test func volverAFirmarConOtraCuentaSePregunta() async throws
+    {
+        let m = try Mundo()
+        try await m.hacer(.install(self.app(m, [self.suyo])))
+        try m.telefono.escribir(4, desde: self.id)
+        let app = m.instaladas[0]
+        m.cuenta = Mundo.otra
+        for (dice, espera) in [(nil, "ACCOUNT-003"), (false, "Cancellation")] as [(Bool?, String)]
+        {
+            m.acepta = dice
+            #expect(await self.codigo(m, .resign(app))?.contains(espera) == true && m.portal.ids(Mundo.otra.equipo).isEmpty && m.telefono.apps.count == 1, "\(espera)")
+        }
+        m.acepta = true
+        try await m.hacer(.resign(app))
+        #expect(m.preguntas.contains { $0.hasPrefix("otra cuenta:") } && m.telefono.apps.count == 2 && m.telefono.leen(self.id) == [4])
+        // con la de siempre no hay nada que preguntar
+        m.olvidarPreguntas()
+        m.cuenta = Mundo.gratuita
+        try await m.hacer(.resign(app))
+        #expect(!m.preguntas.contains { $0.hasPrefix("otra cuenta:") })
+    }
+    
     // MARK: El de AleStore no es de nadie más
     
     /// En su carpeta están la cuenta y los respaldos de todas las apps. Una IPA que lo pida no lo recibe, con ninguno de los dos motores.
@@ -267,12 +400,14 @@ import Testing
     {
         for anterior in [false, true]
         {
-            for nombre in ["group.net.ale-king-xp.alestore", "group.net.ale-king-xp.alestore.ABCDE12345", "group.net.ale-king-xp.alestore.ZZZZZ99999"]
+            for (nombre, equipo) in [("group.net.ale-king-xp.alestore", "ZZZZZ99999"), ("group.net.ale-king-xp.alestore.ABCDE12345", "ZZZZZ99999"), ("group.net.ale-king-xp.alestore.ZZZZZ99999", "ZZZZZ99999"),
+                                     ("group.net.ale-king-xp.alestore.x", "x")] // quien firma se puede llamar como quiera: quitado de detrás, el nombre es el de AleStore
             {
                 let m = try Mundo()
                 UserDefaults.standard.usaMotorAnterior = anterior
                 let pide: [String: Any] = [Firma.grupos: [nombre, self.suyo]]
-                let x = try await m.hacer(.install(m.app("com.ejemplo.d", pide, [".widget": pide]))).informeDeFirma
+                let x = try await m.hacer(.install(m.app("com.ejemplo.d", pide, [".widget": pide], equipo: equipo))).informeDeFirma
+                if anterior, equipo == "x" { continue } // el motor anterior no quita el sufijo de quien la firmó: ese nombre le queda ajeno
                 #expect(m.telefono.grupos(self.id) == [[self.conSufijo], [self.conSufijo]] && !m.portal.pedidos().contains { $0.contains("alestore") }, "\(nombre), \(anterior)")
                 #expect(hallazgo("ENT-013", x)?.detalle.contains(nombre) == true, "\(nombre), \(anterior)")
             }
@@ -282,11 +417,11 @@ import Testing
     /// En su llavero están las claves. El motor anterior copia el que la app declare, y no hay forma de decirle que no: con él, esa app no se instala.
     @Test func unaAppAjenaNoEntraEnElLlaveroDeAleStore() async throws
     {
-        for (anterior, parte) in [(false, ""), (false, ".widget"), (true, ""), (true, ".widget")]
+        for (anterior, parte, suyo) in [(false, "", ""), (false, ".widget", ""), (true, "", ""), (true, ".widget", ""), (false, "", ".ABCDE12345")]
         {
             let m = try Mundo()
             UserDefaults.standard.usaMotorAnterior = anterior
-            let malo: [String: Any] = [Firma.llavero: ["ZZZZZ99999.net.ale-king-xp.alestore", "ZZZZZ99999.com.ejemplo.d"]], bueno: [String: Any] = [Firma.llavero: ["ZZZZZ99999.com.ejemplo.d"]]
+            let malo: [String: Any] = [Firma.llavero: [(suyo.isEmpty ? "ZZZZZ99999." : "$(AppIdentifierPrefix)com.") + "net.ale-king-xp.alestore" + suyo, "ZZZZZ99999.com.ejemplo.d"]], bueno: [String: Any] = [Firma.llavero: ["ZZZZZ99999.com.ejemplo.d"]]
             let app = try m.app("com.ejemplo.d", parte.isEmpty ? malo : bueno, [".widget": parte.isEmpty ? bueno : malo])
             if anterior
             {
@@ -315,6 +450,24 @@ import Testing
         let app = try #require(m.instaladas.first { $0 !== suya })
         try m.telefono.escribir(6, desde: app.resignedBundleIdentifier)
         for op in [AppOperation.deactivate(app), .activate(app)] { try await m.hacer(op) }
+        #expect(m.telefono.leen(app.resignedBundleIdentifier) == [6])
+    }
+    
+    /// Si ese grupo no sale en la lista de la cuenta, el ayudante tiene que usar igual el que lleva la AleStore que está corriendo: con otro nombre deja los
+    /// respaldos en una carpeta que ella no ve.
+    @Test func elAyudanteUsaElGrupoDeLaAleStoreQueCorre() async throws
+    {
+        let m = try Mundo(Mundo.dePago), suyo = "group.net.ale-king-xp.alestore"
+        _ = try m.ponerAleStore(con: Mundo.dePago, grupo: suyo)
+        #expect(m.portal.grupos(m.cuenta.equipo).isEmpty)
+        try await m.hacer(.install(self.app(m, [self.suyo])))
+        let app = try #require(m.instaladas.first { $0.bundleIdentifier == "com.ejemplo.d" })
+        try m.telefono.escribir(6, desde: app.resignedBundleIdentifier)
+        for op in [AppOperation.backup(app), .deactivate(app), .activate(app)]
+        {
+            try await m.hacer(op)
+            #expect((m.telefono.ayudantes.last?[Firma.grupos] as? [String])?.contains(suyo) == true, "\(op): \(String(describing: m.telefono.ayudantes.last?[Firma.grupos]))")
+        }
         #expect(m.telefono.leen(app.resignedBundleIdentifier) == [6])
     }
     
@@ -378,7 +531,16 @@ import Testing
         let m = try Mundo()
         let c = try await m.hacer(.install(m.app(beta, [Firma.grupos: [grupo]], [".AltWidget": [Firma.grupos: [grupo]]])))
         #expect(m.telefono.grupos(beta + ".ABCDE12345") == [[grupo + ".ABCDE12345"], [grupo + ".ABCDE12345"]] && !c.informeDeFirma!.hallazgos.contains { $0.codigo == "ENT-013" })
-        #expect(m.huellasPreguntadas.isEmpty && !c.esAleStoreDeVerdad)
+        // dentro de la de pruebas también hay una cuenta: se pregunta con su huella, y volver a firmarla desde la copia guardada no es traerla de fuera
+        #expect(m.huellasPreguntadas.count == 1 && m.huellasPreguntadas[0]?.count == 64 && m.preguntas.contains("la otra AleStore") && !c.esAleStoreDeVerdad)
+        try m.telefono.escribir(42, desde: beta + ".ABCDE12345")
+        let otra = try await m.hacer(.resign(m.instaladas[0]))
+        #expect(m.huellasPreguntadas.count == 1 && m.telefono.leen(beta + ".ABCDE12345") == [42], "\(m.telefono.grupos(beta + ".ABCDE12345")) \(m.telefono.compartido) \(otra.informeDeFirma?.hallazgos.map { "\($0.codigo) \($0.detalle)" } ?? [])")
+        for op in [AppOperation.refresh(m.instaladas[0]), .backup(m.instaladas[0])] { try await m.hacer(op) }
+        #expect(m.telefono.leen(beta + ".ABCDE12345") == [42] && m.telefono.grupos(beta + ".ABCDE12345") == [[grupo + ".ABCDE12345"], [grupo + ".ABCDE12345"]])
+        m.confirma = false
+        #expect(await self.codigo(m, .install(try m.app(beta, [Firma.grupos: [grupo]], equipo: "MALOO66666")))?.contains("Cancellation") == true)
+        #expect(m.huellasPreguntadas.count == 2 && m.telefono.leen(beta + ".ABCDE12345") == [42], "\(m.huellasPreguntadas.count) \(m.telefono.leen(beta + ".ABCDE12345"))")
         
         for id in ["com.ejemplo.d", beta + ".otra", beta + ".ABCDE12345", "net.ale-king-xp.beta.alestorefalsa"]
         {

@@ -229,7 +229,6 @@ private struct FilaHecho: View {
 
 private struct SeccionCompartir: View {
     @ObservedObject var modelo: ModeloLaboratorio
-    @State private var archivo: ArchivoListo?
     @State private var noSePudo = false
     @State private var pregunta = false
 
@@ -237,8 +236,8 @@ private struct SeccionCompartir: View {
         Section {
             Button("Compartir el resultado") {
                 modelo.guardarResultado { sitio in
-                    archivo = sitio.map(ArchivoListo.init)
                     noSePudo = sitio == nil
+                    if let sitio = sitio { HojaDeCompartir.abrir(con: sitio) }
                 }
             }
             .disabled(modelo.veredictos.isEmpty)
@@ -260,21 +259,19 @@ private struct SeccionCompartir: View {
         } footer: {
             Rotulo("Es un archivo JSON con lo que demostró la app, sus datos y su historial. No lleva tu cuenta, tu equipo ni el identificador del iPhone.")
         }
-        .sheet(item: $archivo) { HojaDeCompartir(archivo: $0.sitio) }
     }
 }
 
-private struct ArchivoListo: Identifiable {
-    let sitio: URL
-    var id: URL { sitio }
-}
-
-private struct HojaDeCompartir: UIViewControllerRepresentable {
-    let archivo: URL
-
-    func makeUIViewController(context: Context) -> UIActivityViewController {
-        UIActivityViewController(activityItems: [archivo], applicationActivities: nil)
+// La abre UIKit y no un .sheet: puesto en una sección, SwiftUI lo repite en cada fila y la hoja puede no salir.
+private enum HojaDeCompartir {
+    static func abrir(con archivo: URL) {
+        let ventanas = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows)
+        guard var arriba = (ventanas.first(where: \.isKeyWindow) ?? ventanas.first)?.rootViewController else { return }
+        while let otra = arriba.presentedViewController { arriba = otra }
+        let hoja = UIActivityViewController(activityItems: [archivo], applicationActivities: nil)
+        // en un iPad sale de un punto de la pantalla, y sin decirle cuál se cierra la app
+        hoja.popoverPresentationController?.sourceView = arriba.view
+        hoja.popoverPresentationController?.sourceRect = CGRect(x: arriba.view.bounds.midX, y: arriba.view.bounds.maxY, width: 0, height: 0)
+        arriba.present(hoja, animated: true)
     }
-
-    func updateUIViewController(_ controlador: UIActivityViewController, context: Context) {}
 }

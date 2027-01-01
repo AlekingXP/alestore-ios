@@ -122,7 +122,7 @@ private func losQueUsaLaApp() throws -> Set<String>
     guard case .grupo(let g)? = casos["nombre_de_grupo"] else { Issue.record("faltan los casos"); return }
     for c in cada("casos", en: g)
     {
-        let r = Firma.nombreDeGrupo(c["pedido"]!.comoTexto!, equipo: "ABCDE12345", origen: c["origen"]?.comoTexto ?? "", instalados: c["instalados"]!.textos!, registrados: c["registrados"]!.textos!, renueva: c["renueva"]!.si, quiereOriginal: c["quiere_original"]!.si, propio: c["propio"]!.si)
+        let r = Firma.nombreDeGrupo(c["pedido"]!.comoTexto!, equipo: "ABCDE12345", origen: c["origen"]?.comoTexto ?? "", instalados: c["instalados"]!.textos!, registrados: c["registrados"]!.textos!, renueva: c["renueva"]!.si, quiereOriginal: c["quiere_original"]!.si, propio: c["propio"]!.si, otros: c["otros"]?.textos ?? [])
         #expect(r == Firma.NombreDeGrupo(nombre: c["espera"]!["nombre"]!.comoTexto!, codigo: c["espera"]!["codigo"]?.comoTexto, intentaOriginal: c["espera"]!["intenta_original"]!.si), Comment(rawValue: c["que"]!.comoTexto!))
     }
 }

@@ -24,12 +24,21 @@ final class Portal: @unchecked Sendable
     var (rechaza, calla, ajenos): (Set<String>, Set<String>, Set<String>) = ([], [], [])
     /// Grupos que acepta unir a un identificador y luego no pone en su perfil.
     var callaGrupos: Set<String> = []
+    /// Grupos que están en la cuenta y Apple no deja unir a ningún identificador.
+    var noUne: Set<String> = []
     /// Cuántas preguntas más contesta Apple antes de que se corte la conexión. Sin número, todas.
     var quedan: Int?
+    /// Y cuál de las que vienen es la única que falla: la conexión vuelve enseguida, y lo que sigue no se entera.
+    var fallaSolo: Int?
     
     func llamada() throws
     {
         try self.candado.withLock {
+            if let n = self.fallaSolo
+            {
+                self.fallaSolo = n > 0 ? n - 1 : nil
+                if n == 0 { throw URLError(.networkConnectionLost) }
+            }
             guard let q = self.quedan else { return }
             guard q > 0 else { throw URLError(.notConnectedToInternet) }
             self.quedan = q - 1
@@ -102,6 +111,7 @@ final class Portal: @unchecked Sendable
             self.anotado.append("asignar \(grupos.map(\.identifier).sorted().joined(separator: ","))")
             let hay = Set((self.cuentas[equipo.identifier]?.grupos ?? []).map(\.identifier))
             if let x = grupos.first(where: { !hay.contains($0.identifier) }) { throw DeveloperPortalError.appGroupDoesNotExist(x.identifier) }
+            if grupos.contains(where: { self.noUne.contains($0.identifier) }) { throw Self.no("No se puede unir ese grupo.") }
             self.cuentas[equipo.identifier, default: .init()].asignados[id.identifier] = grupos.map(\.identifier)
         }
     }

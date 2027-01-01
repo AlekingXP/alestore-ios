@@ -157,10 +157,14 @@ import Testing
         let app = m.instaladas[0], intentos = m.telefono.intentos
         m.portal.calla = ["HK421J6T7P"]
         m.acepta = nil
-        let dio = await self.codigo(m, .resign(app))
-        #expect(dio?.hasPrefix("ENT-") == true, "\(String(describing: dio))")
-        #expect(m.telefono.intentos == intentos && m.telefono.permisos(self.firmada)[self.salud] as? Bool == true)
-        try m.telefono.abrir(self.firmada)
+        // también al actualizar, que es cuando la pantalla que preguntaría puede haberse cerrado ya
+        for op in [AppOperation.resign(app), .update(try m.app(self.id, [self.salud: true]))]
+        {
+            let dio = await self.codigo(m, op)
+            #expect(dio?.hasPrefix("ENT-") == true, "\(op): \(String(describing: dio))")
+            #expect(m.telefono.intentos == intentos && m.telefono.permisos(self.firmada)[self.salud] as? Bool == true, "\(op)")
+            try m.telefono.abrir(self.firmada)
+        }
         m.acepta = true
         try await m.hacer(.resign(app))
         #expect(m.telefono.permisos(self.firmada)[self.salud] == nil)

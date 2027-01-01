@@ -59,6 +59,7 @@ final class Mundo: @unchecked Sendable
     var (decideFuente, quitaLoQueNoSirve): (SourceMismatchDecision?, Bool?) = (.usePackageID, true)
     private let candado = NSLock()
     func pregunta(_ x: String) { self.candado.withLock { self.preguntas.append(x) } }
+    func olvidarPreguntas() { self.candado.withLock { self.preguntas = [] } }
     /// Lo que pasa justo antes de un paso, con cuántas veces va ya: ahí se corta la conexión, se cancela o se estropea algo.
     var antesDe: (PipelineStep, Int, InstallAppOperationContext) async throws -> Void = { _, _, _ in }
     /// Los ajustes de mandar un IPA y de guardar copia de lo firmado, y si la base de datos no se deja guardar.
@@ -367,6 +368,12 @@ final class Manejador: PipelineExecutionHandler, PreflightChecksHandler, Entitle
         return Mundo.actual.acepta
     }
     
+    func separateApp(appName: String) async -> Bool?
+    {
+        Mundo.actual.pregunta("otra cuenta: \(appName)")
+        return Mundo.actual.acepta
+    }
+    
     func continueWithoutFiles(_ files: String, appName: String, isRestoring: Bool) async -> Bool
     {
         Mundo.actual.pregunta((isRestoring ? "devuelve sin: " : "guarda sin: ") + files)
@@ -396,7 +403,11 @@ final class Manejador: PipelineExecutionHandler, PreflightChecksHandler, Entitle
     
     var isResignActive: Bool { true }
     func resolveBundleIDMismatch(targetID: String, activeEffectiveID: String) async -> Bool { true }
-    func confirmarAleStore(version: String, huella: String?) async -> Bool { Mundo.actual.confirmar(huella) }
+    func confirmarAleStore(version: String, huella: String?, otra: Bool) async -> Bool
+    {
+        if otra { Mundo.actual.pregunta("la otra AleStore") }
+        return Mundo.actual.confirmar(huella)
+    }
     func resolveSourceMismatch(sourceID: String, packageID: String, appName: String) async -> SourceMismatchDecision?
     {
         Mundo.actual.pregunta("fuente: \(sourceID), paquete: \(packageID)")

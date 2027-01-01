@@ -448,18 +448,26 @@ extension InstallAppOperationContext
     {
         guard !self.firmaElRespaldo, let app = partes.first(where: { $0.tipo == "app" })?.identificador, await AppsApuntadas.estaPuesta(app) else { return [] }
         var cambios: [String] = []
+        // con qué nombre quedó cada uno la vez anterior: alguno no se parece al que pide la app, porque lo puso una corrección
+        let deAntes = Firma.informes.uno(app)?.grupos ?? []
         for (ruta, pide) in e.pedidos.sorted(by: { $0.key < $1.key })
         {
             guard let p = partes.first(where: { $0.paquete == ruta && ["app", "extension"].contains($0.tipo) }), let id = p.identificador,
                   let tenia = self.permisosInstalados(app: app, parte: id)?[Firma.grupos]?.textos else { continue }
             let (ahora, pedidos) = (p.permisos?[Firma.grupos]?.textos ?? [], pide[Firma.grupos]?.textos ?? [])
-            let base = { (x: String) in Firma.sinSufijo(x, e.perfiles[ruta]?.equipo ?? "", e.origen).lowercased() }
-            for x in tenia where !ahora.contains(x) && pedidos.contains(where: { base($0) == base(x) })
+            let equipo = e.perfiles[ruta]?.equipo ?? ""
+            let base = { (x: String) in Firma.sinSufijo(x, equipo, e.origen).lowercased() }
+            for x in tenia where !ahora.contains(x)
             {
-                let otro = ahora.first { base($0) == base(x) }
-                if let otro, self.decisiones?.gruposOriginales == true, pedidos.contains(otro)
+                // el mismo con otro nombre, lleve detrás el equipo que lleve. Uno que la app ya tenía no es este: es otro grupo suyo
+                let suyo = deAntes.first { $0.parte == ruta && ($0.nombre ?? $0.pedido) == x }.map(\.pedido).flatMap { pedidos.contains($0) ? $0 : nil }
+                let otro = ahora.first { !tenia.contains($0) && Firma.sinNingunEquipo($0).lowercased() == Firma.sinNingunEquipo(x).lowercased() }
+                    ?? suyo.flatMap { self.nombreFinal(del: $0, autorizados: ahora, equipo: equipo) }
+                guard otro != nil || suyo != nil || pedidos.contains(where: { base($0) == base(x) }) else { continue }
+                // su nombre original, que es el que trae sin el sufijo de la cuenta que la firmó antes
+                if let otro, self.decisiones?.gruposOriginales == true, pedidos.contains(where: { Firma.sinSufijo($0, equipo, e.origen) == otro })
                 {
-                    let frase = "«\(x)» pasa a llamarse «\(otro)». Para el iPhone es otra carpeta: lo que la app comparte con sus extensiones empieza de cero. Si te importa, haz antes un respaldo y restáuralo después."
+                    let frase = "«\(x)» pasa a llamarse «\(otro)». Para el iPhone es otra carpeta: lo que la app comparte con sus extensiones empieza de cero. Si te importa, di que no, haz un respaldo y vuelve a pedir el nombre original desde su informe."
                     if !cambios.contains(frase) { cambios.append(frase) }
                     continue
                 }
@@ -479,26 +487,35 @@ extension InstallAppOperationContext
     
     /// Si la app se quedaría sin algo de lo que pide, se le dice a la persona qué y por qué antes de que llegue al teléfono. Una sola vez: lo que ya aceptó no se
     /// vuelve a preguntar. En un respaldo no se pregunta: es la misma app que ya tenía. Sin nadie delante se sigue y queda en el informe, salvo que la app
-    /// instalada tenga algo de eso: quitárselo sin decirlo no lo decide AleStore.
+    /// instalada tenga algo de eso, o que un grupo cambie de nombre: quitárselo sin decirlo no lo decide AleStore.
     func aceptarPerdidas(_ x: Firma.Informe, cambios: [String], appName: String) async throws
     {
         guard !self.llevaAyudante else { return }
         let nuevas = x.hallazgos.filter { h in
             // quitarle una parte ya lo decidió la persona, al preguntárselo o en sus ajustes
             guard h.codigo != "IPA-004", Firma.clase(de: h.codigo, parte: h.parte, clave: h.clave) == .parcial else { return false }
-            return !(self.decisiones?.aceptadas ?? []).contains(Self.marca(h))
+            return !Self.marcas(h, x).isSubset(of: self.decisiones?.aceptadas ?? [])
         }
         guard !nuevas.isEmpty || !cambios.isEmpty else { return }
         let frases = cambios + nuevas.map { h -> String in
             let que = Firma.Contrato.capacidad(de: h.clave)
             let donde = h.parte.isEmpty ? "" : " (\((h.parte as NSString).lastPathComponent))"
-            return [que.map { "\($0.nombre)\(donde): \($0.sinElla)" } ?? "\(h.usuario)\(donde)", que == nil ? h.detalle : h.usuario].filter { !$0.isEmpty }.joined(separator: " ")
+            let cuales = Self.perdidos(h, x).map { "«\($0)»" }.joined(separator: ", ")
+            return [que.map { "\($0.nombre)\(donde): \($0.sinElla)" } ?? "\(h.usuario)\(donde)", que == nil ? h.detalle : h.usuario, cuales.isEmpty ? "" : "Se queda sin \(cuales)."].filter { !$0.isEmpty }.joined(separator: " ")
         }
         if let acepta = await self.handler.signingHandler.acceptLosses(frases.reduce(into: []) { if !$0.contains($1) { $0.append($1) } }, appName: appName)
         {
-            guard acepta else { throw OperationError.cancelled }
+            guard acepta else
+            {
+                // dijo que no al nombre original del grupo: que no se lo vuelva a pedir cada firma
+                if !cambios.isEmpty { Firma.olvidarOriginales(app: x.app.identificadorFirmado) }
+                throw OperationError.cancelled
+            }
         }
-        else if let app = await self.instalada()?.partes[0], let falta = nuevas.first(where: { h in
+        // el iPhone borra lo que se compartía con el nombre de antes: sin que nadie lo lea, no se hace
+        else if let cambio = cambios.first { throw Firma.NoSePudo(codigo: "GROUP-015", detalle: cambio) }
+        // se mira por el identificador con que queda: al actualizar, la operación no lleva la app que va a sustituir
+        else if case let app = x.app.identificadorFirmado, await AppsApuntadas.estaPuesta(app), let falta = nuevas.first(where: { h in
             let parte = x.partes.first { $0.paquete == h.parte && ["app", "extension"].contains($0.tipo) }?.identificador
             return !h.clave.isEmpty && parte.flatMap { self.permisosInstalados(app: app, parte: $0)?[h.clave] } != nil
         })
@@ -508,11 +525,35 @@ extension InstallAppOperationContext
         // lo que nadie vio no queda aceptado: la próxima vez, con la persona delante, se pregunta
         else { return }
         var d = self.decisiones ?? Firma.Decisiones()
-        d.aceptadas = Set((d.aceptadas ?? []) + nuevas.map(Self.marca)).sorted()
+        d.aceptadas = nuevas.reduce(into: Set(d.aceptadas ?? [])) { $0.formUnion(Self.marcas($1, x)) }.sorted()
         self.decisiones = d
     }
     
-    private static func marca(_ h: Firma.Hallazgo) -> String { [h.codigo, h.parte, h.clave].joined(separator: "|") }
+    /// Con qué se reconoce algo que ya se aceptó perder. Los grupos van uno a uno, por su nombre: quien aceptó quedarse sin uno no aceptó quedarse sin el que
+    /// traiga la versión siguiente. De lo que es de AleStore, el detalle ya los nombra.
+    private static func marcas(_ h: Firma.Hallazgo, _ x: Firma.Informe) -> Set<String>
+    {
+        let (base, suyos) = ([h.codigo, h.parte, h.clave], Self.perdidos(h, x))
+        return Set((suyos.isEmpty ? [h.codigo == "ENT-013" ? h.detalle : ""] : suyos).map { (base + ($0.isEmpty ? [] : [$0])).joined(separator: "|") })
+    }
+    
+    /// Los grupos de los que habla un hallazgo y que no llegaron a la firma, como los pide la app.
+    private static func perdidos(_ h: Firma.Hallazgo, _ x: Firma.Informe) -> [String]
+    {
+        return h.clave == Firma.grupos ? (x.grupos ?? []).filter { $0.parte == h.parte && $0.enLaFirma != true && h.detalle.contains($0.pedido) }.map(\.pedido) : []
+    }
+    
+    /// Volver a firmar una app con otra cuenta no cambia la que hay: pone otra al lado, sin sus datos. Se pregunta antes de gastar un identificador en ella.
+    func avisarSiEsOtraCuenta(equipo: String, appName: String) async throws
+    {
+        guard !self.soloRenueva, !self.llevaAyudante, !self.pipelineSteps.contains(where: { $0.step == .downloadApp }), let x = await self.instalada(),
+              x.nombres.contains(self.targetBundleIdentifier), let quien = self.equipo(de: x.partes[0]) ?? x.cuenta, !quien.isEmpty, quien != equipo else { return }
+        guard let acepta = await self.handler.signingHandler.separateApp(appName: appName) else
+        {
+            throw Firma.NoSePudo(codigo: "ACCOUNT-003", detalle: "La firmó el equipo \(quien), y la cuenta que está dentro es del \(equipo): quedaría otra app al lado, sin los datos de esta.")
+        }
+        guard acepta else { throw OperationError.cancelled }
+    }
     
     /// Lo que no volvió de un respaldo recién restaurado: carpetas de grupos que la app no lleva en su firma, y archivos. Queda dicho en su informe.
     func anotarVuelta(_ v: Respaldo.Resultado, app: String)
@@ -567,7 +608,9 @@ extension InstallAppOperationContext
         for clave in [Firma.grupos, Firma.llavero]
         {
             guard let suyos = pide[clave]?.textos else { continue }
-            let ajenos = suyos.filter(self.esDeOtraAleStore), quedan = suyos.filter { !ajenos.contains($0) }
+            // un llavero cambia lo de delante por el equipo que firma: también se mira cómo va a quedar
+            let ajenos = suyos.filter { x in self.esDeOtraAleStore(x) || (clave == Firma.llavero && x.firstIndex(of: ".").map { self.esDeOtraAleStore(String(x[x.index(after: $0)...])) } == true) }
+            let quedan = suyos.filter { !ajenos.contains($0) }
             guard !ajenos.isEmpty else { continue }
             pide[clave] = quedan.isEmpty ? nil : .textos(quedan)
             self.registroDeFirma.anotar(Firma.Hallazgo("ENT-013", clave: clave, detalle: "\(parte) pide \(ajenos.joined(separator: ", "))."))
@@ -580,7 +623,9 @@ extension InstallAppOperationContext
     func esDeOtraAleStore(_ x: String) -> Bool
     {
         guard let quien = Firma.esDeAleStore(x) else { return false }
-        return quien == Bundle.Info.appbundleIdentifier || quien != self.targetBundleIdentifier.lowercased()
+        // la que ya está puesta lleva el equipo detrás de su identificador. En un paquete que llega, ese sería otro sitio del teléfono
+        let yaPuesta = self.origenDeAleStore == .suCopia || !self.pipelineSteps.contains { $0.step == .downloadApp }
+        return quien == Bundle.Info.appbundleIdentifier || quien != (yaPuesta ? Firma.esDeAleStore(self.targetBundleIdentifier) : self.targetBundleIdentifier.lowercased())
     }
 }
 
@@ -704,6 +749,14 @@ extension Firma
             d.partes[id] = suyo
         }
         try Self.guardar(d, app: x.app.identificadorFirmado)
+    }
+    
+    /// La persona ya no quiere el nombre original de los grupos.
+    static func olvidarOriginales(app: String)
+    {
+        guard var d = Self.decisiones(app: app), d.gruposOriginales else { return }
+        d.gruposOriginales = false
+        try? Self.guardar(d, app: app)
     }
     
     /// El informe de una app recién firmada. Todavía no se sabe qué dirá el iPhone.

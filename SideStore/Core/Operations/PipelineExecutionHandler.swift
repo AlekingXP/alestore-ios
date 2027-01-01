@@ -24,6 +24,8 @@ protocol PipelineExecutionHandler: AnyObject, Sendable {
 protocol SigningHandler: AnyObject, Sendable {
     /// La app funcionaría sin algo de lo que pide. `losses`: qué es y por qué, una frase por cosa. Nada si no hay a quién preguntarle.
     func acceptLosses(_ losses: [String], appName: String) async -> Bool?
+    /// Se va a firmar con otra cuenta de Apple: queda como otra app, al lado de la que hay. Nada si no hay a quién preguntarle.
+    func separateApp(appName: String) async -> Bool?
 }
 
 protocol BackupHandler: AnyObject, Sendable {
@@ -47,7 +49,7 @@ protocol PreflightChecksHandler: AnyObject, Sendable {
     /// Nil when there is nobody to ask.
     func resolveSourceMismatch(sourceID: String, packageID: String, appName: String) async -> SourceMismatchDecision?
     /// ¿Quiere la persona poner en lugar de AleStore un archivo que no viene de donde se publica? Sin nadie a quien preguntar, no.
-    func confirmarAleStore(version: String, huella: String?) async -> Bool
+    func confirmarAleStore(version: String, huella: String?, otra: Bool) async -> Bool
     var isResignActive: Bool { get }
 }
 
