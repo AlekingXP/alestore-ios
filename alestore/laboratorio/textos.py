@@ -6,9 +6,10 @@ frase salga en inglés sin que nadie se entere, y se buscan las tres:
   - la frase no está en el archivo de español;
   - va como String y no como clave (`errorMessage = "…"`, `Text(x ? "…" : nombre)`): no se traduce aunque esté;
   - está, pero con otro hueco (`%@` donde el código pone un número): el iPhone no la encuentra.
+Y una cuarta, que no es una frase sino un enum: `Text(modo.rawValue)` enseña su valor en inglés. Tiene que ser `Text(LocalizedStringKey(modo.rawValue))`, con cada valor en el archivo de español.
 Además mira el archivo de español: claves repetidas, huecos que no cuadran con los de su frase y rayas largas.
 
-Uso: textos.py            las carpetas de LISTAS tienen que estar enteras
+Uso: textos.py            las carpetas de LISTAS tienen que estar enteras. Dice también lo que queda en archivos que cambia otra persona (EN_OTRAS_MANOS)
      textos.py --todo     cuenta lo que falta en el resto de la app, sin fallar por ello
      textos.py --sueltos  enseña también lo que se dejó pasar, con su razón
 """
@@ -61,7 +62,8 @@ NO_SE_VEN = set("""debugLog verboseLog print NSLog log fatalError precondition p
 NO_SE_VEN_ETIQUETAS = set("""systemName systemImage image icon named forKey identifier withIdentifier key domain separator with withReuseIdentifier keyPath ofType forResource withExtension comment category subsystem
     of options label qos specifier table tableName rawValue extension fileExtension mimeType dateFormat id file function headerKey verbatim""".split())
 # Un identificador, una ruta, un dominio o una sola palabra en minúsculas: no es una frase para una persona.
-NO_ES_FRASE = re.compile(r"^(?:[a-z0-9_.\-/:%?&=+*#@\\]+|[A-Z0-9_\-.]+|[a-z]+(?:[A-Z][a-z0-9]*)+|[A-Z][a-z0-9]+(?:[A-Z][A-Za-z0-9]*)+|[A-Z]{2,}[a-z]\w*|\W+|https?://\S+|\S+\.(?:plist|p12|cer|mobileprovision|ipa|json|txt|zip|conf|appex|app|framework|dylib))$")
+# En una clave, una palabra en mayúsculas es un título de sección: ahí sí cuenta.
+NO_ES_FRASE = re.compile(r"^(?:[a-z0-9_.\-/:%?&=+*#@\\]+|(?P<titulo>[A-Z0-9_\-.]+)|[a-z]+(?:[A-Z][a-z0-9]*)+|[A-Z][a-z0-9]+(?:[A-Z][A-Za-z0-9]*)+|[A-Z]{2,}[a-z]\w*|\W+|https?://\S+|\S+\.(?:plist|xml|p12|cer|mobileprovision|ipa|json|txt|zip|conf|appex|app|framework|dylib))$")
 HUECO = re.compile(r"%(?:\d+\$)?[-+ 0#]*\d*(?:\.\d+)?(?:ll|l|h|q|z)?[@dDuUxXoOfFeEgGcCsSpaA]")
 INGLES = re.compile(r"\b(?:the|and|with|your|you|this|that|from|not|for|are|was|were|will|can|cannot|failed|signing|signed|app's|apps? (?:is|was|are)|report|tap|install(?:ed)?|kept|group name|unknown|error)\b", re.I)
 
@@ -69,6 +71,21 @@ INGLES = re.compile(r"\b(?:the|and|with|your|you|this|that|from|not|for|are|was|
 PERDONADOS = {
     ("ErrorProcessing.swift", "\0 \0 (ACCOUNT-001)"): "los dos huecos son textos del contrato",
     ("DevicesListView.swift", "Apple TV"): "el nombre que se le pone al aparato: es su marca",
+    ("CodeResourcesViewer.swift", "2 (SHA-256)"): "un número y el nombre de la huella",
+    ("CodeResourcesViewer.swift", "1 (SHA-1)"): "un número y el nombre de la huella",
+    ("PipelineHandler.swift", "RemoveAppExtensionsOperation: unable to present dialog, view context not available."): "el detalle técnico de invalidParameters: el aviso que lo envuelve sí está en español",
+    ("PipelineHandler.swift", "\nDid you move to different screen or background after starting the operation?"): "sigue al anterior",
+    ("EntitlementsCustomizationCoreView.swift", "Text(entitlement.rawValue"): "la clave del permiso (com.apple…), debajo de su nombre",
+    ("AppIDDetailView.swift", "Text(feature.rawValue"): "la clave de la capacidad en el portal, debajo de su nombre",
+}
+# Funciones enteras que escriben para quien desarrolla, por el archivo y su nombre.
+TECNICAS = {
+    ("MachOResourceViewer.swift", "generateDumpText"): "el informe del ejecutable, como el de otool: se copia o se manda a quien lo sabe leer",
+    ("PipelineHandler.swift", "requestBackgroundSuspension"): "no la llama nadie: en InstallAppOperation está comentada",
+}
+# Falta su español, y el archivo lo está cambiando otra persona: no hace fallar, pero se dice siempre. Cuando quede libre, se arregla y se quita de aquí.
+EN_OTRAS_MANOS = {
+    "PipelineHandler.swift": ["Upload Custom App Icon", "✓ Ready", "Expired", "No Key", "\0 (\0, exp: \0)"],
 }
 
 Texto = collections.namedtuple("Texto", "archivo linea clave huecos clase donde")
@@ -191,9 +208,30 @@ def textos(archivo, s, claves):
     return sale
 
 
-def frase(x):
+def frase(x, clave=False):
     y = HUECO.sub(" ", x.replace("\0", " ")).strip()
-    return bool(re.search(r"[A-Za-zÀ-ɏ]{2}", y)) and not NO_ES_FRASE.match(y)
+    if not re.search(r"[A-Za-zÀ-ɏ]{2}", y): return False
+    m = NO_ES_FRASE.match(y)
+    # «3 items»: una palabra detrás de un hueco también es para una persona
+    if not m or re.search(r"\0 [a-z]{4,}$", x): return True
+    return clave and bool(m.group("titulo")) and len(y) > 3
+
+
+def rangos(archivo, s):
+    """Los renglones de las funciones de TECNICAS que están en este archivo."""
+    for (a, quien), porque in TECNICAS.items():
+        m = a == os.path.basename(archivo) and re.search(rf"\bfunc {quien}\b[^{{]*\{{", s)
+        if m: yield s.count("\n", 0, m.start()) + 1, s.count("\n", 0, salta(s, m.end() - 1)) + 1, porque
+
+
+def de_enums(archivo, s):
+    """Los valores de un enum que llegan a la pantalla: los que se enseñan sin traducir, y las claves de los que sí."""
+    salen = [Texto(archivo, s.count("\n", 0, m.start()) + 1, m.group(0), [], "suelto", "enseña el valor de un enum tal como está") for m in re.finditer(r"\b(?:Text|Label)\([\w.]+\.rawValue\b", s)]
+    if re.search(r"LocalizedStringKey\([\w.]+\.rawValue\)", s):
+        for m in re.finditer(r"\benum \w+\s*:\s*String\b[^{]*\{", s):
+            cuerpo, desde = s[m.end():salta(s, m.end() - 1)], s.count("\n", 0, m.end()) + 1
+            for x in re.finditer(r'\bcase \w+\s*=\s*"([^"]*)"', cuerpo): salen.append(Texto(archivo, desde + cuerpo.count("\n", 0, x.start()), x.group(1), [], "clave", "valor de un enum"))
+    return salen
 
 
 def clasifica(T, i, pila, claves):
@@ -345,28 +383,37 @@ def main():
     for k, v in propias(fuentes.values()).items(): claves.setdefault(k, set()).update(v)
 
     mias, solas = set(archivos(LISTAS)), set(archivos(SOLO_ESPANOL))
-    cuentas, dejados = collections.Counter(), []
+    cuentas, dejados, ajenos = collections.Counter(), [], []
     for p in toda:
         if p not in mias and p not in solas and not todo: continue
-        for t in textos(de(p), fuentes[p], claves):
+        tecnicos = list(rangos(p, fuentes[p]))
+        for t in textos(de(p), fuentes[p], claves) + de_enums(de(p), fuentes[p]):
             sitio = f"{t.archivo}:{t.linea}"
             if p in solas:
                 if t.clase != "nada" and frase(t.clave):
                     cuentas["solo en español"] += 1
                     if t.clave in vistos or INGLES.search(t.clave.replace("\0", " ")): fallas.append(f"{sitio}: esta pantalla va solo en español: {t.clave!r}")
                 continue
-            if t.clase == "nada" or not frase(t.clave): continue
+            if t.clase == "nada" or not frase(t.clave, t.clase == "clave"): continue
+            porque = next((x for a, b, x in tecnicos if a <= t.linea <= b), None)
+            if porque:
+                dejados.append(f"{sitio}: {t.clave!r}: {porque}")
+                continue
             if (os.path.basename(p), t.clave) in PERDONADOS:
                 dejados.append(f"{sitio}: {t.clave!r}: {PERDONADOS[(os.path.basename(p), t.clave)]}")
                 continue
             esta, porque = busca(t, porforma, vistos) if t.clase == "clave" else (False, "")
             de_quien = "mías" if p in mias else "del resto"
             cuentas[f"{de_quien}, {'en español' if esta else 'sin español' if t.clase == 'clave' else 'que no se traducen'}"] += 1
+            if not esta and any(x in t.clave for x in EN_OTRAS_MANOS.get(os.path.basename(p), [])):
+                ajenos.append(f"{sitio}: {t.clave.strip()!r}".replace("\\x00", "…"))
+                continue
             if esta or p not in mias: continue
             fallas.append(f"{sitio}: {'falta su español' if t.clase == 'clave' else 'no se traduce (' + t.donde + ')'}: {t.clave.replace(chr(0), '…')!r}" + (f" ({porque})" if porque else ""))
 
     if sueltos: print("\n".join(dejados))
     print("\n".join(fallas))
+    if ajenos: print("Por pasar al español en un archivo que está cambiando otra persona:\n  " + "\n  ".join(ajenos))
     print(", ".join(f"{v} {k}" for k, v in sorted(cuentas.items())) or "ningún texto")
     print(f"{len(fallas)} por arreglar" if fallas else "Todo en español")
     return 1 if fallas else 0

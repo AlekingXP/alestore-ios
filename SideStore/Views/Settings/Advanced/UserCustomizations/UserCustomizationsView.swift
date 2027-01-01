@@ -469,7 +469,7 @@ struct UserCustomizationsView: View {
             }
         } message: {
             if pendingPreferIPAOngoing {
-                Text("Switching to Resigned IPA prioritizes install speed (~40% faster) by packaging an uncompressed IPA for fast transfer, but temporarily uses additional disk space during packaging.")
+                Text("Switching to Resigned IPA prioritizes install speed (about 40 percent faster) by packaging an uncompressed IPA for fast transfer, but temporarily uses additional disk space during packaging.")
             } else {
                 Text("Switching to App Bundle prioritizes storage efficiency by transferring the app bundle directly without packaging a temporary IPA, but transfer speeds will be noticeably slower.")
             }

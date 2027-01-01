@@ -20,30 +20,30 @@ struct PlistNode: Identifiable {
     static func parse(key: String, value: Any) -> PlistNode {
         if let dict = value as? [String: any Sendable] {
             let sortedChildren = dict.keys.sorted().map { parse(key: $0, value: dict[$0]!) }
-            return PlistNode(key: key, value: nil, typeInfo: "Dictionary (\(dict.count) keys)", children: sortedChildren)
+            return PlistNode(key: key, value: nil, typeInfo: String(format: NSLocalizedString("Dictionary (%lld)", comment: ""), dict.count), children: sortedChildren)
         } else if let dict = value as? [String: Any] {
             let sortedChildren = dict.keys.sorted().map { parse(key: $0, value: dict[$0]!) }
-            return PlistNode(key: key, value: nil, typeInfo: "Dictionary (\(dict.count) keys)", children: sortedChildren)
+            return PlistNode(key: key, value: nil, typeInfo: String(format: NSLocalizedString("Dictionary (%lld)", comment: ""), dict.count), children: sortedChildren)
         } else if let array = value as? [any Sendable] {
-            let children = array.enumerated().map { parse(key: "Index \($0)", value: $1) }
-            return PlistNode(key: key, value: nil, typeInfo: "Array (\(array.count) items)", children: children)
+            let children = array.enumerated().map { parse(key: "\($0)", value: $1) }
+            return PlistNode(key: key, value: nil, typeInfo: String(format: NSLocalizedString("Array (%lld)", comment: ""), array.count), children: children)
         } else if let array = value as? [Any] {
-            let children = array.enumerated().map { parse(key: "Index \($0)", value: $1) }
-            return PlistNode(key: key, value: nil, typeInfo: "Array (\(array.count) items)", children: children)
+            let children = array.enumerated().map { parse(key: "\($0)", value: $1) }
+            return PlistNode(key: key, value: nil, typeInfo: String(format: NSLocalizedString("Array (%lld)", comment: ""), array.count), children: children)
         } else if let data = value as? Data {
             let hex = data.map { String(format: "%02x", $0) }.joined()
-            return PlistNode(key: key, value: hex, typeInfo: "Data (\(data.count) bytes)", children: nil)
+            return PlistNode(key: key, value: hex, typeInfo: String(format: NSLocalizedString("Data (%lld bytes)", comment: ""), data.count), children: nil)
         } else if let date = value as? Date {
             let str = ISO8601DateFormatter().string(from: date)
-            return PlistNode(key: key, value: str, typeInfo: "Date", children: nil)
+            return PlistNode(key: key, value: str, typeInfo: NSLocalizedString("Date", comment: ""), children: nil)
         } else {
             let typeStr: String
             if value is Bool {
-                typeStr = "Boolean"
+                typeStr = NSLocalizedString("Boolean", comment: "")
             } else if value is NSNumber {
-                typeStr = "Number"
+                typeStr = NSLocalizedString("Number", comment: "")
             } else {
-                typeStr = "String"
+                typeStr = NSLocalizedString("String", comment: "")
             }
             return PlistNode(key: key, value: "\(value)", typeInfo: typeStr, children: nil)
         }
@@ -107,7 +107,7 @@ struct InfoPlistContainerView: View {
         VStack(spacing: 0) {
             Picker("Visualization Mode", selection: $selectedMode) {
                 ForEach(InfoPlistMode.allCases) { mode in
-                    Text(mode.rawValue).tag(mode)
+                    Text(LocalizedStringKey(mode.rawValue)).tag(mode)
                 }
             }
             .pickerStyle(.segmented)
@@ -259,7 +259,7 @@ struct PlistNodeRow: View {
                     .foregroundColor(.secondary)
                     .bold()
                 ScrollView(.horizontal, showsIndicators: false) {
-                    Text(node.value ?? "N/A")
+                    Text(node.value ?? NSLocalizedString("N/A", comment: ""))
                         .font(.subheadline)
                         .foregroundColor(.primary)
                         .multilineTextAlignment(.leading)
@@ -522,16 +522,16 @@ struct InfoPlistSemanticView: View {
 
     // Core App Metadata
     var appName: String {
-        return parser.displayName ?? parser.bundleName ?? "N/A"
+        return parser.displayName ?? parser.bundleName ?? NSLocalizedString("N/A", comment: "")
     }
     var bundleID: String {
-        return parser.bundleIdentifier ?? "N/A"
+        return parser.bundleIdentifier ?? NSLocalizedString("N/A", comment: "")
     }
     var version: String {
         return parser.displayVersion
     }
     var minOS: String {
-        return parser.minimumOSVersion ?? "N/A"
+        return parser.minimumOSVersion ?? NSLocalizedString("N/A", comment: "")
     }
     
     // Categorized Groups
@@ -683,7 +683,7 @@ struct InfoPlistSemanticView: View {
 
 // MARK: - Localized Semantic Value Row
 struct SemanticValueRow: View {
-    let label: String
+    let label: LocalizedStringKey
     let value: String
     
     var body: some View {

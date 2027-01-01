@@ -113,7 +113,7 @@ struct AppInfoView: View {
                 
                 // Metadata Section
                 Section(header: Text("General Metadata")) {
-                    InfoRow(label: "Status", value: installedApp.isActive ? "Active" : "Inactive", valueColor: installedApp.isActive ? .green : .red)
+                    InfoRow(label: "Status", value: installedApp.isActive ? NSLocalizedString("Turned on", comment: "") : NSLocalizedString("Turned off", comment: ""), valueColor: installedApp.isActive ? .green : .red)
                     InfoRow(label: "Version", value: installedApp.localizedVersion)
                     if let team = installedApp.team {
                         InfoRow(label: "Team Name", value: team.name)
@@ -143,7 +143,7 @@ struct AppInfoView: View {
                             InfoRow(label: "Executable", value: execName)
                         }
                     }
-                    InfoRow(label: "Uses Main Profile", value: installedApp.useMainProfile ? "Yes" : "No")
+                    InfoRow(label: "Uses Main Profile", value: installedApp.useMainProfile ? NSLocalizedString("Yes", comment: "") : NSLocalizedString("No", comment: ""))
                 }
                 
                 // Provisioning Profile Section
@@ -193,7 +193,7 @@ struct AppInfoView: View {
                                     Text(showResignedProfile ? "No Resigned Profile Cached" : "No Bundle Profile Found")
                                         .font(.subheadline)
                                         .foregroundColor(.secondary)
-                                    Text("Tap toggle to view \(showResignedProfile ? "bundle" : "resigned") profile")
+                                    Text(showResignedProfile ? "Tap Switch to see the one in the app" : "Tap Switch to see the signed one")
                                         .font(.caption2)
                                         .foregroundColor(.secondary)
                                 }
@@ -222,7 +222,7 @@ struct AppInfoView: View {
                         .buttonStyle(BorderlessButtonStyle())
                     }) {
                         if let plist = infoPlist {
-                            NavigationLink(destination: InfoPlistContainerView(plist: plist, title: showResignedInfoPlist ? "Info.plist (Resigned)" : "Info.plist (Bundle)", plistURL: activeInfoPlistURL)) {
+                            NavigationLink(destination: InfoPlistContainerView(plist: plist, title: showResignedInfoPlist ? NSLocalizedString("Info.plist (Resigned)", comment: "") : NSLocalizedString("Info.plist (Bundle)", comment: ""), plistURL: activeInfoPlistURL)) {
                                 Text("View Info.plist (\(plist.count) keys)")
                                     .font(.subheadline)
                             }
@@ -249,7 +249,7 @@ struct AppInfoView: View {
                                     Text(showResignedInfoPlist ? "No Resigned Info.plist Cached" : "No Bundle Info.plist Found")
                                         .font(.subheadline)
                                         .foregroundColor(.secondary)
-                                    Text("Tap toggle to view \(showResignedInfoPlist ? "bundle" : "resigned") Info.plist")
+                                    Text(showResignedInfoPlist ? "Tap Switch to see the one in the app" : "Tap Switch to see the signed one")
                                         .font(.caption2)
                                         .foregroundColor(.secondary)
                                 }
@@ -282,7 +282,7 @@ struct AppInfoView: View {
 
                 // Resources Section
                 Section(header: Text("Resources")) {
-                    NavigationLink(destination: BundleResourceBrowserView(rootURL: appBundleURL, title: "Bundle Contents")) {
+                    NavigationLink(destination: BundleResourceBrowserView(rootURL: appBundleURL, title: NSLocalizedString("Bundle Contents", comment: ""))) {
                         Text("Browse Bundle Contents")
                             .font(.subheadline)
                     }
@@ -353,7 +353,7 @@ struct ProvisioningProfileDetailView: View {
                 ProfileInfoRow(label: "App Bundle ID", value: profile.bundleIdentifier)
                 ProfileInfoRow(label: "Created", value: formatDate(profile.creationDate))
                 ProfileInfoRow(label: "Expires", value: formatDate(profile.expirationDate))
-                ProfileInfoRow(label: "Free Developer Profile", value: profile.isFreeProvisioningProfile ? "Yes" : "No")
+                ProfileInfoRow(label: "Free Developer Profile", value: profile.isFreeProvisioningProfile ? NSLocalizedString("Yes", comment: "") : NSLocalizedString("No", comment: ""))
             }
             
             if !profile.certificates.isEmpty {
@@ -665,7 +665,7 @@ struct ExtensionInfoView: View {
                 let buildVer = plist?["CFBundleVersion"] as? String
                 let versionStr: String = {
                     if let s = shortVer, let b = buildVer { return "\(s) (\(b))" }
-                    return shortVer ?? buildVer ?? "N/A"
+                    return shortVer ?? buildVer ?? NSLocalizedString("N/A", comment: "")
                 }()
 
                 InfoRow(label: "Name", value: bundleName)
@@ -751,7 +751,7 @@ struct ExtensionInfoView: View {
                                 Text(showResignedProfile ? "No Resigned Profile Cached" : "No Bundle Profile Found")
                                     .font(.subheadline)
                                     .foregroundColor(.secondary)
-                                Text("Tap toggle to view \(showResignedProfile ? "bundle" : "resigned") profile")
+                                Text(showResignedProfile ? "Tap Switch to see the one in the app" : "Tap Switch to see the signed one")
                                     .font(.caption2)
                                     .foregroundColor(.secondary)
                             }
@@ -780,7 +780,7 @@ struct ExtensionInfoView: View {
                     .buttonStyle(BorderlessButtonStyle())
                 }) {
                     if let plist = infoPlist {
-                        NavigationLink(destination: InfoPlistContainerView(plist: plist, title: showResignedInfoPlist ? "Info.plist (Resigned)" : "Info.plist (Bundle)", plistURL: activeInfoPlistURL)) {
+                        NavigationLink(destination: InfoPlistContainerView(plist: plist, title: showResignedInfoPlist ? NSLocalizedString("Info.plist (Resigned)", comment: "") : NSLocalizedString("Info.plist (Bundle)", comment: ""), plistURL: activeInfoPlistURL)) {
                             Text("View Info.plist (\(plist.count) keys)")
                                 .font(.subheadline)
                         }
@@ -807,7 +807,7 @@ struct ExtensionInfoView: View {
                                 Text(showResignedInfoPlist ? "No Resigned Info.plist Cached" : "No Bundle Info.plist Found")
                                     .font(.subheadline)
                                     .foregroundColor(.secondary)
-                                Text("Tap toggle to view \(showResignedInfoPlist ? "bundle" : "resigned") Info.plist")
+                                Text(showResignedInfoPlist ? "Tap Switch to see the one in the app" : "Tap Switch to see the signed one")
                                     .font(.caption2)
                                     .foregroundColor(.secondary)
                             }
@@ -829,7 +829,7 @@ struct ExtensionInfoView: View {
                         let subName = subParser?.displayName
                             ?? subParser?.bundleName
                             ?? subURL.deletingPathExtension().lastPathComponent
-                        let subBundleID = subParser?.bundleIdentifier ?? "Unknown"
+                        let subBundleID = subParser?.bundleIdentifier ?? NSLocalizedString("Unknown", comment: "")
                         NavigationLink(destination: BundleInspectorView(bundleURL: subURL, certificatesViewModel: certificatesViewModel)) {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(subName)
@@ -897,14 +897,14 @@ struct BundleInspectorView: View {
     }
 
     private var bundleID: String {
-        infoPlist?["CFBundleIdentifier"] as? String ?? "Unknown"
+        infoPlist?["CFBundleIdentifier"] as? String ?? NSLocalizedString("Unknown", comment: "")
     }
 
     private var version: String {
         let short = infoPlist?["CFBundleShortVersionString"] as? String
         let build = infoPlist?["CFBundleVersion"] as? String
         if let s = short, let b = build { return "\(s) (\(b))" }
-        return short ?? build ?? "N/A"
+        return short ?? build ?? NSLocalizedString("N/A", comment: "")
     }
 
     var body: some View {
@@ -969,7 +969,7 @@ struct BundleInspectorView: View {
                         let subName = subParser?.displayName
                             ?? subParser?.bundleName
                             ?? subURL.deletingPathExtension().lastPathComponent
-                        let subBundleID = subParser?.bundleIdentifier ?? "Unknown"
+                        let subBundleID = subParser?.bundleIdentifier ?? NSLocalizedString("Unknown", comment: "")
                         NavigationLink(destination: BundleInspectorView(bundleURL: subURL, certificatesViewModel: certificatesViewModel)) {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(subName)
@@ -985,7 +985,7 @@ struct BundleInspectorView: View {
 
             // Resources
             Section(header: Text("Resources")) {
-                NavigationLink(destination: BundleResourceBrowserView(rootURL: bundleURL, title: "Bundle Contents")) {
+                NavigationLink(destination: BundleResourceBrowserView(rootURL: bundleURL, title: NSLocalizedString("Bundle Contents", comment: ""))) {
                     Text("Browse Bundle Contents")
                         .font(.subheadline)
                 }

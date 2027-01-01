@@ -603,7 +603,7 @@ public struct InfoPlistCustomizationCoreView: View {
                     Image(systemName: "arrow.triangle.2.circlepath")
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundColor(.orange)
-                    Text("Matches installed app \"\(existingName)\" — will update existing app")
+                    Text("You already have “\(existingName)” with this identifier: it will be updated.")
                         .font(.footnote)
                         .foregroundColor(.orange)
                 }
@@ -820,7 +820,7 @@ public struct InfoPlistCustomizationCoreView: View {
                         }
                     }
                 Spacer()
-                Text(item.type.rawValue)
+                Text(LocalizedStringKey(item.type.rawValue))
                     .font(.system(size: 10, weight: .semibold))
                     .padding(.horizontal, 6)
                     .padding(.vertical, 2)
@@ -904,7 +904,7 @@ public struct InfoPlistCustomizationCoreView: View {
                 Section(header: Text("Value Type")) {
                     Picker("Type", selection: $newKeyType) {
                         ForEach(RawPlistType.allCases) { type in
-                            Text(type.rawValue).tag(type)
+                            Text(LocalizedStringKey(type.rawValue)).tag(type)
                         }
                     }
                     .pickerStyle(.segmented)
@@ -945,7 +945,7 @@ public struct InfoPlistCustomizationCoreView: View {
         }
     }
 
-    private func sectionHeader(title: String, icon: String) -> some View {
+    private func sectionHeader(title: LocalizedStringKey, icon: String) -> some View {
         HStack(spacing: 5) {
             Image(systemName: icon)
                 .font(.system(size: 11, weight: .semibold))
