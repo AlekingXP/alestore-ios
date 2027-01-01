@@ -29,11 +29,11 @@ struct SignableCertificateRowView: View {
     
     private var statusText: String? {
         if isAppCert && isActiveGlobal {
-            return "Current App & Active Global"
+            return NSLocalizedString("This app and AleStore use it", comment: "")
         } else if isAppCert {
-            return "Current App"
+            return NSLocalizedString("This app uses it", comment: "")
         } else if isActiveGlobal {
-            return "Active Global"
+            return NSLocalizedString("AleStore signs with it", comment: "")
         }
         return nil
     }
@@ -71,7 +71,7 @@ struct SignableCertificateRowView: View {
                 if let brief = briefInfo {
                     (
                         Text("Type: ").font(.system(size: 10))
-                        + Text(brief.type).font(.system(size: 10))
+                        + Text(LocalizedStringKey(brief.type)).font(.system(size: 10))
                     )
                     .foregroundColor(Color(uiColor: .lightGray))
                     
@@ -212,20 +212,19 @@ final class SignableCertificatesListViewController: UITableViewController {
             .background(Color.white.opacity(0.15))
         } else {
             let certName = cert.name
-            let machineName = cert.machineName ?? "N/A"
+            let unknown = NSLocalizedString("N/A", comment: "")
             let brief = getBriefInfo(for: cert.data)
-            let typeStr = brief?.type ?? "N/A"
-            let validityStr = brief != nil ? "\(brief!.validFrom) - \(brief!.validUntil)" : "N/A"
-            
+            let typeStr = brief.map { NSLocalizedString($0.type, comment: "") } ?? unknown
+            let validityStr = brief != nil ? "\(brief!.validFrom) - \(brief!.validUntil)" : unknown
+
             cell.textLabel?.numberOfLines = 0
             cell.textLabel?.text = """
-            \(certName) [Machine: \(machineName)]\(isCurrent ? " (Current)" : "")
-            Serial: \(cert.serialNumber)
-            ID: \(cert.identifier ?? "N/A")
-            Type: \(typeStr)
-            Validity: \(validityStr)
-            Requester: \(cert.requesterEmail ?? "N/A")
-            Keys: public + private
+            \(cert.machineName.map { "\(certName) (\($0))" } ?? certName)
+            \(NSLocalizedString("Serial: ", comment: ""))\(cert.serialNumber)
+            \(NSLocalizedString("ID: ", comment: ""))\(cert.identifier ?? unknown)
+            \(NSLocalizedString("Type: ", comment: ""))\(typeStr)
+            \(NSLocalizedString("Validity: ", comment: ""))\(validityStr)
+            \(NSLocalizedString("Requester: ", comment: ""))\(cert.requesterEmail ?? unknown)
             """
             cell.textLabel?.textColor = .white
             cell.textLabel?.font = .systemFont(ofSize: 12, weight: .regular)

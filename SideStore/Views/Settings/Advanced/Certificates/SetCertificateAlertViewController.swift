@@ -36,45 +36,53 @@ final class SetCertificateAlertViewController: UIViewController {
             currentCertObj = viewModel.getLocalX509Certificate(serialNumber: serial)
         }
         
-        let currentName = currentCertObj?.name ?? "N/A"
-        let currentMachine = currentCertObj?.machineName ?? "N/A"
-        let currentSerial = currentCertObj?.serialNumber ?? appCertSerial ?? "None"
-        let currentEmail = currentCertObj?.requesterEmail ?? "N/A"
+        let unknown = NSLocalizedString("N/A", comment: "")
+        let currentName = currentCertObj?.name ?? unknown
+        let currentMachine = currentCertObj?.machineName ?? unknown
+        let currentSerial = currentCertObj?.serialNumber ?? appCertSerial ?? unknown
+        let currentEmail = currentCertObj?.requesterEmail ?? unknown
         let currentBrief = getBriefInfo(for: currentCertObj?.data)
-        let currentType = currentBrief?.type ?? "N/A"
-        let currentValidity = currentBrief != nil ? "\(currentBrief!.validFrom) - \(currentBrief!.validUntil)" : "N/A"
-        
+        let currentType = currentBrief.map { NSLocalizedString($0.type, comment: "") } ?? unknown
+        let currentValidity = currentBrief != nil ? "\(currentBrief!.validFrom) - \(currentBrief!.validUntil)" : unknown
+
         let targetName = targetCertificate.name
-        let targetMachine = targetCertificate.machineName ?? "N/A"
+        let targetMachine = targetCertificate.machineName ?? unknown
         let targetSerial = targetCertificate.serialNumber
-        let targetEmail = targetCertificate.requesterEmail ?? "N/A"
+        let targetEmail = targetCertificate.requesterEmail ?? unknown
         let targetBrief = getBriefInfo(for: targetCertificate.data)
-        let targetType = targetBrief?.type ?? "N/A"
-        let targetValidity = targetBrief != nil ? "\(targetBrief!.validFrom) - \(targetBrief!.validUntil)" : "N/A"
+        let targetType = targetBrief.map { NSLocalizedString($0.type, comment: "") } ?? unknown
+        let targetValidity = targetBrief != nil ? "\(targetBrief!.validFrom) - \(targetBrief!.validUntil)" : unknown
         
         debugLog("[SetCertAlert] appName: '\(installedApp.name)', appCertSerial: '\(appCertSerial ?? "nil")'")
         debugLog("[SetCertAlert] currentCertObj found: \(currentCertObj != nil), serial: '\(currentSerial)', name: '\(currentName)', machine: '\(currentMachine)', email: '\(Tapar.correo(currentEmail))'")
         debugLog("[SetCertAlert] targetCert serial: '\(targetSerial)', name: '\(targetName)', machine: '\(targetMachine)', email: '\(Tapar.correo(targetEmail))'")
         
+        let name = NSLocalizedString("Name", comment: "")
+        let machine = NSLocalizedString("Machine Name", comment: "")
+        let serial = NSLocalizedString("Serial Number", comment: "")
+        let type = NSLocalizedString("Type", comment: "")
+        let validity = NSLocalizedString("Validity Period", comment: "")
+        let email = NSLocalizedString("Email", comment: "")
+
         let details = """
-          • App: \(installedApp.name)
-          • Bundle ID: \(installedApp.resignedBundleIdentifier)
+          • \(NSLocalizedString("App", comment: "")): \(installedApp.name)
+          • \(NSLocalizedString("Bundle ID", comment: "")): \(installedApp.resignedBundleIdentifier)
 
-        [CURRENT APP CERTIFICATE]
-          • Name: \(currentName)
-          • Machine: \(currentMachine)
-          • Serial: \(currentSerial)
-          • Type: \(currentType)
-          • Validity: \(currentValidity)
-          • Email: \(currentEmail)
+        \(NSLocalizedString("CURRENT CERTIFICATE", comment: ""))
+          • \(name): \(currentName)
+          • \(machine): \(currentMachine)
+          • \(serial): \(currentSerial)
+          • \(type): \(currentType)
+          • \(validity): \(currentValidity)
+          • \(email): \(currentEmail)
 
-        [TARGET CERTIFICATE]
-          • Name: \(targetName)
-          • Machine: \(targetMachine)
-          • Serial: \(targetSerial)
-          • Type: \(targetType)
-          • Validity: \(targetValidity)
-          • Email: \(targetEmail)
+        \(NSLocalizedString("NEW CERTIFICATE", comment: ""))
+          • \(name): \(targetName)
+          • \(machine): \(targetMachine)
+          • \(serial): \(targetSerial)
+          • \(type): \(targetType)
+          • \(validity): \(targetValidity)
+          • \(email): \(targetEmail)
         """
         
         let detailsLabel = UILabel()

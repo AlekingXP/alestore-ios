@@ -26,20 +26,9 @@ LISTAS = [
     "SideStore/Views/Settings/Advanced/DeveloperServices",
     "SideStore/Views/Settings/Advanced/UserCustomizations",
     "SideStore/Views/Settings/Advanced/Profiles",
+    "SideStore/Views/Settings/Advanced/Certificates",
     "SideStore/Views/MyApps",
-    "SideStore/Views/Components/AppInfoView.swift",
-    "SideStore/Views/Components/BundleResourceBrowserView.swift",
-    "SideStore/Views/Components/CodeResourcesViewer.swift",
-    "SideStore/Views/Components/CustomAppIDAlertViewController.swift",
-    "SideStore/Views/Components/EntitlementsCustomizationCoreView.swift",
-    "SideStore/Views/Components/EntitlementsCustomizationSheetView.swift",
-    "SideStore/Views/Components/EntitlementsCustomizationView.swift",
-    "SideStore/Views/Components/EntitlementsCustomizationViewModel.swift",
-    "SideStore/Views/Components/InfoPlistContainerView.swift",
-    "SideStore/Views/Components/InfoPlistCustomizationCoreView.swift",
-    "SideStore/Views/Components/InfoPlistCustomizationSheetView.swift",
-    "SideStore/Views/Components/InfoPlistCustomizationView.swift",
-    "SideStore/Views/Components/MachOResourceViewer.swift",
+    "SideStore/Views/Components",
     "SideStore/Handlers/PipelineHandler.swift",
     "SideStore/Utils/dignostics/errors/ErrorProcessing.swift",
     "SideStore/Core/Operations/Errors/OperationError.swift",
@@ -63,7 +52,7 @@ NO_SE_VEN_ETIQUETAS = set("""systemName systemImage image icon named forKey iden
     of options label qos specifier table tableName rawValue extension fileExtension mimeType dateFormat id file function headerKey verbatim""".split())
 # Un identificador, una ruta, un dominio o una sola palabra en minúsculas: no es una frase para una persona.
 # En una clave, una palabra en mayúsculas es un título de sección: ahí sí cuenta.
-NO_ES_FRASE = re.compile(r"^(?:[a-z0-9_.\-/:%?&=+*#@\\]+|(?P<titulo>[A-Z0-9_\-.]+)|[a-z]+(?:[A-Z][a-z0-9]*)+|[A-Z][a-z0-9]+(?:[A-Z][A-Za-z0-9]*)+|[A-Z]{2,}[a-z]\w*|\W+|https?://\S+|\S+\.(?:plist|xml|p12|cer|mobileprovision|ipa|json|txt|zip|conf|appex|app|framework|dylib))$")
+NO_ES_FRASE = re.compile(r"^(?:[a-z0-9_.\-/:%?&=+*#@\\]+|(?P<titulo>[A-Z0-9_\-.]+)|[a-z]+(?:[A-Z][a-z0-9]*)+|[A-Z][a-z0-9]+(?:[A-Z][A-Za-z0-9]*)+|[A-Z]{2,}[a-z]\w*|\W+|https?://\S+|-----BEGIN .*|\s*-----END .*|\S+\.(?:plist|xml|p12|cer|mobileprovision|ipa|json|txt|zip|conf|appex|app|framework|dylib))$", re.S)
 HUECO = re.compile(r"%(?:\d+\$)?[-+ 0#]*\d*(?:\.\d+)?(?:ll|l|h|q|z)?[@dDuUxXoOfFeEgGcCsSpaA]")
 INGLES = re.compile(r"\b(?:the|and|with|your|you|this|that|from|not|for|are|was|were|will|can|cannot|failed|signing|signed|app's|apps? (?:is|was|are)|report|tap|install(?:ed)?|kept|group name|unknown|error)\b", re.I)
 
@@ -77,6 +66,9 @@ PERDONADOS = {
     ("PipelineHandler.swift", "\nDid you move to different screen or background after starting the operation?"): "sigue al anterior",
     ("EntitlementsCustomizationCoreView.swift", "Text(entitlement.rawValue"): "la clave del permiso (com.apple…), debajo de su nombre",
     ("AppIDDetailView.swift", "Text(feature.rawValue"): "la clave de la capacidad en el portal, debajo de su nombre",
+    ("CertificateExporter.swift", "PRIVATE KEY"): "va en la cabecera del archivo PEM",
+    ("CertificatesViewModel.swift", "Certificates"): "es la señal del grupo único: CertGroupHeaderView pone su propio título",
+    ("CertificatesView.swift", "AleStore - \0"): "el nombre que se propone: el de la app y el del aparato",
 }
 # Funciones enteras que escriben para quien desarrolla, por el archivo y su nombre.
 TECNICAS = {

@@ -135,7 +135,7 @@ private struct CertBriefInfoView: View {
         Group {
             (
                 Text("Type: ").font(.system(size: 10))
-                + Text(displayType).font(isTypeHidden ? .system(size: 10, design: .monospaced) : .system(size: 10))
+                + Text(LocalizedStringKey(displayType)).font(isTypeHidden ? .system(size: 10, design: .monospaced) : .system(size: 10))
             )
             .foregroundColor(.secondary)
             if let typeName = viewModel.displayCertificateTypeName(for: cert) {
@@ -176,7 +176,7 @@ private struct CertTrailingIcons: View {
 }
 
 private struct AdaptiveMenu<Content: View>: View {
-    let title: String
+    let title: LocalizedStringKey
     let systemImage: String
     @ViewBuilder let content: () -> Content
     

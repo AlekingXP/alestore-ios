@@ -57,7 +57,7 @@ struct PrivateKeyTextInputView: View {
                         if let topVC = UIApplication.shared.topViewController() {
                             TVWebFileTransferManager.shared.startImport(
                                 acceptedExtensions: ["pem", "key", "txt"],
-                                title: "Import PEM Private Key File",
+                                title: NSLocalizedString("Add Private Key", comment: ""),
                                 presentingVC: topVC
                             ) { fileURL in
                                 guard let fileURL = fileURL else { return }
@@ -67,7 +67,7 @@ struct PrivateKeyTextInputView: View {
                                     isEditing = false
                                     errorMessage = nil
                                 } catch {
-                                    errorMessage = "Failed to read file: \(error.localizedDescription)"
+                                    errorMessage = String(format: NSLocalizedString("The file couldn't be read: %@", comment: ""), error.localizedDescription)
                                 }
                             }
                         }
@@ -138,11 +138,11 @@ struct PrivateKeyTextInputView: View {
                             isEditing = false
                             errorMessage = nil
                         } catch {
-                            errorMessage = "Failed to read file: \(error.localizedDescription)"
+                            errorMessage = String(format: NSLocalizedString("The file couldn't be read: %@", comment: ""), error.localizedDescription)
                         }
                     }
                 case .failure(let error):
-                    errorMessage = "Failed to select file: \(error.localizedDescription)"
+                    errorMessage = String(format: NSLocalizedString("The file couldn't be opened: %@", comment: ""), error.localizedDescription)
                 }
             }
             #endif

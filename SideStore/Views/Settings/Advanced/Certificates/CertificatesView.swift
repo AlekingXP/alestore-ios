@@ -124,7 +124,7 @@ struct CertificatesView: View {
         .alert("Error", isPresented: $viewModel.showErrorAlert) {
             SwiftUI.Button("OK", role: .cancel) { viewModel.errorMessage = nil }
         } message: {
-            Text(viewModel.errorMessage ?? "An unknown error occurred.")
+            Text(viewModel.errorMessage ?? NSLocalizedString("An unknown error occurred.", comment: ""))
         }
         .sheet(isPresented: $showCreateSheet) {
             CreateCertificateSheetView(
@@ -234,13 +234,12 @@ struct CertificatesView: View {
                         do {
                             viewModel.importPrivateKey(data: try Data(contentsOf: url), for: cert)
                         } catch {
-                            viewModel.errorMessage = "Failed to read private key: " + error.localizedDescription
+                            viewModel.errorMessage = String(format: NSLocalizedString("The file couldn't be read: %@", comment: ""), error.localizedDescription)
                         }
                     }
                 }
             case .failure(let error):
-                let type = fileImportMode == .certificate ? "files" : "private key"
-                viewModel.errorMessage = "Failed to select \(type): " + error.localizedDescription
+                viewModel.errorMessage = String(format: NSLocalizedString("The file couldn't be opened: %@", comment: ""), error.localizedDescription)
             }
         }
         #endif
@@ -349,7 +348,7 @@ struct CertificatesView: View {
         guard let topVC = presentingViewController ?? UIApplication.shared.topViewController() else { return }
         TVWebFileTransferManager.shared.startImport(
             acceptedExtensions: ["der", "key", "pem", "p12"],
-            title: "Import Private Key (.der/.pem)",
+            title: NSLocalizedString("Add Private Key", comment: ""),
             presentingVC: topVC
         ) { fileURL in
             guard let fileURL = fileURL else { return }
@@ -357,7 +356,7 @@ struct CertificatesView: View {
                 let data = try Data(contentsOf: fileURL)
                 viewModel.importPrivateKey(data: data, for: cert)
             } catch {
-                viewModel.errorMessage = "Failed to read private key: " + error.localizedDescription
+                viewModel.errorMessage = String(format: NSLocalizedString("The file couldn't be read: %@", comment: ""), error.localizedDescription)
             }
             certificateToAddKeyFor = nil
         }
@@ -372,7 +371,7 @@ struct CertificatesView: View {
         guard let topVC = presentingViewController ?? UIApplication.shared.topViewController() else { return }
         TVWebFileTransferManager.shared.startImport(
             acceptedExtensions: ["p12", "der", "pem", "cer", "crt"],
-            title: "Import Certificates",
+            title: NSLocalizedString("Import Certificates", comment: ""),
             presentingVC: topVC
         ) { fileURL in
             guard let fileURL = fileURL else { return }
@@ -425,7 +424,7 @@ private struct CreateCertificateSheetView: View {
                 ) {
                     Picker("Certificate Type", selection: $selectedCertificateType) {
                         ForEach(viewModel.availableCertificateTypes, id: \.rawValue) { certType in
-                            Text(certType.displayName).tag(certType)
+                            Text(LocalizedStringKey(certType.displayName)).tag(certType)
                         }
                     }
 
