@@ -17,6 +17,8 @@ struct AppIDDetailView: View {
     @State private var selectedGroupIDs: Set<String> = []
     @State private var hasModifiedGroups = false
     @State private var isSavingGroups = false
+    /// Apple no dice qué grupos tiene un identificador. Los que se saben son los de la última firma de esa app.
+    @State private var knowsGroups = false
 
     init(appID: ALTAppID, viewModel: DeveloperServicesViewModel, presentingViewController: UIViewController? = nil) {
         self.appID = appID
@@ -30,80 +32,60 @@ struct AppIDDetailView: View {
 
     var body: some View {
         List {
-            Section(header: Text("App ID Metadata")) {
+            SeccionDeAjustes(titulo: "App ID Metadata") {
                 InfoRow(label: "Name", value: currentAppID.name)
                 InfoRow(label: "Bundle Identifier", value: currentAppID.bundleIdentifier)
                 InfoRow(label: "App ID (Identifier)", value: currentAppID.identifier)
                 if let expiration = currentAppID.expirationDate {
-                    InfoRow(label: "Expiration Date", value: formatDate(expiration), valueColor: expiration < Date() ? .red : .primary)
+                    InfoRow(label: "Expiration Date", value: formatDate(expiration), valueColor: expiration < Date() ? .mal : .primary)
                 }
             }
 
-            Section(header: Text("Capabilities & Features (\(currentAppID.features.count))")) {
+            SeccionDeAjustes(titulo: "Capabilities (\(currentAppID.features.count))") {
                 if currentAppID.features.isEmpty {
-                    Text("No special features enabled for this App ID.")
+                    Text("This App ID has no capabilities turned on.")
                         .font(.subheadline)
-                        .foregroundColor(.secondary)
+                        .foregroundColor(.apoyo)
                 } else {
                     let sortedFeatures = currentAppID.features.sorted { $0.key.rawValue < $1.key.rawValue }
                     ForEach(sortedFeatures, id: \.key.rawValue) { feature, value in
-                        HStack {
+                        FilaDeFirma {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(displayName(for: feature))
                                     .font(.subheadline)
                                 Text(feature.rawValue)
-                                    .font(.caption2)
-                                    .foregroundColor(.secondary)
+                                    .font(.caption)
+                                    .foregroundColor(.apoyo)
                             }
-                            Spacer()
-                            Text(value)
-                                .font(.caption)
-                                .foregroundColor(value == "true" ? .green : .secondary)
+                        } derecha: {
+                            Text(displayValue(value))
+                                .font(.subheadline)
+                                .foregroundColor(value == "true" ? .bien : .apoyo)
                         }
+                        .accessibilityElement(children: .combine)
                     }
                 }
             }
 
-            Section(header: Text("Associated App Groups"), footer: Text("Select the App Groups to associate with this App ID, then tap Save.")) {
+            SeccionDeAjustes(titulo: "App Groups of this App ID", nota: groupsNote) {
                 if viewModel.appGroups.isEmpty {
-                    Text("No App Groups available on this team. Create an App Group first.")
-                        .font(.subheadline)
-                        .foregroundColor(.secondary)
+                    FilaSinLista(cargando: viewModel.isLoading, motivo: viewModel.loadErrors[.appGroups], vacia: "There are no App Groups in this account. Create one first.") {
+                        await viewModel.fetchAppGroups(presentingViewController: presentingViewController)
+                    }
                 } else {
                     ForEach(viewModel.appGroups, id: \.identifier) { group in
-                        SwiftUI.Button {
-                            if selectedGroupIDs.contains(group.identifier) {
-                                selectedGroupIDs.remove(group.identifier)
-                            } else {
-                                selectedGroupIDs.insert(group.identifier)
-                            }
-                            hasModifiedGroups = true
-                        } label: {
-                            HStack {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(group.name)
-                                        .font(.subheadline)
-                                        .foregroundColor(.primary)
-                                    Text(group.identifier)
-                                        .font(.caption)
-                                        .foregroundColor(.secondary)
-                                }
-                                Spacer()
-                                if selectedGroupIDs.contains(group.identifier) {
-                                    Image(systemName: "checkmark.circle.fill")
-                                        .foregroundColor(.accentColor)
-                                        .imageScale(.large)
-                                } else {
-                                    Image(systemName: "circle")
-                                        .foregroundColor(.secondary)
-                                        .imageScale(.large)
-                                }
-                            }
+                        FilaMarcada(marcada: selectedGroupIDs.contains(group.identifier), accion: { toggle(group) }) {
+                            Text(group.name.isEmpty ? group.identifier : group.name)
+                                .font(.subheadline)
+                                .foregroundColor(.white)
+                            Text(group.identifier)
+                                .font(.caption)
+                                .foregroundColor(.apoyo)
                         }
                     }
 
                     if hasModifiedGroups {
-                        SwiftUI.Button {
+                        BotonDeFila(texto: "Save App Groups", icono: "checkmark", trabajando: isSavingGroups) {
                             let groupsToAssign = viewModel.appGroups.filter { selectedGroupIDs.contains($0.identifier) }
                             Task {
                                 isSavingGroups = true
@@ -113,32 +95,15 @@ struct AppIDDetailView: View {
                                     hasModifiedGroups = false
                                 }
                             }
-                        } label: {
-                            HStack {
-                                Spacer()
-                                if isSavingGroups {
-                                    ProgressView()
-                                        .padding(.trailing, 8)
-                                }
-                                Text("Save Group Associations")
-                                    .fontWeight(.semibold)
-                                Spacer()
-                            }
                         }
-                        .disabled(isSavingGroups)
                     }
                 }
             }
 
-            Section(header: Text("Actions")) {
-                SwiftUI.Button {
+            SeccionDeAjustes(titulo: "Actions") {
+                BotonDeFila(texto: "Download Provisioning Profile", icono: "arrow.down.doc", trabajando: viewModel.isActionLoading && !isSavingGroups) {
                     Task {
                         _ = await viewModel.downloadProfile(for: currentAppID, presentingViewController: presentingViewController)
-                    }
-                } label: {
-                    HStack {
-                        Image(systemName: "arrow.down.doc")
-                        Text("Download Provisioning Profile")
                     }
                 }
             }
@@ -148,7 +113,7 @@ struct AppIDDetailView: View {
         #else
         .listStyle(GroupedListStyle())
         #endif
-        .navigationTitle(currentAppID.name.isEmpty ? "App ID Details" : currentAppID.name)
+        .navigationTitle(Text(verbatim: currentAppID.name.isEmpty ? currentAppID.bundleIdentifier : currentAppID.name))
         .onAppear {
             initializeSelectedGroups()
         }
@@ -157,18 +122,37 @@ struct AppIDDetailView: View {
             async let fetchGroups: () = viewModel.fetchAppGroups(presentingViewController: presentingViewController, isPullToRefresh: true)
             _ = await (fetchIDs, fetchGroups)
         }
-        .developerServicesToast(viewModel: viewModel)
+        .pantallaDelPortal(viewModel)
     }
 
+    /// Antes salían todos marcados: guardar un cambio en uno le ponía a la app los de todas las demás.
     private func initializeSelectedGroups() {
-        var initial = Set<String>()
-        let appGroupFeatureKey = Feature.appGroups.rawValue
-        if currentAppID.features.keys.contains(where: { $0.rawValue == appGroupFeatureKey }) {
-            for group in viewModel.appGroups {
-                initial.insert(group.identifier)
-            }
+        guard !hasModifiedGroups else { return }
+        let signed = Firma.informes.grupos(deLaParte: currentAppID.bundleIdentifier)
+        self.knowsGroups = signed != nil
+        self.selectedGroupIDs = signed ?? []
+    }
+
+    private func toggle(_ group: ALTAppGroup) {
+        if selectedGroupIDs.contains(group.identifier) {
+            selectedGroupIDs.remove(group.identifier)
+        } else {
+            selectedGroupIDs.insert(group.identifier)
         }
-        self.selectedGroupIDs = initial
+        hasModifiedGroups = true
+    }
+
+    private var groupsNote: LocalizedStringKey {
+        knowsGroups ? "Apple doesn't say which ones it has. The ticked ones are those in this app's last signature. When you save, the ticked ones replace the ones it had."
+            : "Apple doesn't say which ones it has, and there is no signing report of this app. When you save, the ones you tick replace the ones it had."
+    }
+
+    private func displayValue(_ value: String) -> String {
+        switch value {
+        case "true": return NSLocalizedString("Yes", comment: "")
+        case "false": return NSLocalizedString("No", comment: "")
+        default: return value
+        }
     }
 
     private func formatDate(_ date: Date) -> String {
@@ -178,7 +162,7 @@ struct AppIDDetailView: View {
         return formatter.string(from: date)
     }
 
-    private func displayName(for feature: Feature) -> String {
+    private func displayName(for feature: Feature) -> LocalizedStringKey {
         switch feature {
         case .appGroups: return "App Groups"
         case .gameCenter: return "Game Center"
@@ -201,7 +185,7 @@ struct AppIDDetailView: View {
         case .increasedMemoryLimit: return "Increased Memory Limit"
         case .extendedVirtualAddressing: return "Extended Virtual Addressing"
         case .increasedDebuggingMemoryLimit: return "Increased Debugging Memory Limit"
-        default: return feature.rawValue
+        default: return LocalizedStringKey(feature.rawValue)
         }
     }
 }

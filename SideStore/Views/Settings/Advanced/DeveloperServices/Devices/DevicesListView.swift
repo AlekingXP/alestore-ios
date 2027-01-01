@@ -31,11 +31,11 @@ struct DevicesListView: View {
     @State private var newDeviceUDID = ""
     @State private var selectedDeviceType: ALTDeviceType = DeveloperPortalProxy.currentDeviceType
     @State private var isFetchingUDID = false
+    @State private var udidNotFound = false
 
     @State private var deviceToEdit: ALTDevice? = nil
     @State private var editDeviceName = ""
-    @State private var showSheetDeleteAlert = false
-    @State private var showSheetDisableAlert = false
+    @State private var sheetAlert: ActiveDeviceAlert? = nil
 
     @State private var activeAlert: ActiveDeviceAlert? = nil
 
@@ -52,19 +52,11 @@ struct DevicesListView: View {
 
     var body: some View {
         List {
-            Section(header: Text("Registered Devices (\(viewModel.devices.count))"), footer: Text("Devices registered on your developer team can run development-signed apps. Tap any device to edit its name, disable, or delete it.")) {
+            SeccionDeAjustes(titulo: "Registered Devices (\(viewModel.devices.count))", nota: "The apps you sign only open on these devices. Tap one to rename, disable or delete it.") {
                 if filteredDevices.isEmpty {
-                    if viewModel.isLoading {
-                        HStack {
-                            Spacer()
-                            ProgressView()
-                            Spacer()
-                        }
-                        .padding(.vertical, 8)
-                    } else {
-                        Text(searchText.isEmpty ? "No devices registered on Developer Portal." : "No matching devices found.")
-                            .foregroundColor(.secondary)
-                            .font(.subheadline)
+                    FilaSinLista(cargando: viewModel.isLoading, motivo: viewModel.devices.isEmpty ? viewModel.loadErrors[.devices] : nil,
+                                 vacia: searchText.isEmpty ? "There are no devices in this account." : "No device matches the search.") {
+                        await viewModel.fetchDevices(presentingViewController: presentingViewController)
                     }
                 } else {
                     ForEach(filteredDevices, id: \.self) { device in
@@ -72,37 +64,30 @@ struct DevicesListView: View {
                             editDeviceName = device.name
                             deviceToEdit = device
                         } label: {
-                            VStack(alignment: .leading, spacing: 4) {
-                                HStack {
-                                    Text(device.name.isEmpty ? "Device" : device.name)
+                            HStack {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(name(of: device))
                                         .font(.headline)
-                                        .foregroundColor(.primary)
-                                    Spacer()
-                                    if device.status == "d" {
-                                        Text("Disabled")
-                                            .font(.caption2)
-                                            .padding(.horizontal, 6)
-                                            .padding(.vertical, 2)
-                                            .background(Color.red.opacity(0.15))
-                                            .foregroundColor(.red)
-                                            .cornerRadius(6)
+                                        .foregroundColor(.white)
+                                    HStack(spacing: 8) {
+                                        Etiqueta(texto: LocalizedStringKey(device.type.displayName))
+                                        if device.status == "d" {
+                                            Etiqueta(texto: "Disabled", color: .mal)
+                                        }
                                     }
-                                    Text(device.type.displayName)
-                                        .font(.caption2)
-                                        .padding(.horizontal, 6)
-                                        .padding(.vertical, 2)
-                                        .background(Color.secondary.opacity(0.15))
-                                        .foregroundColor(.secondary)
-                                        .cornerRadius(6)
-                                    Image(systemName: "chevron.right")
-                                        .font(.caption)
-                                        .foregroundColor(.secondary)
+                                    Text(device.identifier)
+                                        .font(.system(.caption, design: .monospaced))
+                                        .foregroundColor(.apoyo)
                                 }
-                                Text(device.identifier)
-                                    .font(.system(.caption, design: .monospaced))
-                                    .foregroundColor(.secondary)
+                                .multilineTextAlignment(.leading)
+                                Spacer(minLength: 0)
+                                Image(systemName: "chevron.right")
+                                    .font(.footnote.weight(.semibold))
+                                    .foregroundColor(.apoyo)
+                                    .accessibilityHidden(true)
                             }
                             .padding(.vertical, 2)
+                            .contentShape(Rectangle())
                         }
                         #if !os(tvOS)
                         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
@@ -111,6 +96,7 @@ struct DevicesListView: View {
                             } label: {
                                 Label("Delete", systemImage: "trash")
                             }
+                            .tint(.borrar)
 
                             if device.status != "d" {
                                 SwiftUI.Button {
@@ -118,7 +104,7 @@ struct DevicesListView: View {
                                 } label: {
                                     Label("Disable", systemImage: "slash.circle")
                                 }
-                                .tint(.orange)
+                                .tint(.brown)
                             }
 
                             SwiftUI.Button {
@@ -127,7 +113,7 @@ struct DevicesListView: View {
                             } label: {
                                 Label("Edit", systemImage: "pencil")
                             }
-                            .tint(.blue)
+                            .tint(.indigo)
                         }
                         #endif
                         .contextMenu {
@@ -174,9 +160,11 @@ struct DevicesListView: View {
                     newDeviceName = ""
                     newDeviceUDID = ""
                     selectedDeviceType = .iphone
+                    udidNotFound = false
                     showRegisterSheet = true
                 } label: {
                     Image(systemName: "plus")
+                        .accessibilityLabel(Text("Register Device"))
                 }
             }
         }
@@ -184,233 +172,141 @@ struct DevicesListView: View {
             await viewModel.fetchDevices(presentingViewController: presentingViewController, isPullToRefresh: true)
         }
         .sheet(isPresented: $showRegisterSheet) {
-            NavigationView {
-                Form {
-                    Section(header: Text("Device Information"), footer: Text("UDID is a 25-character or 40-character unique device identifier.")) {
-                        TextField("Device Name", text: $newDeviceName)
-                        TextField("Device UDID", text: $newDeviceUDID)
-                            .autocapitalization(.none)
-                            .disableAutocorrection(true)
+            HojaDelPortal(viewModel: viewModel, titulo: "Register Device", boton: "Register", lista: canRegister, cerrar: { showRegisterSheet = false }, mandar: register) {
+                SeccionDeAjustes(titulo: "Device Information", nota: "The UDID is the device's own identifier: 25 or 40 characters.") {
+                    TextField("Device Name", text: $newDeviceName)
+                    TextField("Device UDID", text: $newDeviceUDID)
+                        .autocapitalization(.none)
+                        .disableAutocorrection(true)
 
-                        Picker("Device Type", selection: $selectedDeviceType) {
-                            Text("iPhone").tag(ALTDeviceType.iphone)
-                            Text("iPad").tag(ALTDeviceType.ipad)
-                            Text("Apple TV").tag(ALTDeviceType.appleTV)
-                            Text("Apple Watch").tag(ALTDeviceType.appleWatch)
-                            Text("Mac").tag(ALTDeviceType.mac)
-                            Text("Vision Pro").tag(ALTDeviceType.visionPro)
-                        }
-                    }
-
-                    Section {
-                        SwiftUI.Button {
-                            #if !os(tvOS)
-                            newDeviceName = UIDevice.current.name
-                            if UIDevice.current.userInterfaceIdiom == .pad {
-                                selectedDeviceType = .ipad
-                            } else {
-                                selectedDeviceType = .iphone
-                            }
-                            #else
-                            newDeviceName = "Apple TV"
-                            selectedDeviceType = .appleTV
-                            #endif
-                        } label: {
-                            HStack {
-                                Image(systemName: "pencil")
-                                Text("Fill Current Device Name")
-                            }
-                        }
-
-                        SwiftUI.Button {
-                            Task {
-                                isFetchingUDID = true
-                                defer { isFetchingUDID = false }
-                                if let foundUDID = try? await safeFetchUDID() {
-                                    newDeviceUDID = foundUDID
-                                    if newDeviceName.isEmpty {
-                                        #if !os(tvOS)
-                                        newDeviceName = UIDevice.current.name
-                                        #else
-                                        newDeviceName = "Apple TV"
-                                        #endif
-                                    }
-                                    #if !os(tvOS)
-                                    if UIDevice.current.userInterfaceIdiom == .pad {
-                                        selectedDeviceType = .ipad
-                                    } else {
-                                        selectedDeviceType = .iphone
-                                    }
-                                    #endif
-                                    viewModel.showToastMessage("Fetched Device UDID: \(foundUDID.prefix(8))...")
-                                } else {
-                                    viewModel.showToastMessage("Current Device UDID not available")
-                                }
-                            }
-                        } label: {
-                            HStack {
-                                if isFetchingUDID {
-                                    ProgressView()
-                                        .padding(.trailing, 4)
-                                } else {
-                                    Image(systemName: "iphone.and.arrow.forward")
-                                }
-                                Text("Fetch Current Device UDID")
-                            }
-                        }
-                        .disabled(isFetchingUDID)
+                    Picker("Device Type", selection: $selectedDeviceType) {
+                        Text(verbatim: "iPhone").tag(ALTDeviceType.iphone)
+                        Text(verbatim: "iPad").tag(ALTDeviceType.ipad)
+                        Text(verbatim: "Apple TV").tag(ALTDeviceType.appleTV)
+                        Text(verbatim: "Apple Watch").tag(ALTDeviceType.appleWatch)
+                        Text(verbatim: "Mac").tag(ALTDeviceType.mac)
+                        Text(verbatim: "Vision Pro").tag(ALTDeviceType.visionPro)
                     }
                 }
-                .navigationTitle("Register Device")
-                .navigationBarItems(
-                    leading: SwiftUI.Button("Cancel") {
-                        showRegisterSheet = false
-                    },
-                    trailing: SwiftUI.Button("Register") {
-                        let name = newDeviceName.trimmingCharacters(in: .whitespacesAndNewlines)
-                        let udid = newDeviceUDID.trimmingCharacters(in: .whitespacesAndNewlines)
-                        guard !name.isEmpty, !udid.isEmpty else { return }
-                        Task {
-                            let success = await viewModel.registerDevice(name: name, identifier: udid, type: selectedDeviceType, presentingViewController: presentingViewController)
-                            if success {
-                                showRegisterSheet = false
-                            }
-                        }
+
+                SeccionDeAjustes(nota: udidNotFound ? "This device's UDID couldn't be read. Check that the WireGuard tunnel is on, or write it by hand." : nil) {
+                    BotonDeFila(texto: "Use this device's name", icono: "pencil", accion: fillThisDevice)
+
+                    BotonDeFila(texto: "Use this device's UDID", icono: "iphone.and.arrow.forward", trabajando: isFetchingUDID) {
+                        Task { await fillUDID() }
                     }
-                    .disabled(newDeviceName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
-                              newDeviceUDID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
-                              viewModel.isActionLoading)
-                )
-                .developerServicesToast(viewModel: viewModel)
+                }
             }
         }
         .sheet(item: $deviceToEdit) { device in
-            NavigationView {
-                Form {
-                    Section(header: Text("Device Name")) {
-                        TextField("Device Name", text: $editDeviceName)
-                    }
+            HojaDelPortal(viewModel: viewModel, titulo: "Edit Device", boton: "Save", lista: canRename(device), cerrar: { deviceToEdit = nil }, mandar: { await rename(device) }) {
+                SeccionDeAjustes(titulo: "Device Name") {
+                    TextField("Device Name", text: $editDeviceName)
+                }
 
-                    Section(header: Text("Device Identifier (UDID)")) {
-                        Text(device.identifier.isEmpty ? "Not Available" : device.identifier)
-                            .font(.system(.subheadline, design: .monospaced))
-                            .foregroundColor(.secondary)
-                    }
-
-                    Section(header: Text("Device Details")) {
-                        InfoRow(label: "Type", value: device.type.displayName)
-                        InfoRow(label: "Status", value: device.status == "d" ? "Disabled" : "Active", valueColor: device.status == "d" ? .red : .green)
-                        if let devID = device.deviceID, !devID.isEmpty {
-                            InfoRow(label: "Portal ID", value: devID)
-                        }
-                    }
-
-                    Section {
-                        if device.status != "d" {
-                            SwiftUI.Button {
-                                showSheetDisableAlert = true
-                            } label: {
-                                HStack {
-                                    Spacer()
-                                    Image(systemName: "slash.circle")
-                                    Text("Disable Device")
-                                        .fontWeight(.semibold)
-                                    Spacer()
-                                }
-                                .foregroundColor(.orange)
-                            }
-                        }
-
-                        SwiftUI.Button(role: .destructive) {
-                            showSheetDeleteAlert = true
-                        } label: {
-                            HStack {
-                                Spacer()
-                                Image(systemName: "trash")
-                                Text("Delete Device")
-                                    .fontWeight(.semibold)
-                                Spacer()
-                            }
-                        }
+                SeccionDeAjustes(titulo: "Device Details") {
+                    InfoRow(label: "UDID", value: device.identifier)
+                    InfoRow(label: "Type", value: NSLocalizedString(device.type.displayName, comment: ""))
+                    InfoRow(label: "Status", value: device.status == "d" ? NSLocalizedString("Disabled", comment: "") : NSLocalizedString("Enabled", comment: ""), valueColor: device.status == "d" ? .mal : .bien)
+                    if let devID = device.deviceID, !devID.isEmpty {
+                        InfoRow(label: "Portal ID", value: devID)
                     }
                 }
-                .navigationTitle("Edit Device")
-                .navigationBarItems(
-                    leading: SwiftUI.Button("Cancel") {
-                        deviceToEdit = nil
-                    },
-                    trailing: SwiftUI.Button("Save") {
-                        let trimmed = editDeviceName.trimmingCharacters(in: .whitespacesAndNewlines)
-                        guard !trimmed.isEmpty else { return }
-                        Task {
-                            let success = await viewModel.updateDevice(device, newName: trimmed, presentingViewController: presentingViewController)
-                            if success {
-                                deviceToEdit = nil
-                            }
+
+                SeccionDeAjustes {
+                    if device.status != "d" {
+                        BotonDeFila(texto: "Disable Device", icono: "slash.circle", color: .ojo, trabajando: viewModel.isActionLoading) {
+                            sheetAlert = .disable(device)
                         }
                     }
-                    .disabled(editDeviceName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
-                              editDeviceName == device.name ||
-                              viewModel.isActionLoading)
-                )
-                .alert(isPresented: $showSheetDisableAlert) {
-                    Alert(
-                        title: Text("Disable Device?"),
-                        message: Text("Are you sure you want to disable '\(device.name)' on the Apple Developer Portal? Disabled devices will not be included in newly generated provisioning profiles."),
-                        primaryButton: .default(Text("Disable")) {
-                            Task {
-                                let success = await viewModel.disableDevice(device, presentingViewController: presentingViewController)
-                                if success {
-                                    deviceToEdit = nil
-                                }
-                            }
-                        },
-                        secondaryButton: .cancel()
-                    )
-                }
-                .alert(isPresented: $showSheetDeleteAlert) {
-                    Alert(
-                        title: Text("Delete Device?"),
-                        message: Text("Are you sure you want to delete '\(device.name)' (\(device.identifier)) from the Apple Developer Portal?"),
-                        primaryButton: .destructive(Text("Delete")) {
-                            Task {
-                                let success = await viewModel.deleteDevice(device, presentingViewController: presentingViewController)
-                                if success {
-                                    deviceToEdit = nil
-                                }
-                            }
-                        },
-                        secondaryButton: .cancel()
-                    )
+
+                    BotonDeFila(texto: "Delete Device", icono: "trash", color: .mal, trabajando: viewModel.isActionLoading) {
+                        sheetAlert = .delete(device)
+                    }
                 }
             }
+            .alert(item: $sheetAlert, content: confirmation)
         }
-        .alert(item: $activeAlert) { alert in
-            switch alert {
-            case .disable(let device):
-                return Alert(
-                    title: Text("Disable Device?"),
-                    message: Text("Are you sure you want to disable '\(device.name)' on the Apple Developer Portal? Disabled devices will not be included in newly generated provisioning profiles."),
-                    primaryButton: .default(Text("Disable")) {
-                        Task {
-                            _ = await viewModel.disableDevice(device, presentingViewController: presentingViewController)
-                        }
-                    },
-                    secondaryButton: .cancel()
-                )
-            case .delete(let device):
-                return Alert(
-                    title: Text("Delete Device?"),
-                    message: Text("Are you sure you want to delete '\(device.name)' (\(device.identifier)) from the Apple Developer Portal?"),
-                    primaryButton: .destructive(Text("Delete")) {
-                        Task {
-                            _ = await viewModel.deleteDevice(device, presentingViewController: presentingViewController)
-                        }
-                    },
-                    secondaryButton: .cancel()
-                )
-            }
+        .alert(item: $activeAlert, content: confirmation)
+        .pantallaDelPortal(viewModel)
+    }
+
+    /// La misma pregunta desde la lista y desde la hoja. Si se hizo, la hoja se cierra.
+    private func confirmation(_ alert: ActiveDeviceAlert) -> Alert {
+        switch alert {
+        case .disable(let device):
+            return Alert(
+                title: Text("Disable Device?"),
+                message: Text("The profiles made from now on won't include “\(name(of: device))”, so new apps won't open on it."),
+                primaryButton: .default(Text("Disable")) {
+                    Task {
+                        if await viewModel.disableDevice(device, presentingViewController: presentingViewController) { deviceToEdit = nil }
+                    }
+                },
+                secondaryButton: .cancel(Text("Cancel"))
+            )
+        case .delete(let device):
+            return Alert(
+                title: Text("Delete Device?"),
+                message: Text("“\(name(of: device))” will be deleted from your Apple account. The profiles made from now on won't include it."),
+                primaryButton: .destructive(Text("Delete")) {
+                    Task {
+                        if await viewModel.deleteDevice(device, presentingViewController: presentingViewController) { deviceToEdit = nil }
+                    }
+                },
+                secondaryButton: .cancel(Text("Cancel"))
+            )
         }
-        .developerServicesToast(viewModel: viewModel)
+    }
+
+    private func name(of device: ALTDevice) -> String {
+        device.name.isEmpty ? device.identifier : device.name
+    }
+
+    private var canRegister: Bool {
+        !newDeviceName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !newDeviceUDID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    private func register() async {
+        let name = newDeviceName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let udid = newDeviceUDID.trimmingCharacters(in: .whitespacesAndNewlines)
+        if await viewModel.registerDevice(name: name, identifier: udid, type: selectedDeviceType, presentingViewController: presentingViewController) {
+            showRegisterSheet = false
+        }
+    }
+
+    private func canRename(_ device: ALTDevice) -> Bool {
+        let name = editDeviceName.trimmingCharacters(in: .whitespacesAndNewlines)
+        return !name.isEmpty && name != device.name
+    }
+
+    private func rename(_ device: ALTDevice) async {
+        if await viewModel.updateDevice(device, newName: editDeviceName.trimmingCharacters(in: .whitespacesAndNewlines), presentingViewController: presentingViewController) {
+            deviceToEdit = nil
+        }
+    }
+
+    private func fillThisDevice() {
+        #if !os(tvOS)
+        newDeviceName = UIDevice.current.name
+        selectedDeviceType = UIDevice.current.userInterfaceIdiom == .pad ? .ipad : .iphone
+        #else
+        newDeviceName = "Apple TV"
+        selectedDeviceType = .appleTV
+        #endif
+    }
+
+    private func fillUDID() async {
+        isFetchingUDID = true
+        udidNotFound = false
+        defer { isFetchingUDID = false }
+        guard let foundUDID = try? await safeFetchUDID() else {
+            udidNotFound = true
+            return
+        }
+        newDeviceUDID = foundUDID
+        let writtenName = newDeviceName
+        fillThisDevice()
+        if !writtenName.isEmpty { newDeviceName = writtenName }
     }
 }

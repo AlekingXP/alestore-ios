@@ -8,6 +8,7 @@
 
 import Foundation
 import Minimuxer
+import SideSign
 
 class ErrorProcessing {
     
@@ -44,8 +45,8 @@ class ErrorProcessing {
                 return NSLocalizedString("Keychain security error.", comment: "")
             }
         }
-        if let conexion = Self.connectionFailure(error) {
-            return conexion
+        if let suyo = Self.connectionFailure(error) ?? Self.portalFailure(error) {
+            return suyo
         }
         let texto = error.localizedDescription
         // los errores de Apple con texto fijo tienen su español en Localizable.strings
@@ -89,6 +90,100 @@ class ErrorProcessing {
             hacer = NSLocalizedString("Check that WireGuard is on and that there is Wi-Fi, and try again.", comment: "")
         }
         return [que, hacer, NSLocalizedString("Whose problem it is: the device, because of its connection.", comment: "")].joined(separator: "\n")
+    }
+
+    /// Lo que contesta Apple al pedirle algo para la cuenta. Su razón va citada cuando el código no basta para saberla: solo la da en inglés, y sin ella
+    /// no se sabe qué corregir.
+    static func portalFailure(_ error: Error) -> String? {
+        var que = NSLocalizedString("Apple didn't accept it.", comment: "")
+        var hacer = "", detalle: String?
+        switch error as? DeveloperPortalError {
+        case .maximumAppIDLimitReached?:
+            return Firma.Contrato.errores["ACCOUNT-001"].map { Firma.AvisoDeError("\($0.usuario) \($0.recomendacion) (ACCOUNT-001)").texto }
+        case .bundleIdentifierUnavailable(let razon)?:
+            que = NSLocalizedString("Apple didn't let your account register that identifier.", comment: "")
+            hacer = NSLocalizedString("It usually already belongs to another account. Use a different one.", comment: "")
+            detalle = razon
+        case .invalidBundleIdentifier(let id)?:
+            que = String(format: NSLocalizedString("“%@” is not a valid identifier.", comment: ""), id)
+            hacer = NSLocalizedString("Use letters, numbers, dots and hyphens, like com.example.app.", comment: "")
+        case .invalidAppIDName(let nombre)?:
+            que = String(format: NSLocalizedString("Apple doesn't accept the name “%@”.", comment: ""), nombre)
+            hacer = NSLocalizedString("Use only letters, numbers and spaces.", comment: "")
+        case .appIDDoesNotExist?:
+            que = NSLocalizedString("That App ID is no longer in your Apple account.", comment: "")
+            hacer = NSLocalizedString("Pull down to load the list again.", comment: "")
+        case .invalidAppGroup(let grupo)?:
+            que = String(format: NSLocalizedString("“%@” is not a valid App Group.", comment: ""), grupo)
+            hacer = NSLocalizedString("It has to start with “group.” and nobody else can be using it.", comment: "")
+        case .appGroupDoesNotExist(let razon)?:
+            que = NSLocalizedString("Apple says that App Group is not in your account.", comment: "")
+            hacer = NSLocalizedString("Pull down to load the list again.", comment: "")
+            detalle = razon
+        case .invalidDeviceID(let id)?:
+            que = String(format: NSLocalizedString("“%@” is not a valid UDID.", comment: ""), id)
+        case .deviceAlreadyRegistered(let razon)?:
+            que = NSLocalizedString("Apple didn't register the device.", comment: "")
+            hacer = NSLocalizedString("It is usually already in the account: look for it in the list.", comment: "")
+            detalle = razon
+        case .certificateDoesNotExist?:
+            que = NSLocalizedString("That certificate is no longer in your Apple account.", comment: "")
+            hacer = NSLocalizedString("Pull down to load the list again.", comment: "")
+        case .tooManyCertificates(let razon)?:
+            que = NSLocalizedString("Your Apple account has reached its certificate limit.", comment: "")
+            hacer = NSLocalizedString("Use one you already have, or revoke one: the apps signed with it stop opening.", comment: "")
+            detalle = razon
+        case .invalidCertificateRequest(let razon)?:
+            que = NSLocalizedString("Apple didn't accept the certificate request.", comment: "")
+            detalle = razon
+        case .invalidProvisioningProfileIdentifier?, .provisioningProfileDoesNotExist?:
+            que = NSLocalizedString("That profile is no longer in your Apple account.", comment: "")
+            hacer = NSLocalizedString("Pull down to load the list again.", comment: "")
+        case .incorrectCredentials?:
+            que = NSLocalizedString("The Apple ID or its password is not correct.", comment: "")
+        case .appSpecificPasswordRequired?:
+            que = NSLocalizedString("This account asks for an app-specific password.", comment: "")
+            hacer = NSLocalizedString("Create one at appleid.apple.com and use it to sign in.", comment: "")
+        case .noTeams?:
+            que = NSLocalizedString("This Apple account has no developer team yet.", comment: "")
+            hacer = NSLocalizedString("Sign in once at developer.apple.com with it and accept the terms.", comment: "")
+        case .requiresTwoFactorAuthentication?:
+            que = NSLocalizedString("This account asks for a verification code.", comment: "")
+            hacer = NSLocalizedString("Sign out and sign in again to get one.", comment: "")
+        case .incorrectVerificationCode?, .invalid2FAResponse?:
+            que = NSLocalizedString("The verification code is not correct, or it has expired.", comment: "")
+            hacer = NSLocalizedString("Ask for another one.", comment: "")
+        case .tooManyAttempts?:
+            que = NSLocalizedString("Apple is asking you to wait: there were too many attempts.", comment: "")
+            hacer = NSLocalizedString("Try again in a while.", comment: "")
+        case .accountRepairRequired(_, let razon)?:
+            que = NSLocalizedString("Apple wants you to review your account before going on.", comment: "")
+            hacer = NSLocalizedString("Sign in at appleid.apple.com and do what it asks.", comment: "")
+            detalle = razon
+        case .userCancelled?:
+            return NSLocalizedString("The operation was cancelled by the user.", comment: "")
+        case .authenticationHandshakeFailed?, .invalidAnisetteData?:
+            // aquí no falló la cuenta: es lo que AleStore usa para entrar en ella
+            return [NSLocalizedString("AleStore couldn't sign in to Apple.", comment: ""),
+                    NSLocalizedString("Try again. If it keeps happening, pick another server in Settings › Anisette Servers.", comment: ""),
+                    NSLocalizedString("Whose problem it is: AleStore.", comment: "")].joined(separator: "\n")
+        case .unknown(let razon)?:
+            detalle = razon
+        case .invalidParameters(let razon)?:
+            detalle = razon
+        case nil:
+            switch error as? ServerError {
+            case .underlyingError(_, let razon)?:
+                detalle = razon
+            case .some:
+                que = NSLocalizedString("Apple answered something that AleStore doesn't understand.", comment: "")
+                hacer = NSLocalizedString("Try again later.", comment: "")
+            case nil:
+                return nil
+            }
+        }
+        let cita = detalle.flatMap { $0.isEmpty ? nil : String(format: NSLocalizedString("Apple's reason: “%@”", comment: ""), $0) }
+        return [que, hacer, cita ?? "", NSLocalizedString("Whose problem it is: the Apple account.", comment: "")].filter { !$0.isEmpty }.joined(separator: "\n")
     }
 
     /// ¿Este error se explica solo? Los que no, dicen «No se pudo completar la operación (dominio error 1)».

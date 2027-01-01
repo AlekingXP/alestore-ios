@@ -11,6 +11,10 @@ import SideSign
 
 @MainActor
 class DeveloperServicesViewModel: ObservableObject {
+    enum PortalList: CaseIterable {
+        case appIDs, profiles, appGroups, devices, certificates
+    }
+
     @Published var appIDs: [ALTAppID] = []
     @Published var profiles: [ALTListedProvisioningProfile] = []
     @Published var appGroups: [ALTAppGroup] = []
@@ -19,15 +23,23 @@ class DeveloperServicesViewModel: ObservableObject {
 
     @Published var isLoading = false
     @Published var isActionLoading = false
-    @Published var errorMessage: String? = nil {
-        didSet { showErrorAlert = errorMessage != nil }
-    }
-    @Published var showErrorAlert = false
+
+    /// Por qué no salió lo último que se le pidió a Apple. Lo enseña la hoja abierta y, si no hay ninguna, la pantalla que está delante.
+    @Published var errorMessage: String? = nil
+    @Published var isSheetOpen = false
+
+    /// Cada lista va por su cuenta. Que esté vacía no dice que no haya nada: puede que no se haya podido cargar.
+    @Published private(set) var loadedLists: Set<PortalList> = []
+    @Published private(set) var loadErrors: [PortalList: String] = [:]
 
     @Published var toastMessage: String = ""
     @Published var showToast = false
 
     @Published var team: ALTTeam?
+
+    private var loadsInProgress = 0 {
+        didSet { isLoading = loadsInProgress > 0 }
+    }
 
     var isPaidAccount: Bool {
         guard let team = self.team else { return false }
@@ -39,176 +51,143 @@ class DeveloperServicesViewModel: ObservableObject {
         self.showToast = true
     }
 
+    /// Con las palabras del aviso de siempre: qué pasó, qué hacer y de quién es.
+    private func explain(_ error: Error) -> String {
+        ErrorProcessing(.localizedDescription).getDescription(error: error as NSError)
+    }
+
+    private func isCancellation(_ error: Error) -> Bool {
+        error is CancellationError || (error as? URLError)?.code == .cancelled
+    }
+
     func loadAll(presentingViewController: UIViewController? = nil, isPullToRefresh: Bool = false) async {
-        self.isLoading = true
+        self.loadsInProgress += 1
         self.errorMessage = nil
-        defer { self.isLoading = false }
+        defer { self.loadsInProgress -= 1 }
 
         do {
             self.team = try await AuthManager.shared.getAuthenticatedTeam()
-            async let fetchedAppIDs = DeveloperPortalProxy.shared.fetchAppIDs()
-            async let fetchedProfiles = DeveloperPortalProxy.shared.listProvisioningProfiles()
-            async let fetchedGroups = DeveloperPortalProxy.shared.fetchAppGroups()
-            async let fetchedDevices = DeveloperPortalProxy.shared.fetchDevices(types: .all)
-            async let fetchedCerts = DeveloperPortalProxy.shared.fetchCertificates()
-
-            let (appIDs, profiles, groups, devices, certs) = try await (fetchedAppIDs, fetchedProfiles, fetchedGroups, fetchedDevices, fetchedCerts)
-            self.appIDs = appIDs.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
-            self.profiles = profiles.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
-            self.appGroups = groups.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
-            self.devices = devices.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
-            self.certificates = certs.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
         } catch {
             debugLog("[DeveloperServices] loadAll failed: \(error)")
-            if !(error is CancellationError) {
-                self.errorMessage = error.localizedDescription
-            }
+            guard !self.isCancellation(error) else { return }
+            // sin cuenta no hay nada que pedir: a todas les pasa lo mismo
+            let message = self.explain(error)
+            for list in PortalList.allCases { self.loadErrors[list] = message }
+            self.errorMessage = message
+            return
+        }
+
+        async let appIDs: Void = self.fetchAppIDs()
+        async let profiles: Void = self.fetchProfiles()
+        async let groups: Void = self.fetchAppGroups()
+        async let devices: Void = self.fetchDevices()
+        async let certificates: Void = self.fetchCertificates()
+        _ = await (appIDs, profiles, groups, devices, certificates)
+    }
+
+    private func load<Item>(_ list: PortalList, into keyPath: ReferenceWritableKeyPath<DeveloperServicesViewModel, [Item]>, name: (Item) -> String, _ fetch: () async throws -> [Item]) async {
+        self.loadsInProgress += 1
+        defer { self.loadsInProgress -= 1 }
+        do {
+            let items = try await fetch()
+            self[keyPath: keyPath] = items.sorted { name($0).localizedCaseInsensitiveCompare(name($1)) == .orderedAscending }
+            self.loadedLists.insert(list)
+            self.loadErrors[list] = nil
+        } catch {
+            debugLog("[DeveloperServices] loading \(list) failed: \(error)")
+            guard !self.isCancellation(error) else { return }
+            let message = self.explain(error)
+            self.loadErrors[list] = message
+            // si ya había algo en la lista se queda, y el motivo no tendría dónde salir
+            if !self[keyPath: keyPath].isEmpty { self.errorMessage = message }
+        }
+    }
+
+    /// Una orden para Apple. Devuelve si salió; si no, el motivo queda en `errorMessage`.
+    private func perform(_ action: String, _ work: () async throws -> String?) async -> Bool {
+        self.isActionLoading = true
+        self.errorMessage = nil
+        defer { self.isActionLoading = false }
+        do {
+            if let done = try await work() { self.showToastMessage(done) }
+            return true
+        } catch {
+            debugLog("[DeveloperServices] \(action) failed: \(error)")
+            if !self.isCancellation(error) { self.errorMessage = self.explain(error) }
+            return false
         }
     }
 
     func fetchCertificates(presentingViewController: UIViewController? = nil, isPullToRefresh: Bool = false) async {
-        self.isLoading = true
-        defer { self.isLoading = false }
-        do {
-            let certs = try await DeveloperPortalProxy.shared.fetchCertificates()
-            self.certificates = certs.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
-        } catch {
-            debugLog("[DeveloperServices] fetchCertificates failed: \(error)")
-            if !(error is CancellationError) {
-                self.errorMessage = error.localizedDescription
-            }
-        }
+        await self.load(.certificates, into: \.certificates, name: \.name) { try await DeveloperPortalProxy.shared.fetchCertificates() }
     }
 
     func revokeCertificate(_ certificate: ALTX509Certificate, presentingViewController: UIViewController? = nil) async -> Bool {
-        self.isActionLoading = true
-        defer { self.isActionLoading = false }
-        do {
+        await self.perform("revokeCertificate") {
             _ = try await DeveloperPortalProxy.shared.revokeCertificate(certificate)
             self.certificates.removeAll { $0.serialNumber == certificate.serialNumber }
-            self.showToastMessage("Revoked certificate '\(certificate.name)'")
-            return true
-        } catch {
-            debugLog("[DeveloperServices] revokeCertificate failed: \(error)")
-            self.errorMessage = error.localizedDescription
-            return false
+            return String(format: NSLocalizedString("Revoked certificate “%@”", comment: ""), certificate.name)
         }
     }
 
     func fetchAppIDs(presentingViewController: UIViewController? = nil, isPullToRefresh: Bool = false) async {
-        self.isLoading = true
-        defer { self.isLoading = false }
-        do {
-            let ids = try await DeveloperPortalProxy.shared.fetchAppIDs()
-            self.appIDs = ids.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
-        } catch {
-            if !(error is CancellationError) {
-                self.errorMessage = error.localizedDescription
-            }
-        }
+        await self.load(.appIDs, into: \.appIDs, name: \.name) { try await DeveloperPortalProxy.shared.fetchAppIDs() }
     }
 
     func createAppID(name: String, bundleIdentifier: String, presentingViewController: UIViewController? = nil) async -> Bool {
-        self.isActionLoading = true
-        defer { self.isActionLoading = false }
-        do {
+        await self.perform("createAppID") {
             let newAppID = try await DeveloperPortalProxy.shared.addAppID(name: name, bundleIdentifier: bundleIdentifier)
             self.appIDs.append(newAppID)
             self.appIDs.sort { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
-            self.showToastMessage("Registered App ID '\(newAppID.name)'")
-            return true
-        } catch {
-            self.errorMessage = error.localizedDescription
-            return false
+            return String(format: NSLocalizedString("Registered App ID “%@”", comment: ""), newAppID.name)
         }
     }
 
     func deleteAppID(_ appID: ALTAppID, presentingViewController: UIViewController? = nil) async -> Bool {
-        self.isActionLoading = true
-        defer { self.isActionLoading = false }
-        do {
+        await self.perform("deleteAppID") {
             _ = try await DeveloperPortalProxy.shared.deleteAppID(appID)
             self.appIDs.removeAll { $0.identifier == appID.identifier }
-            self.showToastMessage("Deleted App ID '\(appID.name)'")
-            return true
-        } catch {
-            self.errorMessage = error.localizedDescription
-            return false
+            return String(format: NSLocalizedString("Deleted App ID “%@”", comment: ""), appID.name)
         }
     }
 
     func updateAppGroups(for appID: ALTAppID, to selectedGroups: [ALTAppGroup], presentingViewController: UIViewController? = nil) async -> Bool {
-        self.isActionLoading = true
-        defer { self.isActionLoading = false }
-        do {
+        await self.perform("updateAppGroups") {
             let updated = try await DeveloperPortalProxy.shared.assignAppID(appID, to: selectedGroups)
             if let idx = self.appIDs.firstIndex(where: { $0.identifier == appID.identifier }) {
                 self.appIDs[idx] = updated
             }
-            self.showToastMessage("Updated App Groups for '\(appID.name)'")
-            return true
-        } catch {
-            self.errorMessage = error.localizedDescription
-            return false
+            return String(format: NSLocalizedString("Updated App Groups for “%@”", comment: ""), appID.name)
         }
     }
 
     func fetchProfiles(presentingViewController: UIViewController? = nil, isPullToRefresh: Bool = false) async {
-        self.isLoading = true
-        defer { self.isLoading = false }
-        do {
-            let profs = try await DeveloperPortalProxy.shared.listProvisioningProfiles()
-            self.profiles = profs.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
-        } catch {
-            debugLog("[DeveloperServices] fetchProfiles failed: \(error)")
-            if !(error is CancellationError) {
-                self.errorMessage = error.localizedDescription
-            }
-        }
+        await self.load(.profiles, into: \.profiles, name: \.name) { try await DeveloperPortalProxy.shared.listProvisioningProfiles() }
     }
 
     func downloadProfile(for appID: ALTAppID, type: ALTProfileType? = nil, presentingViewController: UIViewController? = nil) async -> Bool {
-        self.isActionLoading = true
-        defer { self.isActionLoading = false }
-        do {
+        await self.perform("downloadProfile") {
             if let type = type {
                 _ = try await DeveloperPortalProxy.shared.downloadProvisioningProfile(for: appID, type: type)
             } else {
                 _ = try await DeveloperPortalProxy.shared.downloadProvisioningProfile(for: appID, deviceType: DeveloperPortalProxy.currentDeviceType)
             }
             await self.fetchProfiles(presentingViewController: presentingViewController)
-            self.showToastMessage("Profile generated for '\(appID.name)'")
-            return true
-        } catch {
-            debugLog("[DeveloperServices] downloadProfile failed: \(error)")
-            self.errorMessage = error.localizedDescription
-            return false
+            return String(format: NSLocalizedString("Profile generated for “%@”", comment: ""), appID.name)
         }
     }
 
     func createManualProfile(name: String, appID: ALTAppID, certificateIDs: [String], deviceIDs: [String], type: ALTProfileType = .iOS, presentingViewController: UIViewController? = nil) async -> Bool {
-        self.isActionLoading = true
-        defer { self.isActionLoading = false }
-        do {
+        await self.perform("createManualProfile") {
             _ = try await DeveloperPortalProxy.shared.createProvisioningProfile(name: name, appID: appID, certificateIDs: certificateIDs, deviceIDs: deviceIDs, type: type)
             await self.fetchProfiles(presentingViewController: presentingViewController)
-            self.showToastMessage("Created profile '\(name)'")
-            return true
-        } catch {
-            debugLog("[DeveloperServices] createManualProfile failed: \(error)")
-            self.errorMessage = error.localizedDescription
-            return false
+            return String(format: NSLocalizedString("Created profile “%@”", comment: ""), name)
         }
     }
 
     func updateProfile(_ profile: ALTListedProvisioningProfile, name: String, appIDId: String, certificateIDs: [String], deviceIDs: [String], type: ALTProfileType? = nil, presentingViewController: UIViewController? = nil) async -> Bool {
-        guard let profileID = profile.identifier else {
-            self.errorMessage = "Profile identifier missing"
-            return false
-        }
-        self.isActionLoading = true
-        defer { self.isActionLoading = false }
-        do {
+        await self.perform("updateProfile") {
+            let profileID = try self.identifier(of: profile)
             if let type = type {
                 _ = try await DeveloperPortalProxy.shared.updateProvisioningProfile(
                     profileID: profileID,
@@ -228,126 +207,84 @@ class DeveloperServicesViewModel: ObservableObject {
                 )
             }
             await self.fetchProfiles(presentingViewController: presentingViewController)
-            self.showToastMessage("Updated profile '\(name)'")
-            return true
-        } catch {
-            debugLog("[DeveloperServices] updateProfile failed: \(error)")
-            self.errorMessage = error.localizedDescription
-            return false
+            return String(format: NSLocalizedString("Updated profile “%@”", comment: ""), name)
         }
+    }
+
+    private func identifier(of profile: ALTListedProvisioningProfile) throws -> String {
+        guard let identifier = profile.identifier else { throw DeveloperPortalError.provisioningProfileDoesNotExist(identifier: profile.uuid.uuidString) }
+        return identifier
     }
 
     func downloadProfile(profile: ALTListedProvisioningProfile) async -> ALTProvisioningProfile? {
-        guard let profileID = profile.identifier else {
-            self.errorMessage = "Profile identifier missing"
+        var downloaded: ALTProvisioningProfile?
+        _ = await self.perform("exportProfile") {
+            downloaded = try await DeveloperPortalProxy.shared.downloadProvisioningProfile(profileID: try self.identifier(of: profile))
             return nil
         }
-        self.isActionLoading = true
-        defer { self.isActionLoading = false }
-        do {
-            let downloaded = try await DeveloperPortalProxy.shared.downloadProvisioningProfile(profileID: profileID)
-            return downloaded
-        } catch {
-            debugLog("[DeveloperServices] downloadProfile(profile:) failed: \(error)")
-            self.errorMessage = error.localizedDescription
-            return nil
-        }
+        return downloaded
     }
 
     func deleteProfile(_ profile: ALTListedProvisioningProfile, presentingViewController: UIViewController? = nil) async -> Bool {
-        guard let profileID = profile.identifier else {
-            self.errorMessage = "Profile identifier is missing"
-            return false
-        }
-        self.isActionLoading = true
-        defer { self.isActionLoading = false }
-        do {
-            _ = try await DeveloperPortalProxy.shared.deleteProvisioningProfile(profileID: profileID)
+        await self.perform("deleteProfile") {
+            _ = try await DeveloperPortalProxy.shared.deleteProvisioningProfile(profileID: try self.identifier(of: profile))
             self.profiles.removeAll { $0.uuid == profile.uuid }
-            self.showToastMessage("Deleted profile '\(profile.name)'")
-            return true
-        } catch {
-            debugLog("[DeveloperServices] deleteProfile failed: \(error)")
-            self.errorMessage = error.localizedDescription
-            return false
+            return String(format: NSLocalizedString("Deleted profile “%@”", comment: ""), profile.name)
         }
     }
 
     func deleteAllProfiles(presentingViewController: UIViewController? = nil) async -> (deletedCount: Int, failedCount: Int) {
         self.isActionLoading = true
+        self.errorMessage = nil
         defer { self.isActionLoading = false }
-        do {
-            var deleted = 0
-            var failed = 0
-            for profile in self.profiles {
-                guard let profileID = profile.identifier else {
-                    failed += 1
-                    continue
-                }
-                do {
-                    _ = try await DeveloperPortalProxy.shared.deleteProvisioningProfile(profileID: profileID)
-                    deleted += 1
-                } catch {
-                    debugLog("[DeveloperServices] deleteProfile '\(profile.name)' failed: \(error)")
-                    failed += 1
-                }
+
+        var deleted = 0, failed = 0
+        var lastError: Error?
+        for profile in self.profiles {
+            do {
+                _ = try await DeveloperPortalProxy.shared.deleteProvisioningProfile(profileID: try self.identifier(of: profile))
+                deleted += 1
+            } catch {
+                debugLog("[DeveloperServices] deleteProfile '\(profile.name)' failed: \(error)")
+                failed += 1
+                lastError = error
             }
-            await self.fetchProfiles(presentingViewController: presentingViewController)
-            self.showToastMessage("Purged \(deleted) profile(s)\(failed > 0 ? " (\(failed) failed)" : "")")
-            return (deleted, failed)
-        } catch {
-            debugLog("[DeveloperServices] deleteAllProfiles failed: \(error)")
-            self.errorMessage = error.localizedDescription
-            return (0, 0)
         }
+        await self.fetchProfiles(presentingViewController: presentingViewController)
+
+        let done = String(format: NSLocalizedString("Profiles deleted: %lld.", comment: ""), Int64(deleted))
+        if let lastError {
+            // un aviso que se va solo no basta para decir que algunos siguen ahí
+            self.errorMessage = [done, String(format: NSLocalizedString("Not deleted: %lld.", comment: ""), Int64(failed)), self.explain(lastError)].joined(separator: "\n")
+        } else {
+            self.showToastMessage(done)
+        }
+        return (deleted, failed)
     }
 
     func fetchAppGroups(presentingViewController: UIViewController? = nil, isPullToRefresh: Bool = false) async {
-        self.isLoading = true
-        defer { self.isLoading = false }
-        do {
-            let groups = try await DeveloperPortalProxy.shared.fetchAppGroups()
-            self.appGroups = groups.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
-        } catch {
-            if !(error is CancellationError) {
-                self.errorMessage = error.localizedDescription
-            }
-        }
+        await self.load(.appGroups, into: \.appGroups, name: \.name) { try await DeveloperPortalProxy.shared.fetchAppGroups() }
     }
 
     func createAppGroup(name: String, groupIdentifier: String, presentingViewController: UIViewController? = nil) async -> Bool {
-        self.isActionLoading = true
-        defer { self.isActionLoading = false }
-        do {
+        await self.perform("createAppGroup") {
             let newGroup = try await DeveloperPortalProxy.shared.addAppGroup(name: name, groupIdentifier: groupIdentifier)
             self.appGroups.append(newGroup)
             self.appGroups.sort { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
-            self.showToastMessage("Created App Group '\(newGroup.name)'")
-            return true
-        } catch {
-            self.errorMessage = error.localizedDescription
-            return false
+            return String(format: NSLocalizedString("Created App Group “%@”", comment: ""), newGroup.name)
         }
     }
 
     func deleteAppGroup(_ group: ALTAppGroup, presentingViewController: UIViewController? = nil) async -> Bool {
-        self.isActionLoading = true
-        defer { self.isActionLoading = false }
-        do {
+        await self.perform("deleteAppGroup") {
             _ = try await DeveloperPortalProxy.shared.deleteAppGroup(group)
             self.appGroups.removeAll { $0.identifier == group.identifier || $0.groupID == group.groupID }
-            self.showToastMessage("Deleted App Group '\(group.name)'")
-            return true
-        } catch {
-            self.errorMessage = error.localizedDescription
-            return false
+            return String(format: NSLocalizedString("Deleted App Group “%@”", comment: ""), group.name)
         }
     }
 
     func updateAppGroup(_ group: ALTAppGroup, newName: String, presentingViewController: UIViewController? = nil) async -> Bool {
-        self.isActionLoading = true
-        defer { self.isActionLoading = false }
-        do {
+        await self.perform("updateAppGroup") {
             var target = group
             target.name = newName
             let updated = try await DeveloperPortalProxy.shared.updateAppGroup(target)
@@ -355,46 +292,25 @@ class DeveloperServicesViewModel: ObservableObject {
                 self.appGroups[idx] = updated
             }
             self.appGroups.sort { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
-            self.showToastMessage("Updated App Group '\(updated.name)'")
-            return true
-        } catch {
-            self.errorMessage = error.localizedDescription
-            return false
+            return String(format: NSLocalizedString("Updated App Group “%@”", comment: ""), updated.name)
         }
     }
 
     func fetchDevices(presentingViewController: UIViewController? = nil, isPullToRefresh: Bool = false) async {
-        self.isLoading = true
-        defer { self.isLoading = false }
-        do {
-            let devs = try await DeveloperPortalProxy.shared.fetchDevices(types: .all)
-            self.devices = devs.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
-        } catch {
-            if !(error is CancellationError) {
-                self.errorMessage = error.localizedDescription
-            }
-        }
+        await self.load(.devices, into: \.devices, name: \.name) { try await DeveloperPortalProxy.shared.fetchDevices(types: .all) }
     }
 
     func registerDevice(name: String, identifier: String, type: ALTDeviceType, presentingViewController: UIViewController? = nil) async -> Bool {
-        self.isActionLoading = true
-        defer { self.isActionLoading = false }
-        do {
+        await self.perform("registerDevice") {
             let newDev = try await DeveloperPortalProxy.shared.registerDevice(name: name, identifier: identifier, type: type)
             self.devices.append(newDev)
             self.devices.sort { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
-            self.showToastMessage("Registered Device '\(newDev.name)'")
-            return true
-        } catch {
-            self.errorMessage = error.localizedDescription
-            return false
+            return String(format: NSLocalizedString("Registered device “%@”", comment: ""), newDev.name)
         }
     }
 
     func updateDevice(_ device: ALTDevice, newName: String, presentingViewController: UIViewController? = nil) async -> Bool {
-        self.isActionLoading = true
-        defer { self.isActionLoading = false }
-        do {
+        await self.perform("updateDevice") {
             var target = device
             target.name = newName
             let updated = try await DeveloperPortalProxy.shared.updateDevice(target)
@@ -402,42 +318,26 @@ class DeveloperServicesViewModel: ObservableObject {
                 self.devices[idx] = updated
             }
             self.devices.sort { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
-            self.showToastMessage("Renamed Device to '\(updated.name)'")
-            return true
-        } catch {
-            self.errorMessage = error.localizedDescription
-            return false
+            return String(format: NSLocalizedString("The device is now called “%@”", comment: ""), updated.name)
         }
     }
 
     func disableDevice(_ device: ALTDevice, presentingViewController: UIViewController? = nil) async -> Bool {
-        self.isActionLoading = true
-        defer { self.isActionLoading = false }
-        do {
+        await self.perform("disableDevice") {
             let disabled = try await DeveloperPortalProxy.shared.disableDevice(device)
             if let idx = self.devices.firstIndex(where: { $0.identifier == device.identifier }) {
                 self.devices[idx] = disabled
             }
-            self.showToastMessage("Disabled Device '\(device.name)'")
-            return true
-        } catch {
-            self.errorMessage = error.localizedDescription
-            return false
+            return String(format: NSLocalizedString("Disabled device “%@”", comment: ""), device.name)
         }
     }
 
     @discardableResult
     func deleteDevice(_ device: ALTDevice, presentingViewController: UIViewController? = nil) async -> Bool {
-        self.isActionLoading = true
-        defer { self.isActionLoading = false }
-        do {
+        await self.perform("deleteDevice") {
             _ = try await DeveloperPortalProxy.shared.deleteDevice(device)
             self.devices.removeAll { $0.identifier == device.identifier }
-            self.showToastMessage("Deleted Device '\(device.name)'")
-            return true
-        } catch {
-            self.errorMessage = error.localizedDescription
-            return false
+            return String(format: NSLocalizedString("Deleted device “%@”", comment: ""), device.name)
         }
     }
 }

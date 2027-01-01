@@ -38,19 +38,11 @@ struct AppGroupsListView: View {
 
     var body: some View {
         List {
-            Section(header: Text("App Groups (\(viewModel.appGroups.count))"), footer: Text("App Groups enable data sharing across multiple apps and extensions within the same developer team. Tap a group to edit its name or delete it.")) {
+            SeccionDeAjustes(titulo: "App Groups (\(viewModel.appGroups.count))", nota: "An App Group is the folder an app shares with its widget or with other apps of the same team. Tap one to rename or delete it.") {
                 if filteredGroups.isEmpty {
-                    if viewModel.isLoading {
-                        HStack {
-                            Spacer()
-                            ProgressView()
-                            Spacer()
-                        }
-                        .padding(.vertical, 8)
-                    } else {
-                        Text(searchText.isEmpty ? "No App Groups found on Developer Portal." : "No matching App Groups found.")
-                            .foregroundColor(.secondary)
-                            .font(.subheadline)
+                    FilaSinLista(cargando: viewModel.isLoading, motivo: viewModel.appGroups.isEmpty ? viewModel.loadErrors[.appGroups] : nil,
+                                 vacia: searchText.isEmpty ? "There are no App Groups in this account." : "No App Group matches the search.") {
+                        await viewModel.fetchAppGroups(presentingViewController: presentingViewController)
                     }
                 } else {
                     ForEach(filteredGroups, id: \.identifier) { group in
@@ -58,27 +50,24 @@ struct AppGroupsListView: View {
                             editGroupName = group.name
                             groupToEdit = group
                         } label: {
-                            VStack(alignment: .leading, spacing: 4) {
-                                HStack {
-                                    Text(group.name.isEmpty ? "App Group" : group.name)
+                            HStack {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(name(of: group))
                                         .font(.headline)
-                                        .foregroundColor(.primary)
-                                    Spacer()
-                                    Image(systemName: "chevron.right")
-                                        .font(.caption)
-                                        .foregroundColor(.secondary)
+                                        .foregroundColor(.white)
+                                    Text(group.groupIdentifier)
+                                        .font(.subheadline)
+                                        .foregroundColor(.apoyo)
                                 }
-                                Text(group.groupIdentifier)
-                                    .font(.subheadline)
-                                    .foregroundColor(.secondary)
-                                HStack {
-                                    Text("Group ID: \(group.identifier)")
-                                        .font(.caption)
-                                        .foregroundColor(.secondary)
-                                    Spacer()
-                                }
+                                .multilineTextAlignment(.leading)
+                                Spacer(minLength: 0)
+                                Image(systemName: "chevron.right")
+                                    .font(.footnote.weight(.semibold))
+                                    .foregroundColor(.apoyo)
+                                    .accessibilityHidden(true)
                             }
-                            .padding(.vertical, 2)
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
                         }
                         #if !os(tvOS)
                         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
@@ -88,6 +77,7 @@ struct AppGroupsListView: View {
                             } label: {
                                 Label("Delete", systemImage: "trash")
                             }
+                            .tint(.borrar)
 
                             SwiftUI.Button {
                                 editGroupName = group.name
@@ -95,7 +85,7 @@ struct AppGroupsListView: View {
                             } label: {
                                 Label("Edit", systemImage: "pencil")
                             }
-                            .tint(.blue)
+                            .tint(.indigo)
                         }
                         #endif
                         .contextMenu {
@@ -138,6 +128,7 @@ struct AppGroupsListView: View {
                     showCreateSheet = true
                 } label: {
                     Image(systemName: "plus")
+                        .accessibilityLabel(Text("Create App Group"))
                 }
             }
         }
@@ -145,104 +136,53 @@ struct AppGroupsListView: View {
             await viewModel.fetchAppGroups(presentingViewController: presentingViewController, isPullToRefresh: true)
         }
         .sheet(isPresented: $showCreateSheet) {
-            NavigationView {
-                Form {
-                    Section(header: Text("App Group Details"), footer: Text("Group identifier must start with 'group.' prefix (e.g. group.com.example.shared).")) {
-                        TextField("Name (e.g. Shared Storage)", text: $newGroupName)
-                        TextField("Group Identifier", text: $newGroupIdentifier)
-                            .autocapitalization(.none)
-                            .disableAutocorrection(true)
-                    }
+            HojaDelPortal(viewModel: viewModel, titulo: "Create App Group", boton: "Create", lista: canCreate, cerrar: { showCreateSheet = false }, mandar: create) {
+                SeccionDeAjustes(titulo: "App Group Details", nota: "The identifier starts with “group.”, like group.com.example.shared, and nobody else can be using it.") {
+                    TextField("Name (e.g. Shared Storage)", text: $newGroupName)
+                    TextField("Group Identifier", text: $newGroupIdentifier)
+                        .autocapitalization(.none)
+                        .disableAutocorrection(true)
                 }
-                .navigationTitle("Create App Group")
-                .navigationBarItems(
-                    leading: SwiftUI.Button("Cancel") {
-                        showCreateSheet = false
-                    },
-                    trailing: SwiftUI.Button("Create") {
-                        let name = newGroupName.trimmingCharacters(in: .whitespacesAndNewlines)
-                        let groupID = newGroupIdentifier.trimmingCharacters(in: .whitespacesAndNewlines)
-                        guard !name.isEmpty, !groupID.isEmpty else { return }
-                        Task {
-                            let success = await viewModel.createAppGroup(name: name, groupIdentifier: groupID, presentingViewController: presentingViewController)
-                            if success {
-                                showCreateSheet = false
-                            }
-                        }
-                    }
-                    .disabled(newGroupName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
-                              newGroupIdentifier.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
-                              !newGroupIdentifier.hasPrefix("group.") ||
-                              viewModel.isActionLoading)
-                )
             }
         }
         .sheet(item: $groupToEdit) { group in
-            NavigationView {
-                Form {
-                    Section(header: Text("Description"), footer: Text("You cannot use special characters such as @, &, *, ', \", -, .")) {
-                        TextField("Description", text: $editGroupName)
-                    }
+            HojaDelPortal(viewModel: viewModel, titulo: "Edit App Group", boton: "Save", lista: canRename(group), cerrar: { groupToEdit = nil }, mandar: { await rename(group) }) {
+                SeccionDeAjustes(titulo: "Name", nota: "Apple only accepts letters, numbers and spaces. The identifier can't be changed.") {
+                    TextField("Name (e.g. Shared Storage)", text: $editGroupName)
+                }
 
-                    Section(header: Text("Identifier")) {
-                        Text(group.groupIdentifier)
-                            .foregroundColor(.secondary)
-                    }
+                SeccionDeAjustes(titulo: "Identifier") {
+                    Text(group.groupIdentifier)
+                        .foregroundColor(.apoyo)
+                        .seleccionable()
+                }
 
-                    Section {
-                        SwiftUI.Button(role: .destructive) {
-                            showSheetDeleteConfirmation = true
-                        } label: {
-                            HStack {
-                                Spacer()
-                                Image(systemName: "trash")
-                                Text("Remove App Group")
-                                    .fontWeight(.semibold)
-                                Spacer()
-                            }
-                        }
+                SeccionDeAjustes {
+                    BotonDeFila(texto: "Delete App Group", icono: "trash", color: .mal, trabajando: viewModel.isActionLoading) {
+                        showSheetDeleteConfirmation = true
                     }
                 }
-                .navigationTitle("Edit Identifier Configuration")
-                .navigationBarItems(
-                    leading: SwiftUI.Button("Cancel") {
-                        groupToEdit = nil
-                    },
-                    trailing: SwiftUI.Button("Save") {
-                        let trimmed = editGroupName.trimmingCharacters(in: .whitespacesAndNewlines)
-                        guard !trimmed.isEmpty else { return }
+            }
+            .alert(isPresented: $showSheetDeleteConfirmation) {
+                Alert(
+                    title: Text("Delete App Group?"),
+                    message: Text(deleteMessage(for: group)),
+                    primaryButton: .destructive(Text("Delete")) {
                         Task {
-                            let success = await viewModel.updateAppGroup(group, newName: trimmed, presentingViewController: presentingViewController)
+                            let success = await viewModel.deleteAppGroup(group, presentingViewController: presentingViewController)
                             if success {
                                 groupToEdit = nil
                             }
                         }
-                    }
-                    .disabled(editGroupName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
-                              editGroupName == group.name ||
-                              viewModel.isActionLoading)
+                    },
+                    secondaryButton: .cancel(Text("Cancel"))
                 )
-                .alert(isPresented: $showSheetDeleteConfirmation) {
-                    Alert(
-                        title: Text("Delete App Group?"),
-                        message: Text("Are you sure you want to delete '\(group.name)' (\(group.groupIdentifier)) from Apple Developer Portal?"),
-                        primaryButton: .destructive(Text("Delete")) {
-                            Task {
-                                let success = await viewModel.deleteAppGroup(group, presentingViewController: presentingViewController)
-                                if success {
-                                    groupToEdit = nil
-                                }
-                            }
-                        },
-                        secondaryButton: .cancel()
-                    )
-                }
             }
         }
         .alert(isPresented: $showDeleteConfirmation) {
             Alert(
                 title: Text("Delete App Group?"),
-                message: Text("Are you sure you want to delete '\(groupToDelete?.name ?? "this App Group")' (\(groupToDelete?.groupIdentifier ?? "")) from Apple Developer Portal?"),
+                message: Text(groupToDelete.map(deleteMessage) ?? ""),
                 primaryButton: .destructive(Text("Delete")) {
                     if let target = groupToDelete {
                         Task {
@@ -250,9 +190,47 @@ struct AppGroupsListView: View {
                         }
                     }
                 },
-                secondaryButton: .cancel()
+                secondaryButton: .cancel(Text("Cancel"))
             )
         }
-        .developerServicesToast(viewModel: viewModel)
+        .pantallaDelPortal(viewModel)
+    }
+
+    private func name(of group: ALTAppGroup) -> String {
+        group.name.isEmpty ? group.groupIdentifier : group.name
+    }
+
+    private var canCreate: Bool {
+        let identifier = newGroupIdentifier.trimmingCharacters(in: .whitespacesAndNewlines)
+        return !newGroupName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && identifier.hasPrefix("group.") && identifier.count > "group.".count
+    }
+
+    private func create() async {
+        let name = newGroupName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let identifier = newGroupIdentifier.trimmingCharacters(in: .whitespacesAndNewlines)
+        if await viewModel.createAppGroup(name: name, groupIdentifier: identifier, presentingViewController: presentingViewController) {
+            showCreateSheet = false
+        }
+    }
+
+    private func canRename(_ group: ALTAppGroup) -> Bool {
+        let name = editGroupName.trimmingCharacters(in: .whitespacesAndNewlines)
+        return !name.isEmpty && name != group.name
+    }
+
+    private func rename(_ group: ALTAppGroup) async {
+        if await viewModel.updateAppGroup(group, newName: editGroupName.trimmingCharacters(in: .whitespacesAndNewlines), presentingViewController: presentingViewController) {
+            groupToEdit = nil
+        }
+    }
+
+    /// Borrar un grupo no se nota hasta que la app se vuelve a firmar. Por eso se dice ahora qué apps lo llevan.
+    private func deleteMessage(for group: ALTAppGroup) -> String {
+        let what = String(format: NSLocalizedString("“%@” will be deleted from your Apple account. This can't be undone.", comment: ""), group.groupIdentifier)
+        let apps = Firma.informes.apps(conGrupo: group.groupIdentifier)
+        if apps.isEmpty {
+            return what + "\n\n" + NSLocalizedString("None of the apps with a signing report on this iPhone use it.", comment: "")
+        }
+        return what + "\n\n" + String(format: NSLocalizedString("On this iPhone it is used by: %@. The next time they are signed, they lose what they share with their widget or their extensions.", comment: ""), apps.joined(separator: ", "))
     }
 }

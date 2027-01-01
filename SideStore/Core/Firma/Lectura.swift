@@ -465,6 +465,30 @@ extension Firma.Archivador
         guard let x = self.intentos.uno(id) else { return nil }
         return self.uno(id).map { x.cuando > max($0.cuando, $0.renovada ?? $0.cuando) } ?? true ? x : nil
     }
+
+    /// Las apps firmadas con ese grupo puesto. Si se borra de la cuenta, se quedan sin lo que comparten la próxima vez que se firmen.
+    func apps(conGrupo grupo: String) -> [String]
+    {
+        return self.todos().filter { $0.gruposPuestos.contains(grupo) }.map(\.app.nombre).sorted()
+    }
+
+    /// Los grupos que lleva la app o la extensión con ese identificador, según la última firma que la nombra. Nada: ninguna la nombra, y no se sabe.
+    func grupos(deLaParte identificador: String) -> Set<String>?
+    {
+        let suya = self.todos().lazy.flatMap(\.partes).first { $0.identificador == identificador && $0.permisos != nil }
+        return suya.map { Set($0.permisos?[Firma.grupos]?.textos ?? []) }
+    }
+}
+
+extension Firma.Informe
+{
+    /// Los grupos que quedaron en la firma, entre la app y sus extensiones. Los informes del motor anterior solo lo dicen en la comparación.
+    var gruposPuestos: Set<String>
+    {
+        let filas = self.capacidades.filter { $0.clave == Firma.grupos }.compactMap(\.queda)
+        let comparados = (self.comparacion?.partes ?? []).flatMap(\.permisos).filter { $0.clave == Firma.grupos }.compactMap(\.despues)
+        return Set((filas + comparados).flatMap { $0.textos ?? [] })
+    }
 }
 
 extension Firma

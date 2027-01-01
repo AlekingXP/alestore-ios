@@ -402,6 +402,45 @@ private let privado = ["Ana Pérez", "Ana P", "Taller Ejemplo", "Perfil de", "AB
         a.borrar(hay.id)
         #expect(m.de(hay.id)?.esIntento == true)
     }
+    
+    /// Antes de borrar un grupo de la cuenta se dice qué apps lo llevan: las que lo tienen puesto, no las que solo lo pidieron.
+    @Test func lasAppsQueLlevanUnGrupo() throws
+    {
+        let t = try Taller(); defer { t.limpiar() }
+        let a = Firma.Archivador(carpeta: t.sitio.appendingPathComponent("informes"))
+        let grupo = "group.com.ejemplo.notas.ABCDE12345"
+        #expect(a.apps(conGrupo: grupo).isEmpty)
+        
+        func guarda(_ nombre: String, _ cambia: (inout Firma.Informe) -> Void) throws
+        {
+            var x = completo()
+            (x.app.nombre, x.app.identificadorFirmado, x.comparacion, x.capacidades) = (nombre, "com.ejemplo.\(nombre).ABCDE12345", nil, [])
+            cambia(&x)
+            try a.guardar(x)
+        }
+        let fila = { (queda: [String]?) in
+            Firma.Fila(parte: "PlugIns/w.appex", id: "grupos", nombre: "App Groups", clave: Firma.grupos, pedido: .textos([grupo]), autorizada: "si", autorizado: .textos([grupo]), queda: queda.map { .textos($0) }, resultado: "compatible", nota: "")
+        }
+        try guarda("b") { $0.capacidades = [fila([grupo, "group.com.ejemplo.otro.ABCDE12345"])] }
+        try guarda("sinEl") { $0.capacidades = [fila(nil)] }
+        try guarda("conOtro") { $0.capacidades = [fila(["group.com.ejemplo.notas"])] }
+        // el motor anterior no hace filas: solo la comparación de antes y después
+        try guarda("a") { $0.comparacion = Firma.comparar([parte("A", "app")], [parte("A", "app", permisos: [Firma.grupos: .textos([grupo])])]) }
+        try guarda("loPerdio") { $0.comparacion = Firma.comparar([parte("A", "app", permisos: [Firma.grupos: .textos([grupo])])], [parte("A", "app")]) }
+        #expect(a.apps(conGrupo: grupo) == ["a", "b"])
+        #expect(a.apps(conGrupo: "group.com.ejemplo.nadie").isEmpty)
+        
+        // y al revés: los de cada parte por su identificador, cada una con los suyos
+        #expect(a.grupos(deLaParte: "com.ejemplo.agenda.widget") == nil)
+        try guarda("dos") { x in
+            var (app, widget) = (parte("D", "app", permisos: [Firma.grupos: .textos([grupo])]), parte("D/PlugIns/w.appex/w", "extension", permisos: [:]))
+            (app.identificador, widget.identificador) = ("com.ejemplo.dos.ABCDE12345", "com.ejemplo.dos.ABCDE12345.widget")
+            x.partes = [app, widget]
+        }
+        #expect(a.grupos(deLaParte: "com.ejemplo.dos.ABCDE12345") == [grupo])
+        #expect(a.grupos(deLaParte: "com.ejemplo.dos.ABCDE12345.widget") == [])
+        #expect(a.grupos(deLaParte: "com.ejemplo.dos") == nil)
+    }
 }
 
 @Suite struct Avisar

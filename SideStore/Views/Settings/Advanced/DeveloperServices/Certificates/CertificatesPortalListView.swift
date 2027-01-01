@@ -31,19 +31,11 @@ struct CertificatesPortalListView: View {
 
     var body: some View {
         List {
-            Section(header: Text("Certificates (\(viewModel.certificates.count))"), footer: Text("Certificates registered on your Apple Developer team. Revoking invalidates the certificate on Apple's portal.")) {
+            SeccionDeAjustes(titulo: "Certificates (\(viewModel.certificates.count))", nota: "These are the certificates in your Apple account. If you revoke one, the apps signed with it stop opening.") {
                 if filteredCertificates.isEmpty {
-                    if viewModel.isLoading {
-                        HStack {
-                            Spacer()
-                            ProgressView()
-                            Spacer()
-                        }
-                        .padding(.vertical, 8)
-                    } else {
-                        Text(searchText.isEmpty ? "No certificates found on Developer Portal." : "No matching certificates found.")
-                            .foregroundColor(.secondary)
-                            .font(.subheadline)
+                    FilaSinLista(cargando: viewModel.isLoading, motivo: viewModel.certificates.isEmpty ? viewModel.loadErrors[.certificates] : nil,
+                                 vacia: searchText.isEmpty ? "There are no certificates in this account." : "No certificate matches the search.") {
+                        await viewModel.fetchCertificates(presentingViewController: presentingViewController)
                     }
                 } else {
                     ForEach(filteredCertificates, id: \.serialNumber) { cert in
@@ -58,6 +50,7 @@ struct CertificatesPortalListView: View {
                             } label: {
                                 Label("Revoke", systemImage: "trash")
                             }
+                            .tint(.borrar)
                         }
                         #endif
                         .contextMenu {
@@ -85,7 +78,7 @@ struct CertificatesPortalListView: View {
         .alert(isPresented: $showRevokeConfirmation) {
             Alert(
                 title: Text("Revoke Certificate?"),
-                message: Text("Are you sure you want to revoke '\(certificateToRevoke?.name ?? "this certificate")' on the Apple Developer Portal? This action cannot be undone."),
+                message: Text("“\(certificateToRevoke?.name ?? "")” will stop working for good, and the apps signed with it will stop opening. This can't be undone."),
                 primaryButton: .destructive(Text("Revoke")) {
                     if let cert = certificateToRevoke {
                         Task {
@@ -93,14 +86,15 @@ struct CertificatesPortalListView: View {
                         }
                     }
                 },
-                secondaryButton: .cancel()
+                secondaryButton: .cancel(Text("Cancel"))
             )
         }
+        .pantallaDelPortal(viewModel)
     }
 
     private func formatDate(_ date: Date) -> String {
         let formatter = DateFormatter()
-        formatter.dateStyle = .short
+        formatter.dateStyle = .medium
         formatter.timeStyle = .none
         return formatter.string(from: date)
     }
@@ -116,55 +110,31 @@ private struct CertificatePortalRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            HStack {
-                Text(certificate.name)
-                    .font(.headline)
-                Spacer()
-                if isExpired {
-                    Text("Expired")
-                        .font(.caption2)
-                        .fontWeight(.medium)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(Color.red.opacity(0.15))
-                        .foregroundColor(.red)
-                        .cornerRadius(6)
-                } else {
-                    Text("Active")
-                        .font(.caption2)
-                        .fontWeight(.medium)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(Color.green.opacity(0.12))
-                        .foregroundColor(.green)
-                        .cornerRadius(6)
+            Text(certificate.name)
+                .font(.headline)
+
+            HStack(spacing: 8) {
+                Etiqueta(texto: isExpired ? "Out of date" : "Valid", color: isExpired ? .mal : .bien)
+                if let type = certificate.certificateType {
+                    Etiqueta(texto: LocalizedStringKey(type))
                 }
-                Text("Expires: \(formatDate(certificate.expiryDate))")
-                    .font(.caption)
-                    .foregroundColor(isExpired ? .red : .secondary)
             }
 
-            if let type = certificate.certificateType {
-                Text(type)
-                    .font(.caption2)
-                    .fontWeight(.medium)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2)
-                    .background(Color.blue.opacity(0.12))
-                    .foregroundColor(.blue)
-                    .cornerRadius(6)
-            }
+            Text(isExpired ? "Expired on \(formatDate(certificate.expiryDate))" : "Expires on \(formatDate(certificate.expiryDate))")
+                .font(.footnote)
+                .foregroundColor(isExpired ? .mal : .apoyo)
 
             if let machine = certificate.machineName {
                 Text(machine)
                     .font(.subheadline)
-                    .foregroundColor(.secondary)
+                    .foregroundColor(.apoyo)
             }
 
             Text("Serial: \(certificate.serialNumber)")
-                .font(.system(.caption2, design: .monospaced))
-                .foregroundColor(.secondary.opacity(0.8))
+                .font(.system(.caption, design: .monospaced))
+                .foregroundColor(.apoyo)
         }
         .padding(.vertical, 2)
+        .accessibilityElement(children: .combine)
     }
 }

@@ -1,0 +1,214 @@
+//
+//  AspectoDeAjustes.swift
+//  AleStore
+//
+
+import SwiftUI
+
+// El aspecto de los demás ajustes para las pantallas hechas con listas del sistema: fondo morado, tarjetas claras y letra blanca, de día y de noche.
+// Con los colores del sistema, el título blanco de la barra quedaba sobre una lista casi blanca y la letra gris no llegaba a 4,5 a 1.
+
+extension Color
+{
+    static let tarjeta = Color.white.opacity(0.15)
+    /// La letra de un botón blanco.
+    static let morado = Color(red: 0.42, green: 0.08, blue: 0.85)
+
+    /// El verde, el ámbar y el rosa de los informes: los del sistema no se leen sobre el morado.
+    static let bien = EstadoDeFirma.color(.verificado)
+    static let ojo = EstadoDeFirma.color(.advertencias)
+    static let mal = EstadoDeFirma.color(.bloqueado)
+    /// El fondo de «Borrar» al deslizar una fila: el blanco encima del rojo del sistema se queda en 3,6 a 1.
+    static let borrar = Color(red: 0.75, green: 0.09, blue: 0.13)
+}
+
+extension View
+{
+    /// Para una lista o un formulario del sistema. En iOS 15 no se le puede quitar el fondo: ahí queda negro, y se lee igual.
+    func aspectoDeAjustes() -> some View
+    {
+        return self.sinFondoDeLista()
+            .tint(.white)
+            .environment(\.colorScheme, .dark)
+            .background(Color(uiColor: .settingsBackground).ignoresSafeArea())
+    }
+
+    /// Para un sitio donde se escribe. Sin el modo oscuro, de día la letra salía negra sobre el morado, y el editor ponía encima su fondo blanco.
+    func aspectoDeEscribir() -> some View
+    {
+        return self.sinFondoDeLista()
+            .environment(\.colorScheme, .dark)
+            .background(Color.black.opacity(0.25))
+    }
+
+    /// Vale igual para el fondo de una lista, de un formulario y de un editor de texto.
+    @ViewBuilder private func sinFondoDeLista() -> some View
+    {
+        #if os(tvOS)
+        self
+        #else
+        if #available(iOS 16.0, *)
+        {
+            self.scrollContentBackground(.hidden)
+        }
+        else
+        {
+            self
+        }
+        #endif
+    }
+}
+
+struct SeccionDeAjustes<Contenido: View>: View
+{
+    var titulo: LocalizedStringKey?
+    var nota: LocalizedStringKey?
+    @ViewBuilder let contenido: () -> Contenido
+
+    var body: some View
+    {
+        Section {
+            contenido()
+        } header: {
+            if let titulo { Text(titulo).foregroundColor(.apoyo) }
+        } footer: {
+            if let nota { Text(nota).foregroundColor(.apoyo) }
+        }
+        .listRowBackground(Color.tarjeta)
+    }
+}
+
+/// Una o dos palabras sobre un fondo: «Vencido», «Activo», de qué tipo es.
+struct Etiqueta: View
+{
+    let texto: LocalizedStringKey
+    var color = Color.apoyo
+
+    var body: some View
+    {
+        Text(texto)
+            .font(.caption.weight(.semibold))
+            .foregroundColor(color)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background(Color.black.opacity(0.25))
+            .clipShape(Capsule())
+    }
+}
+
+/// Por qué no salió algo. Se anuncia sola: quien usa VoiceOver no ve que apareció.
+struct FilaDeError: View
+{
+    let motivo: String
+
+    var body: some View
+    {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            IconoDeFirma(nombre: EstadoDeFirma.icono(.bloqueado), color: .mal)
+            Text(motivo)
+                .font(.subheadline)
+                .foregroundColor(.mal)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.vertical, 4)
+        .accessibilityElement(children: .combine)
+        .onAppear { UIAccessibility.post(notification: .announcement, argument: motivo) }
+    }
+}
+
+/// Lo que se ve donde iría una lista que no tiene nada. «No hay ninguno» y «no se pudo cargar» son cosas distintas: con la segunda no se sabe qué hay.
+struct FilaSinLista: View
+{
+    let cargando: Bool
+    let motivo: String?
+    let vacia: LocalizedStringKey
+    let otraVez: () async -> Void
+
+    var body: some View
+    {
+        if cargando
+        {
+            HStack {
+                Spacer()
+                ProgressView()
+                Spacer()
+            }
+            .frame(minHeight: 44)
+        }
+        else if let motivo
+        {
+            Text("The list couldn't be loaded")
+                .font(.headline)
+            FilaDeError(motivo: motivo)
+            BotonDeFila(texto: "Try Again", icono: "arrow.clockwise") { Task { await otraVez() } }
+        }
+        else
+        {
+            Text(vacia)
+                .font(.subheadline)
+                .foregroundColor(.apoyo)
+                .frame(minHeight: 44)
+        }
+    }
+}
+
+/// Una fila que se marca y se desmarca. Que esté marcada lo dice también VoiceOver.
+struct FilaMarcada<Contenido: View>: View
+{
+    let marcada: Bool
+    let accion: () -> Void
+    @ViewBuilder let contenido: () -> Contenido
+
+    var body: some View
+    {
+        SwiftUI.Button(action: accion) {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 2, content: contenido)
+                    .multilineTextAlignment(.leading)
+                Spacer(minLength: 0)
+                Image(systemName: marcada ? "checkmark.circle.fill" : "circle")
+                    .font(.title3)
+                    .foregroundColor(.white)
+                    .accessibilityHidden(true)
+            }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(marcada ? .isSelected : [])
+    }
+}
+
+/// Una fila entera que hace algo al tocarla.
+struct BotonDeFila: View
+{
+    let texto: LocalizedStringKey
+    let icono: String
+    var color = Color.white
+    var trabajando = false
+    let accion: () -> Void
+
+    var body: some View
+    {
+        SwiftUI.Button(action: accion) {
+            HStack(spacing: 12) {
+                if trabajando
+                {
+                    ProgressView()
+                }
+                else
+                {
+                    IconoDeFirma(nombre: icono, color: color)
+                }
+                Text(texto)
+                    .font(.headline)
+                    .foregroundColor(color)
+                    .multilineTextAlignment(.leading)
+                Spacer(minLength: 0)
+            }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .disabled(trabajando)
+    }
+}

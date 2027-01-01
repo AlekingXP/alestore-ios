@@ -59,14 +59,17 @@ NO_SE_VEN = set("""debugLog verboseLog print NSLog log fatalError precondition p
     set removeObject value setValue register dequeueReusableCell instantiateViewController performSegue URL Bundle Color UIColor removingPercentEncoding trimmingCharacters CharacterSet folding
     addingTimeInterval Logger OSLog DispatchQueue signpost withIdentifier TemporaryFile invalidParameters""".split())
 NO_SE_VEN_ETIQUETAS = set("""systemName systemImage image icon named forKey identifier withIdentifier key domain separator with withReuseIdentifier keyPath ofType forResource withExtension comment category subsystem
-    of options label qos specifier table tableName rawValue extension fileExtension mimeType dateFormat id file function headerKey""".split())
+    of options label qos specifier table tableName rawValue extension fileExtension mimeType dateFormat id file function headerKey verbatim""".split())
 # Un identificador, una ruta, un dominio o una sola palabra en minúsculas: no es una frase para una persona.
 NO_ES_FRASE = re.compile(r"^(?:[a-z0-9_.\-/:%?&=+*#@\\]+|[A-Z0-9_\-.]+|[a-z]+(?:[A-Z][a-z0-9]*)+|[A-Z][a-z0-9]+(?:[A-Z][A-Za-z0-9]*)+|[A-Z]{2,}[a-z]\w*|\W+|https?://\S+|\S+\.(?:plist|p12|cer|mobileprovision|ipa|json|txt|zip|conf|appex|app|framework|dylib))$")
 HUECO = re.compile(r"%(?:\d+\$)?[-+ 0#]*\d*(?:\.\d+)?(?:ll|l|h|q|z)?[@dDuUxXoOfFeEgGcCsSpaA]")
 INGLES = re.compile(r"\b(?:the|and|with|your|you|this|that|from|not|for|are|was|were|will|can|cannot|failed|signing|signed|app's|apps? (?:is|was|are)|report|tap|install(?:ed)?|kept|group name|unknown|error)\b", re.I)
 
-# Lo que el guion no puede ver que está bien, con su porqué.
-PERDONADOS = {}
+# Lo que el guion no puede ver que está bien, por el nombre del archivo y la frase, con su porqué.
+PERDONADOS = {
+    ("ErrorProcessing.swift", "\0 \0 (ACCOUNT-001)"): "los dos huecos son textos del contrato",
+    ("DevicesListView.swift", "Apple TV"): "el nombre que se le pone al aparato: es su marca",
+}
 
 Texto = collections.namedtuple("Texto", "archivo linea clave huecos clase donde")
 
@@ -230,7 +233,8 @@ def literal(T, desde, i):
         elif hondo == 0 and x.tipo == "pieza" and x.valor == ":" and len(ramas[-1]) > 0 and j - 1 != desde: ramas.append([])
         else: ramas[-1].append(x)
         j += 1
-    return all(len(r) == 1 and r[0].tipo == "cadena" for r in ramas if r and r is not None and not (len(ramas) == 1 and etiqueta_sola(r)))
+    # `x ? "…" : nil`: cuando no hay frase no hay nada que traducir
+    return all(len(r) == 1 and (r[0].tipo == "cadena" or r[0].valor == "nil") for r in ramas if r and not (len(ramas) == 1 and etiqueta_sola(r)))
 
 
 def etiqueta_sola(r):

@@ -456,40 +456,32 @@ struct AppIconView: View {
 }
 
 struct InfoRow: View {
-    let label: String
+    let label: LocalizedStringKey
     let value: String
     var valueColor: Color = .primary
-    
+
     var body: some View {
-        HStack {
+        FilaDeFirma {
             Text(label)
                 .font(.subheadline)
-                .foregroundColor(.secondary)
-            Spacer()
+                .foregroundColor(.primary.opacity(0.85))
+        } derecha: {
             Text(value)
                 .font(.subheadline)
                 .foregroundColor(valueColor)
                 .multilineTextAlignment(.trailing)
         }
+        .accessibilityElement(children: .combine)
     }
 }
 
 struct ProfileInfoRow: View {
-    let label: String
+    let label: LocalizedStringKey
     let value: String
     var valueColor: Color = .primary
-    
+
     var body: some View {
-        HStack {
-            Text(label)
-                .font(.subheadline)
-                .foregroundColor(.secondary)
-            Spacer()
-            Text(value)
-                .font(.subheadline)
-                .foregroundColor(valueColor)
-                .multilineTextAlignment(.trailing)
-        }
+        InfoRow(label: label, value: value, valueColor: valueColor)
         #if !os(tvOS)
         .contextMenu {
             SwiftUI.Button {

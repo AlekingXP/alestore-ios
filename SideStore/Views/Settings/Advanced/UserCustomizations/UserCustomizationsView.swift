@@ -68,8 +68,8 @@ struct UserCustomizationsView: View {
 
     struct EditDialogState: Identifiable {
         let id = UUID()
-        let title: String
-        let message: String
+        let title: LocalizedStringKey
+        let message: LocalizedStringKey
         let placeholder: String
         let keyboardType: UIKeyboardType
         let onSave: (String) -> Void
@@ -84,14 +84,14 @@ struct UserCustomizationsView: View {
                 // Section 0: APPEARANCE & THEMES
                 VStack(alignment: .leading, spacing: 8) {
                     Text("APPEARANCE & THEMES")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundColor(Color.white.opacity(0.6))
+                        .font(.footnote.weight(.semibold))
+                        .foregroundColor(.apoyo)
                         .padding(.horizontal, 16)
                     
                     NavigationLink(destination: ThemePickerView()) {
                         HStack {
                             Text("Theme Manager")
-                                .font(.system(size: 17, weight: .bold))
+                                .font(.body.weight(.bold))
                                 .foregroundColor(.white)
                             Spacer()
                             HStack(spacing: 6) {
@@ -99,8 +99,8 @@ struct UserCustomizationsView: View {
                                     .fill(Color(uiColor: ThemeManager.shared.primaryColor))
                                     .frame(width: 14, height: 14)
                                 Image(systemName: "chevron.right")
-                                    .font(.system(size: 14, weight: .semibold))
-                                    .foregroundColor(Color.white.opacity(0.4))
+                                    .font(.footnote.weight(.semibold))
+                                    .foregroundColor(.apoyo)
                             }
                         }
                         .padding(.horizontal, 16)
@@ -110,8 +110,8 @@ struct UserCustomizationsView: View {
                     .cornerRadius(14)
                     
                     toggleRow(
-                        title: NSLocalizedString("Sounds when tapping", comment: ""),
-                        subtitle: NSLocalizedString("The same ones as the web store. The iPhone's silent switch mutes them.", comment: ""),
+                        title: "Sounds when tapping",
+                        subtitle: "The same ones as the web store. The iPhone's silent switch mutes them.",
                         isOn: Binding(
                             get: { sonidosActivos },
                             set: { nuevo in
@@ -127,8 +127,8 @@ struct UserCustomizationsView: View {
                 // Section 1: ANISETTE
                 VStack(alignment: .leading, spacing: 8) {
                     Text("ANISETTE")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundColor(Color.white.opacity(0.6))
+                        .font(.footnote.weight(.semibold))
+                        .foregroundColor(.apoyo)
                         .padding(.horizontal, 16)
                     
                     VStack(spacing: 0) {
@@ -149,15 +149,15 @@ struct UserCustomizationsView: View {
                         NavigationLink(destination: AnisetteDataView()) {
                             HStack {
                                 Text("Anisette Client Configuration")
-                                    .font(.system(size: 17, weight: .bold))
+                                    .font(.body.weight(.bold))
                                     .foregroundColor(.white)
                                 Spacer()
                                 Image(systemName: "chevron.right")
-                                    .font(.system(size: 14, weight: .semibold))
-                                    .foregroundColor(Color.white.opacity(0.4))
+                                    .font(.footnote.weight(.semibold))
+                                    .foregroundColor(.apoyo)
                             }
                             .padding(.horizontal, 16)
-                            .frame(height: 50)
+                            .frame(minHeight: 50)
                         }
                         
                         divider
@@ -168,16 +168,16 @@ struct UserCustomizationsView: View {
                             HStack {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text("Reset adi.pb")
-                                        .font(.system(size: 17, weight: .bold))
-                                        .foregroundColor(.red)
+                                        .font(.body.weight(.bold))
+                                        .foregroundColor(.mal)
                                     Text("Clear local Anisette provisioning data from Keychain")
-                                        .font(.system(size: 12, weight: .regular))
-                                        .foregroundColor(Color.white.opacity(0.6))
+                                        .font(.footnote)
+                                        .foregroundColor(.apoyo)
                                 }
                                 Spacer()
                                 Image(systemName: "trash")
-                                    .font(.system(size: 14, weight: .semibold))
-                                    .foregroundColor(.red)
+                                    .font(.footnote.weight(.semibold))
+                                    .foregroundColor(.mal)
                             }
                             .padding(.horizontal, 16)
                             .padding(.vertical, 10)
@@ -191,23 +191,23 @@ struct UserCustomizationsView: View {
                 // Section: SIDESIGN
                 VStack(alignment: .leading, spacing: 8) {
                     Text("SIDESIGN")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundColor(Color.white.opacity(0.6))
+                        .font(.footnote.weight(.semibold))
+                        .foregroundColor(.apoyo)
                         .padding(.horizontal, 16)
 
                     VStack(spacing: 0) {
                         NavigationLink(destination: MotorDeFirmaView()) {
                             HStack {
                                 Text("App Signing")
-                                    .font(.system(size: 17, weight: .bold))
+                                    .font(.body.weight(.bold))
                                     .foregroundColor(.white)
                                 Spacer()
                                 Image(systemName: "chevron.right")
-                                    .font(.system(size: 14, weight: .semibold))
-                                    .foregroundColor(Color.white.opacity(0.4))
+                                    .font(.footnote.weight(.semibold))
+                                    .foregroundColor(.apoyo)
                             }
                             .padding(.horizontal, 16)
-                            .frame(height: 50)
+                            .frame(minHeight: 50)
                         }
 
                         divider
@@ -215,15 +215,15 @@ struct UserCustomizationsView: View {
                         NavigationLink(destination: SideSignConfigurationView()) {
                             HStack {
                                 Text("SideSign Client Configuration")
-                                    .font(.system(size: 17, weight: .bold))
+                                    .font(.body.weight(.bold))
                                     .foregroundColor(.white)
                                 Spacer()
                                 Image(systemName: "chevron.right")
-                                    .font(.system(size: 14, weight: .semibold))
-                                    .foregroundColor(Color.white.opacity(0.4))
+                                    .font(.footnote.weight(.semibold))
+                                    .foregroundColor(.apoyo)
                             }
                             .padding(.horizontal, 16)
-                            .frame(height: 50)
+                            .frame(minHeight: 50)
                         }
                     }
                     .background(Color.settingsRowBackground)
@@ -236,8 +236,8 @@ struct UserCustomizationsView: View {
                 // Section 2: APP VERIFICATION
                 VStack(alignment: .leading, spacing: 8) {
                     Text("APP VERIFICATION")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundColor(Color.white.opacity(0.6))
+                        .font(.footnote.weight(.semibold))
+                        .foregroundColor(.apoyo)
                         .padding(.horizontal, 16)
                     
                     VStack(spacing: 0) {
@@ -320,31 +320,33 @@ struct UserCustomizationsView: View {
                 // Section 3: EMPROXY & WIREGUARD
                 VStack(alignment: .leading, spacing: 8) {
                     Text("EMPROXY & WIREGUARD")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundColor(Color.white.opacity(0.6))
+                        .font(.footnote.weight(.semibold))
+                        .foregroundColor(.apoyo)
                         .padding(.horizontal, 16)
                     
                     VStack(spacing: 0) {
                         HStack {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("Export WireGuard Config")
-                                    .font(.system(size: 17, weight: .bold))
+                                    .font(.body.weight(.bold))
                                     .foregroundColor(.white)
                                     .multilineTextAlignment(.leading)
                                     .fixedSize(horizontal: false, vertical: true)
                                 Text("Exports SideStore.conf to import into WireGuard VPN app")
-                                    .font(.system(size: 12, weight: .regular))
-                                    .foregroundColor(Color.white.opacity(0.6))
+                                    .font(.footnote)
+                                    .foregroundColor(.apoyo)
                                     .multilineTextAlignment(.leading)
                                     .fixedSize(horizontal: false, vertical: true)
                             }
                             Spacer()
                             SwiftUI.Button(action: { exportWireGuardConfig() }) {
                                 Image(systemName: "square.and.arrow.up")
-                                    .font(.system(size: 22, weight: .semibold))
+                                    .font(.title2.weight(.semibold))
                                     .foregroundColor(.white)
-                                    .frame(width: 55, alignment: .center)
+                                    .frame(minWidth: 55, minHeight: 44)
+                                    .contentShape(Rectangle())
                             }
+                            .accessibilityLabel(Text("Export WireGuard Config"))
                         }
                         .padding(.horizontal, 16)
                         .padding(.vertical, 10)
@@ -374,8 +376,8 @@ struct UserCustomizationsView: View {
                 // Section 5: MINIMUXER BACKEND
                 VStack(alignment: .leading, spacing: 8) {
                     Text("MINIMUXER BACKEND")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundColor(Color.white.opacity(0.6))
+                        .font(.footnote.weight(.semibold))
+                        .foregroundColor(.apoyo)
                         .padding(.horizontal, 16)
                     
                     VStack(spacing: 0) {
@@ -392,18 +394,21 @@ struct UserCustomizationsView: View {
                             }) {
                                 HStack {
                                     Text(backend.rawValue)
-                                        .font(.system(size: 17, weight: .bold))
+                                        .font(.body.weight(.bold))
                                         .foregroundColor(.white)
                                     Spacer()
                                     if selectedBackend == backend {
                                         Image(systemName: "checkmark")
-                                            .font(.system(size: 16, weight: .bold))
-                                            .foregroundColor(Color(uiColor: ThemeManager.shared.primaryColor))
+                                            .font(.callout.weight(.bold))
+                                            .foregroundColor(.white)
+                                            .accessibilityHidden(true)
                                     }
                                 }
                                 .padding(.horizontal, 16)
                                 .padding(.vertical, 14)
+                                .contentShape(Rectangle())
                             }
+                            .accessibilityAddTraits(selectedBackend == backend ? .isSelected : [])
                             if backend != GatewayBackend.allCases.last {
                                 divider
                             }
@@ -416,8 +421,8 @@ struct UserCustomizationsView: View {
                 // Section 6: BACKGROUND SERVICE
                 VStack(alignment: .leading, spacing: 8) {
                     Text("BACKGROUND SERVICE")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundColor(Color.white.opacity(0.6))
+                        .font(.footnote.weight(.semibold))
+                        .foregroundColor(.apoyo)
                         .padding(.horizontal, 16)
                     
                     VStack(spacing: 0) {
@@ -438,24 +443,29 @@ struct UserCustomizationsView: View {
                             }) {
                                 HStack {
                                     VStack(alignment: .leading, spacing: 3) {
-                                        Text(mode.displayName)
-                                            .font(.system(size: 17, weight: .bold))
-                                            .foregroundColor(isBackgroundServiceEnabled ? .white : Color.white.opacity(0.4))
-                                        Text(mode.subtitle)
-                                            .font(.system(size: 13))
-                                            .foregroundColor(Color.white.opacity(isBackgroundServiceEnabled ? 0.6 : 0.3))
+                                        Text(LocalizedStringKey(mode.displayName))
+                                            .font(.body.weight(.bold))
+                                            .foregroundColor(.white)
+                                        Text(LocalizedStringKey(mode.subtitle))
+                                            .font(.footnote)
+                                            .foregroundColor(.apoyo)
                                     }
+                                    .multilineTextAlignment(.leading)
                                     Spacer()
                                     if selectedBackgroundServiceMode == mode {
                                         Image(systemName: "checkmark")
-                                            .font(.system(size: 16, weight: .bold))
-                                            .foregroundColor(isBackgroundServiceEnabled ? Color(uiColor: ThemeManager.shared.primaryColor) : Color.white.opacity(0.3))
+                                            .font(.callout.weight(.bold))
+                                            .foregroundColor(.white)
+                                            .accessibilityHidden(true)
                                     }
                                 }
                                 .padding(.horizontal, 16)
                                 .padding(.vertical, 12)
+                                .contentShape(Rectangle())
                             }
+                            .accessibilityAddTraits(selectedBackgroundServiceMode == mode ? .isSelected : [])
                             .disabled(!isBackgroundServiceEnabled)
+                            .opacity(isBackgroundServiceEnabled ? 1.0 : 0.5)
                             
                             if mode != BackgroundServiceMode.allCases.last {
                                 divider
@@ -562,33 +572,31 @@ struct UserCustomizationsView: View {
         }
     }
 
-    private func toggleRow(title: String, subtitle: String? = nil, isOn: Binding<Bool>) -> some View {
-        HStack {
+    /// El texto va dentro del interruptor: suelto a su lado, VoiceOver decía «interruptor» y no cuál.
+    private func toggleRow(title: LocalizedStringKey, subtitle: LocalizedStringKey? = nil, isOn: Binding<Bool>) -> some View {
+        Toggle(isOn: isOn) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
-                    .font(.system(size: 17, weight: .bold))
+                    .font(.body.weight(.bold))
                     .foregroundColor(.white)
                     .fixedSize(horizontal: false, vertical: true)
                 if let subtitle = subtitle {
                     Text(subtitle)
-                        .font(.system(size: 12, weight: .regular))
-                        .foregroundColor(Color.white.opacity(0.6))
+                        .font(.footnote)
+                        .foregroundColor(.apoyo)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            Spacer()
-            Toggle("", isOn: isOn)
-                .labelsHidden()
-                .tint(.green)
         }
+        .tint(.green)
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
         .frame(minHeight: 50)
     }
 
     private func textFieldRow(
-        title: String,
-        subtitle: String? = nil,
+        title: LocalizedStringKey,
+        subtitle: LocalizedStringKey? = nil,
         placeholder: String,
         value: String,
         unit: String? = nil,
@@ -598,21 +606,21 @@ struct UserCustomizationsView: View {
             VStack(alignment: .leading, spacing: 6) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title)
-                        .font(.system(size: 17, weight: .bold))
+                        .font(.body.weight(.bold))
                         .foregroundColor(.white)
                         .fixedSize(horizontal: false, vertical: true)
                     if let subtitle = subtitle {
                         Text(subtitle)
-                            .font(.system(size: 12, weight: .regular))
-                            .foregroundColor(Color.white.opacity(0.6))
+                            .font(.footnote)
+                            .foregroundColor(.apoyo)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
 
                 HStack {
                     Text(value.isEmpty ? placeholder : (unit != nil ? "\(value) \(unit!)" : value))
-                        .font(.system(size: 15))
-                        .foregroundColor(value.isEmpty ? Color.white.opacity(0.3) : .white)
+                        .font(.subheadline)
+                        .foregroundColor(value.isEmpty ? .apoyo : .white)
                     Spacer()
                 }
                 .padding(.horizontal, 12)
@@ -629,8 +637,8 @@ struct UserCustomizationsView: View {
     private var cellularRefreshShortcutsSection: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("CELLULAR REFRESH")
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundColor(Color.white.opacity(0.6))
+                .font(.footnote.weight(.semibold))
+                .foregroundColor(.apoyo)
                 .padding(.horizontal, 16)
 
             VStack(spacing: 0) {
@@ -694,8 +702,8 @@ struct UserCustomizationsView: View {
                     HStack {
                         Spacer()
                         Text("Reset to Defaults")
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundColor(.red)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundColor(.mal)
                         Spacer()
                     }
                     .padding(.vertical, 12)
@@ -812,8 +820,8 @@ struct UserCustomizationsView: View {
     private var generalSection: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("GENERAL")
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundColor(Color.white.opacity(0.6))
+                .font(.footnote.weight(.semibold))
+                .foregroundColor(.apoyo)
                 .padding(.horizontal, 16)
             
             VStack(spacing: 0) {
@@ -841,16 +849,17 @@ struct UserCustomizationsView: View {
                 
                 HStack {
                     Text("Customize Extensions")
-                        .font(.system(size: 17, weight: .bold))
+                        .font(.body.weight(.bold))
                         .foregroundColor(.white)
                     Spacer()
-                    Picker("", selection: customizeAppExtensionsBinding) {
+                    Picker("Customize Extensions", selection: customizeAppExtensionsBinding) {
                         ForEach(AppExtensionCustomization.allCases) { (option: AppExtensionCustomization) in
-                            Text(option.displayName).tag(option)
+                            Text(LocalizedStringKey(option.displayName)).tag(option)
                         }
                     }
+                    .labelsHidden()
                     .pickerStyle(.menu)
-                    .tint(Color.white.opacity(0.7))
+                    .tint(.apoyo)
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 10)
@@ -860,16 +869,17 @@ struct UserCustomizationsView: View {
                 
                 HStack {
                     Text("Default Import Mode")
-                        .font(.system(size: 17, weight: .bold))
+                        .font(.body.weight(.bold))
                         .foregroundColor(.white)
                     Spacer()
-                    Picker("", selection: appImportSourceModeBinding) {
+                    Picker("Default Import Mode", selection: appImportSourceModeBinding) {
                         ForEach(AppImportSourceMode.allCases) { (option: AppImportSourceMode) in
-                            Text(option.displayName).tag(option)
+                            Text(LocalizedStringKey(option.displayName)).tag(option)
                         }
                     }
+                    .labelsHidden()
                     .pickerStyle(.menu)
-                    .tint(Color.white.opacity(0.7))
+                    .tint(.apoyo)
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 10)
@@ -997,13 +1007,17 @@ struct UserCustomizationsView: View {
                 
                 divider
                 
-                toggleRow(title: "Skip Uncopyable Backup Files", isOn: Binding(
-                    get: { skipNonCopyableFiles },
-                    set: { newValue in
-                        skipNonCopyableFiles = newValue
-                        UserDefaults.standard.skipNonCopyableBackupFiles = newValue
-                    }
-                ))
+                toggleRow(
+                    title: "Skip Uncopyable Backup Files",
+                    subtitle: "On: if iOS doesn't let a file be read, the backup goes on without it and tells you which. Off: the backup stops, and the app is not removed.",
+                    isOn: Binding(
+                        get: { skipNonCopyableFiles },
+                        set: { newValue in
+                            skipNonCopyableFiles = newValue
+                            UserDefaults.standard.skipNonCopyableBackupFiles = newValue
+                        }
+                    )
+                )
                 
                 divider
                 
@@ -1054,7 +1068,7 @@ struct UserCustomizationsView: View {
     private func exportWireGuardConfig() {
         guard let url = Bundle.main.url(forResource: "SideStore", withExtension: "conf") else {
             if let top = UIApplication.shared.topViewController() {
-                let toastView = ToastView(text: NSLocalizedString("SideStore.conf missing!", comment: ""), detailText: "Unable to locate SideStore.conf in bundle resources.")
+                let toastView = ToastView(text: NSLocalizedString("SideStore.conf missing!", comment: ""), detailText: NSLocalizedString("This copy of AleStore doesn't include it. Reinstall AleStore to get it back.", comment: ""))
                 toastView.show(in: top)
             }
             return
