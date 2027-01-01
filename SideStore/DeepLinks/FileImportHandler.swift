@@ -33,7 +33,7 @@ public final class FileImportHandler {
 
     @discardableResult
     public func handle(fileURL: URL) -> Bool {
-        debugLog("[FileImportHandler] handle(fileURL:) called with URL: \(fileURL)")
+        debugLog("[FileImportHandler] handle(fileURL:) called with URL: \(Tapar.direccion(fileURL))")
 
         let isSecured = fileURL.startAccessingSecurityScopedResource()
         defer {

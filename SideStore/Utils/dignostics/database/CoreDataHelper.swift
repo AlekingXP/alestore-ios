@@ -20,7 +20,8 @@ class CoreDataHelper{
     // Create a serial dispatch queue to lock access to the Core Data store
     private static let datastoreQueue = DispatchQueue(label: "sidestore-database-queue")
     
-    public static func exportCoreDataStore() async throws -> URL {
+    /// La base lleva el correo de Apple y la lista de apps: sale a una carpeta de un solo uso, y quien la comparte la borra. Antes quedaba para siempre en Archivos.
+    public static func exportCoreDataStore() async throws -> [URL] {
 
         // Locate the bundle containing the Core Data model
         guard let bundle = Bundle(identifier: COREDATA_BUNDLE_ID) else {
@@ -72,7 +73,7 @@ class CoreDataHelper{
     }
     
     
-    private static func backupCoreDataStore(container: NSPersistentContainer, loadError: Error? = nil) throws -> URL
+    private static func backupCoreDataStore(container: NSPersistentContainer, loadError: Error? = nil) throws -> [URL]
     {
         
         // Check for load errors
@@ -99,59 +100,21 @@ class CoreDataHelper{
 //            unlockSQLiteFile(fileDescriptor: fileDescriptor)
 //        }
         
-        let fileManager = FileManager.default
-        let documentsURL = fileManager.urls(for: .documentDirectory, in: .userDomainMask).first!
-        let exportedDir = documentsURL.appendingPathComponent("ExportedCoreDataStores", isDirectory: true)
-        
-        let currentDateTime = Date()
-        let currentTimeStamp = DateTimeUtil.getDateInTimeStamp(date: currentDateTime)
-        
-        func getFileName(extn fileExtension: String) -> String {
-            let fileNamePrefix = storeURL.deletingPathExtension().lastPathComponent
-            let fileName = DateTimeUtil.getTimeStampSuffixedFileName(
-                fileName: fileNamePrefix,
-                timestamp: currentTimeStamp,
-                extn: "." + fileExtension
-            )
-            return fileName
-        }
-        
-        let fileName = getFileName(extn: storeURL.pathExtension)
-        let destinationURL = exportedDir.appendingPathComponent(fileName)
-        
-        let directoryURL = storeURL.deletingLastPathComponent()
-        if let files = try? FileManager.default.contentsOfDirectory(atPath: directoryURL.path) {
-            debugLog("Files in Database Dir: \(directoryURL), \(files)")
-        } else {
-            debugLog("Failed to list directory contents.")
-        }
-        
-        let parentDirectory = destinationURL.deletingLastPathComponent()
+        let nombre = storeURL.deletingPathExtension().lastPathComponent + "-" + DateTimeUtil.getDateInTimeStamp(date: Date()) + "." + storeURL.pathExtension
         
         // TODO: CLOSE Store such that WAL and SHM are flushed and take backup of single sqlite store
-        
         do {
-            // create intermediate dirs as required
-            try FileManager.default.createDirectory(at: parentDirectory,
-                                                    withIntermediateDirectories: true,
-                                                    attributes: nil)
-            
-            // Copy main SQLite file
-            try fileManager.copyItem(at: storeURL, to: destinationURL)
-            debugLog("Core Data store exported to: \(destinationURL.path)")
-
-            // Copy -shm and -wal files if they exist
-            let additionalFiles = ["-shm", "-wal"].compactMap {
-                storeURL.deletingPathExtension().appendingPathExtension(destinationURL.pathExtension + $0)
+            let base = try ArchivoParaCompartir.crear(try Data(contentsOf: storeURL), nombre: nombre)
+            // lo último que se escribió puede estar todavía en estos dos: van al lado, con el mismo nombre
+            let otros = try ["-shm", "-wal"].compactMap { fin -> URL? in
+                let suyo = storeURL.deletingLastPathComponent().appendingPathComponent(storeURL.lastPathComponent + fin)
+                guard FileManager.default.fileExists(atPath: suyo.path) else { return nil }
+                let copia = base.deletingLastPathComponent().appendingPathComponent(base.lastPathComponent + fin)
+                try FileManager.default.copyItem(at: suyo, to: copia)
+                return copia
             }
-            
-            for file in additionalFiles where fileManager.fileExists(atPath: file.path) {
-                let destination = destinationURL.deletingPathExtension() .appendingPathExtension(file.pathExtension)
-                try fileManager.copyItem(at: file, to: destination)
-                debugLog("Core Data store exported to: \(destination.path)")
-            }
-            
-            return destinationURL
+            debugLog("[CoreDataHelper] Exported \(1 + otros.count) file(s).")
+            return [base] + otros
             
         } catch {
             let errorDescription = "Failed to copy Core Data files: \(error.localizedDescription)"

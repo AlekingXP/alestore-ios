@@ -27,8 +27,9 @@ class PaddedSecureTextField: UITextField {
 
 class ExportAccountAlertViewController: UIViewController {
     let passwordTextField = PaddedSecureTextField()
+    let repeatTextField = PaddedSecureTextField()
     let includePasswordButton = UIButton(type: .system)
-    
+
     var isIncludePasswordChecked: Bool = false {
         didSet {
             updateButtonImage()
@@ -45,25 +46,27 @@ class ExportAccountAlertViewController: UIViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         
-        passwordTextField.isSecureTextEntry = true
-        passwordTextField.placeholder = NSLocalizedString("File Password", comment: "")
-        passwordTextField.borderStyle = .none
-        #if !os(tvOS)
-        passwordTextField.backgroundColor = .tertiarySystemFill
-        #else
-        passwordTextField.backgroundColor = UIColor.white.withAlphaComponent(0.15)
-        #endif
-        passwordTextField.layer.cornerRadius = 14
-        passwordTextField.layer.masksToBounds = true
-        passwordTextField.font = .systemFont(ofSize: 16)
-        passwordTextField.autocapitalizationType = .none
-        passwordTextField.autocorrectionType = .no
-        
-        NSLayoutConstraint.activate([
-            passwordTextField.heightAnchor.constraint(equalToConstant: 44),
-            passwordTextField.widthAnchor.constraint(equalToConstant: 240)
-        ])
-        
+        // el archivo no se abre sin esta clave, y no se ve al escribirla: se pide dos veces
+        for (campo, texto) in [(passwordTextField, NSLocalizedString("File Password", comment: "")), (repeatTextField, NSLocalizedString("Repeat the password", comment: ""))] {
+            campo.isSecureTextEntry = true
+            campo.placeholder = texto
+            campo.borderStyle = .none
+            #if !os(tvOS)
+            campo.backgroundColor = .tertiarySystemFill
+            #else
+            campo.backgroundColor = UIColor.white.withAlphaComponent(0.15)
+            #endif
+            campo.layer.cornerRadius = 14
+            campo.layer.masksToBounds = true
+            campo.font = .systemFont(ofSize: 16)
+            campo.autocapitalizationType = .none
+            campo.autocorrectionType = .no
+            NSLayoutConstraint.activate([
+                campo.heightAnchor.constraint(equalToConstant: 44),
+                campo.widthAnchor.constraint(equalToConstant: 240)
+            ])
+        }
+
         includePasswordButton.tintColor = .systemBlue
         includePasswordButton.imageView?.contentMode = .scaleAspectFit
         includePasswordButton.setContentHuggingPriority(.required, for: .horizontal)
@@ -87,10 +90,12 @@ class ExportAccountAlertViewController: UIViewController {
         checkboxStack.axis = .horizontal
         checkboxStack.spacing = 8
         checkboxStack.alignment = .center
-        
-        let mainStack = UIStackView(arrangedSubviews: [passwordTextField, checkboxStack])
+        // toda la fila se puede tocar, no solo el círculo
+        label.heightAnchor.constraint(equalToConstant: 44).isActive = true
+
+        let mainStack = UIStackView(arrangedSubviews: [passwordTextField, repeatTextField, checkboxStack])
         mainStack.axis = .vertical
-        mainStack.spacing = 14
+        mainStack.spacing = 10
         mainStack.alignment = .center
         mainStack.translatesAutoresizingMaskIntoConstraints = false
         
@@ -104,7 +109,7 @@ class ExportAccountAlertViewController: UIViewController {
             mainStack.trailingAnchor.constraint(lessThanOrEqualTo: view.trailingAnchor, constant: -8)
         ])
         
-        self.preferredContentSize = CGSize(width: 270, height: 96)
+        self.preferredContentSize = CGSize(width: 270, height: 168)
     }
     
     @objc func toggleIncludePassword() {

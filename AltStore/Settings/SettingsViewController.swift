@@ -35,7 +35,6 @@ extension SettingsViewController
         case betaTesting
         case advancedSettings
         case diagnostics    // diagnostics section, will be enabled on release builds only on swipe down with 3 fingers 3 times
-        // case macDirtyCow
     }
     
     private enum AppRefreshRow: Int, CaseIterable
@@ -43,18 +42,6 @@ extension SettingsViewController
         case backgroundRefresh
         case noIdleTimeout        
         case addToSiri
-        case disableAppLimit
-        
-        static var allCases: [AppRefreshRow] {
-            var c: [AppRefreshRow] = [.backgroundRefresh, .noIdleTimeout, .addToSiri]
-
-            // conditional entries go at the last to preserve ordering
-            if UserDefaults.standard.isCowExploitSupported || !ProcessInfo().sparseRestorePatched
-            {
-                c.append(.disableAppLimit)
-            }
-            return c
-        }
     }
     
     private enum CreditsRow: Int, CaseIterable
@@ -141,7 +128,6 @@ final class SettingsViewController: UITableViewController
     
     @IBOutlet private var backgroundRefreshSwitch: UISwitch!
     @IBOutlet private var noIdleTimeoutSwitch: UISwitch!
-    @IBOutlet private var disableAppLimitSwitch: UISwitch!
     @IBOutlet private var betaUpdatesSwitch: UISwitch!
     @IBOutlet private var verboseOperationsLoggingSwitch: UISwitch!
     @IBOutlet private var altSignVerboseLoggingSwitch: UISwitch!
@@ -487,7 +473,7 @@ private extension SettingsViewController
             guard let self = self else { return }
             let currentActiveTeam = try? await AuthManager.shared.getAuthenticatedTeam()
             let appleID = AuthManager.shared.currentAppleID
-            verboseLog("[SettingsVC] update() called. activeTeam: \(currentActiveTeam?.identifier ?? "nil"), account: \(appleID ?? "nil")")
+            verboseLog("[SettingsVC] update() called. activeTeam: \(currentActiveTeam?.identifier ?? "nil"), account: \(Tapar.correo(appleID))")
             
             if let team = currentActiveTeam, AuthManager.shared.isAuthenticated
             {
@@ -512,7 +498,6 @@ private extension SettingsViewController
         // AppRefreshRow
         self.backgroundRefreshSwitch.isOn = UserDefaults.standard.isBackgroundRefreshEnabled
         self.noIdleTimeoutSwitch.isOn = UserDefaults.standard.isIdleTimeoutDisableEnabled
-        self.disableAppLimitSwitch.isOn = UserDefaults.standard.isAppLimitDisabled
 
         // BetaTestingRow
         self.betaUpdatesSwitch.isOn = UserDefaults.standard.isBetaUpdatesEnabled
@@ -679,17 +664,6 @@ private extension SettingsViewController
             
         case .diagnostics:
             settingsHeaderFooterView.primaryLabel.text = NSLocalizedString("DIAGNOSTICS", comment: "")
-            
-        // case .macDirtyCow:
-        //     if isHeader
-        //     {
-        //         settingsHeaderFooterView.primaryLabel.text = NSLocalizedString("MACDIRTYCOW", comment: "")
-        //     }
-        //     else
-        //     {
-        //         settingsHeaderFooterView.secondaryLabel.text = NSLocalizedString("If you've removed the 3-sideloaded app limit via the MacDirtyCow exploit, disable this setting to sideload more than 3 apps at a time.", comment: "")
-        //     }
-            
         }
     }
     
@@ -709,10 +683,6 @@ private extension SettingsViewController
     {
         switch section
         {
-        // case .macDirtyCow:
-        //     let isHidden = !(UserDefaults.standard.isCowExploitSupported && UserDefaults.standard.isDebugModeEnabled)
-        //     return isHidden
-            
         default: return false
         }
     }
@@ -748,7 +718,8 @@ private extension SettingsViewController
         
         let alertController = UIAlertController(
             title: NSLocalizedString("Sign Out", comment: ""),
-            message: NSLocalizedString("Are you sure you want to sign out? You will no longer be able to install or refresh apps once you sign out.", comment: ""),
+            message: NSLocalizedString("Are you sure you want to sign out? You will no longer be able to install or refresh apps once you sign out.", comment: "") + "\n\n" +
+                     NSLocalizedString("If you do not keep the signing certificate, its private key is erased from this device. The next time you sign in, AleStore will need another certificate, and your apps will have to be signed again.", comment: ""),
             preferredStyle: .alert
         )
         
@@ -762,12 +733,15 @@ private extension SettingsViewController
             let keepAnisetteHeaders = contentVC.isKeepAnisetteHeadersChecked
             let keepSideSignHeaders = contentVC.isKeepSideSignHeadersChecked
             Task.detached { [weak self] in
+                let serial = CertificateManager.shared.activeCertificate?.serialNumber
                 await AuthManager.shared.signOut(
                     keepCertificate: keepCert,
                     keepAnisetteData: keepAnisette,
                     keepAnisetteHeaders: keepAnisetteHeaders,
                     keepSideSignHeaders: keepSideSignHeaders
                 )
+                // signOut solo olvida cuál se usaba: la llave tiene otra copia en el llavero, con su número de serie
+                if !keepCert, let serial { CertificateManager.shared.deleteCertificate(serialNumber: serial) }
                 await MainActor.run {
                     self?.update()
                 }
@@ -778,20 +752,6 @@ private extension SettingsViewController
         alertController.addAction(signOutAction)
         
         self.present(alertController, animated: true, completion: nil)
-    }
-    
-    @IBAction func toggleDisableAppLimit(_ sender: UISwitch) {
-        if UserDefaults.standard.isCowExploitSupported || !ProcessInfo().sparseRestorePatched {
-            // accept state change only when valid
-            UserDefaults.standard.isAppLimitDisabled = sender.isOn
-            
-            // TODO: Here we force reload the activeAppsLimit after detecting change in isAppLimitDisabled
-            //       Why do we need to do this, once identified if this is intentional and working as expected, remove this todo
-            if UserDefaults.standard.activeAppsLimit != nil
-            {
-                UserDefaults.standard.activeAppsLimit = InstalledApp.freeAccountActiveAppsLimit
-            }
-        }
     }
     
     @IBAction func toggleVerboseOperationsLogging(_ sender: UISwitch) {
@@ -1163,7 +1123,7 @@ extension SettingsViewController
         case _ where isSectionHidden(section): return nil
         case .signIn where self.activeTeam != nil: return nil
         case .account where self.activeTeam == nil: return nil
-        case .signIn, .account, .patreon, .display, .appRefresh, .techyThings, .credits, .advancedSettings, .betaTesting, .diagnostics /* ,.macDirtyCow */:
+        case .signIn, .account, .patreon, .display, .appRefresh, .techyThings, .credits, .advancedSettings, .betaTesting, .diagnostics:
             let headerView = tableView.dequeueReusableHeaderFooterView(withIdentifier: "HeaderFooterView") as! SettingsHeaderFooterView
             self.prepare(headerView, for: section, isHeader: true)
             return headerView
@@ -1179,7 +1139,6 @@ extension SettingsViewController
         {
         case _ where isSectionHidden(section): return nil
         case .signIn where self.activeTeam != nil: return nil
-        // case .signIn, .patreon, .display, .appRefresh, .techyThings, .macDirtyCow:
         case .signIn, .patreon, .display, .appRefresh, .techyThings, .betaTesting:
             let footerView = tableView.dequeueReusableHeaderFooterView(withIdentifier: "HeaderFooterView") as! SettingsHeaderFooterView
             self.prepare(footerView, for: section, isHeader: false)
@@ -1213,7 +1172,6 @@ extension SettingsViewController
         case _ where isSectionHidden(section): return 1.0
         case .signIn where self.activeTeam != nil: return 1.0
         case .account where self.activeTeam == nil: return 1.0            
-        // case .signIn, .patreon, .display, .appRefresh, .techyThings, .macDirtyCow:
         case .signIn, .patreon, .display, .appRefresh, .techyThings, .betaTesting:
             let height = self.preferredHeight(for: self.prototypeHeaderFooterView, in: section, isHeader: false)
             return height
@@ -1243,7 +1201,6 @@ extension SettingsViewController
             {
             case .backgroundRefresh: break
             case .noIdleTimeout: break
-            case .disableAppLimit: break
             case .addToSiri:
 //                guard #available(iOS 14, *) else { return }   // our min deployment is iOS 15 now :) so commented out
                 #if !os(tvOS)
@@ -1470,7 +1427,6 @@ extension SettingsViewController
             }
             
             
-        // case .account, .patreon, .display, .instructions, .macDirtyCow: break
         case .patreon, .display, .instructions, .betaTesting: break
         }
         

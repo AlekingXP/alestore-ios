@@ -87,6 +87,7 @@ final class PipelineExecutor: @unchecked Sendable {
                                                     context: context)
                 let downloadedAppBundle = try await step.execute(parentProgress: progress)
                 context.targetAppBundle = downloadedAppBundle
+                try await context.revisarLoDescargado()
                 result = downloadedAppBundle
                 return nil
                 

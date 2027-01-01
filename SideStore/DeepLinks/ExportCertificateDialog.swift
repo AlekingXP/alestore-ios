@@ -8,49 +8,42 @@
 
 import UIKit
 
+/// Una app que firma otras (LiveContainer, por ejemplo) pide el certificado por un enlace. Se le dice a la persona a quién se lo da, y sale cifrado con una
+/// clave que solo vale para esa vez.
 @MainActor
 public enum ExportCertificateDialog {
-    
+
     public static func present(callbackTemplate: String, presentingViewController: UIViewController? = nil) {
-        let rootVC = presentingViewController ?? UIApplication.shared.topViewController()
-        guard let presentingVC = rootVC else { return }
-        
-        let alert = UIAlertController(
-            title: NSLocalizedString("Export Certificate", comment: ""),
-            message: NSLocalizedString("Do you want to export your certificate to an external app? That app will be able to sign apps using your certificate.", comment: ""),
-            preferredStyle: .alert
-        )
-        
-        let exportAction = UIAlertAction(title: NSLocalizedString("Export", comment: ""), style: .default) { _ in
-            guard callbackTemplate.contains("$(BASE64_CERT)") else {
-                let toast = ToastView(text: NSLocalizedString("No $(BASE64_CERT) placeholder found", comment: ""), detailText: nil)
-                toast.show(in: presentingVC)
-                return
-            }
-            
-            guard let encodedCert = CertificateManager.shared.activeSigningCertificateBase64Encoded,
-                  let password = CertificateManager.shared.activeCertificate?.password else {
-                let toast = ToastView(text: NSLocalizedString("Failed to find certificate or password", comment: ""), detailText: nil)
-                toast.show(in: presentingVC)
-                return
-            }
-            
-            var urlStr = callbackTemplate.replacingOccurrences(of: "$(BASE64_CERT)", with: encodedCert, options: .literal, range: nil)
-            urlStr = urlStr.replacingOccurrences(of: "$(PASSWORD)", with: password, options: .literal, range: nil)
-            
-            guard let callbackURL = URL(string: urlStr) else {
-                let toast = ToastView(text: NSLocalizedString("Failed to initialize callback URL!", comment: ""), detailText: nil)
-                toast.show(in: presentingVC)
-                return
-            }
-            
-            debugLog("[ExportCertificateDialog] Opening certificate callback URL: \(callbackURL.absoluteString)")
-            UIApplication.shared.open(callbackURL)
+        guard let presentingVC = presentingViewController ?? UIApplication.shared.topViewController() else { return }
+
+        guard let quien = DestinoDeEnlace.rellenar(callbackTemplate, con: [:])?.quien else {
+            debugLog("[ExportCertificateDialog] Rejected: the link does not point to an app.")
+            ExportPairingFileHandler.avisar(NSLocalizedString("The link was rejected", comment: ""), NSLocalizedString("It asked for your certificate, but not for another app on this iPhone. Nothing was sent.", comment: ""), en: presentingVC)
+            return
         }
-        
-        alert.addAction(exportAction)
-        alert.addAction(UIAlertAction(title: NSLocalizedString("Cancel", comment: ""), style: .cancel))
-        
-        presentingVC.present(alert, animated: true)
+        guard callbackTemplate.contains("$(BASE64_CERT)"), callbackTemplate.contains("$(PASSWORD)") else {
+            ExportPairingFileHandler.avisar(NSLocalizedString("The link is incomplete", comment: ""), NSLocalizedString("It does not say where to put the certificate and its password.", comment: ""), en: presentingVC)
+            return
+        }
+        guard let certificado = CertificateManager.shared.activeCertificate?.certificate else {
+            ExportPairingFileHandler.avisar(NSLocalizedString("There is no certificate to give", comment: ""), NSLocalizedString("Sign in with your Apple account first.", comment: ""), en: presentingVC)
+            return
+        }
+
+        let mensaje = String(format: NSLocalizedString("The app that opens «%@» links will receive your certificate and its private key, and will be able to sign apps as you.\n\nContinue only if you just asked for this in that app.", comment: ""), quien)
+        Secreto.preguntar(NSLocalizedString("Give your certificate to another app?", comment: ""), mensaje, si: NSLocalizedString("Give Certificate", comment: ""), en: presentingVC) {
+            Task { @MainActor in
+                do {
+                    let clave = Firma.claveDeUnUso()
+                    // cifrar cuesta a propósito cerca de un segundo
+                    let p12 = try await Task.detached(priority: .userInitiated) { try CertificateManager.cifrar(certificado, clave: clave) }.value
+                    guard let destino = DestinoDeEnlace.rellenar(callbackTemplate, con: ["$(BASE64_CERT)": p12.base64EncodedString(), "$(PASSWORD)": clave]) else { throw URLError(.badURL) }
+                    ExportPairingFileHandler.abrir(destino, en: presentingVC)
+                } catch {
+                    debugLog("[ExportCertificateDialog] Failed to prepare the certificate: \(error)")
+                    ExportPairingFileHandler.avisar(NSLocalizedString("Nothing was sent", comment: ""), error.localizedDescription, en: presentingVC)
+                }
+            }
+        }
     }
 }

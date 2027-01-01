@@ -129,15 +129,18 @@ class ConsoleLog {
         return handle
     }
     
+    /// Fuera de Documentos, que se ve en Archivos y por USB, y fuera de las copias de seguridad. Para compartirlo está la pantalla de registros. Hay uno por
+    /// arranque: aquí se quedan los de los últimos días (SideStore/Core/Firma/RegistrosViejos.swift).
     private lazy var consoleLogsDir: URL = {
-        // create a directory for console logs
-        let docsDir = FileManager.default.documentsDirectory
-        let consoleLogsDir = docsDir.appendingPathComponent(ConsoleLog.CONSOLE_LOGS_DIRECTORY)
-        if !FileManager.default.fileExists(atPath: consoleLogsDir.path) {
-            try! FileManager.default.createDirectory(at: consoleLogsDir, withIntermediateDirectories: true, attributes: nil)
-        }
+        let library = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask).first ?? FileManager.default.temporaryDirectory
+        let consoleLogsDir = library.appendingPathComponent("Logs", isDirectory: true).appendingPathComponent(ConsoleLog.CONSOLE_LOGS_DIRECTORY, isDirectory: true)
+        try? FileManager.default.carpetaSinCopias(consoleLogsDir)
+        RegistrosViejos.podar(consoleLogsDir)
         return consoleLogsDir
     }()
+    
+    /// Donde los dejaban las versiones de antes, con llaves y emparejamientos escritos enteros.
+    static var directorioDeAntes: URL { FileManager.default.documentsDirectory.appendingPathComponent(CONSOLE_LOGS_DIRECTORY, isDirectory: true) }
     
     public var logName: String {
         if activeLogInfo == nil {

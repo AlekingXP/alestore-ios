@@ -147,7 +147,7 @@ func enableJITSideJITServer(serverURL: URL, bundleIdentifier: String, appName: S
     let serverURLWithUDID = serverURL.appendingPathComponent(udid)
     let fullURL = serverURLWithUDID.appendingPathComponent(bundleIdentifier)
 
-    debugLog("[EnableJITOperation] Requesting JIT from SideJITServer at: \(fullURL)")
+    debugLog("[EnableJITOperation] Requesting JIT from SideJITServer at: \(serverURL) for \(bundleIdentifier)")
     let (data, _) = try await URLSession.shared.data(from: fullURL)
 
     guard let dataString = String(data: data, encoding: .utf8) else {

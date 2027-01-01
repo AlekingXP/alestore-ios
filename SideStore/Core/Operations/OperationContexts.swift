@@ -338,6 +338,8 @@ class InstallAppOperationContext: PipelineOperationContext
     /// El respaldo que hizo esta operación, comprobado por AleStore archivo por archivo. Sin él no se quita la app.
     var respaldoConfirmado: Respaldo.Manifiesto?
     var vuelta: Respaldo.Resultado?
+    /// De dónde salió, si lo que se instala dice ser AleStore (AleStoreDeVerdad.swift).
+    var origenDeAleStore: OrigenDeAleStore?
     
     var beginInstallationHandler: ((InstalledApp) -> Void)?
 

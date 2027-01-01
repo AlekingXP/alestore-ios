@@ -1,0 +1,182 @@
+#!/usr/bin/env python3
+"""Lo que el compilador no ve hasta que la app se abre, o no ve nunca: se mira en el código, sin Mac.
+
+- Cada acción y cada outlet de los storyboards existe en su clase de Swift. Uno que apunta a nada cierra la app al abrir esa pantalla.
+- No quedan mecanismos para saltarse el tope de apps de una cuenta gratuita, ni fuentes de jailbreak.
+- Al registro no va entero un UDID, un correo, un código, una clave ni el enlace con que otra app abre AleStore.
+- Las pantallas con secretos no los copian al portapapeles que comparten todos los aparatos de la persona.
+- En los textos en español no hay claves repetidas.
+Uso: revisar_codigo.py [carpeta del repositorio]"""
+import os, re, sys, xml.etree.ElementTree as ET
+
+AJENAS = ("Dependencies", ".git", "build", "DerivedData", "motor/.build")
+# las borra la pasada 8 de mantenimiento, y para eso tiene que nombrarlas
+PROHIBIDO = {
+    r"(?i)mac_?dirty_?cow|sparse_?restore": (),
+    r"isAppLimitDisabled|isCowExploitSupported|patchedApps": ("SideStore/MaintenanceManager.swift",),
+    r"(?i)theodyssey|taurine|cracked|wuxuslibrary": (),
+}
+SECRETOS = r"udid|deviceUDID|cachedUDID|UDID|pin|finalPin|enteredPin|email|\w*Email|appleID|\w*AppleID|password|contraseña|clave|p12Data|privateKey|pairingString|pairingContent|idmsToken|xcodeToken|callbackURL"
+COPIAR_SECRETO = r"UIPasteboard\.general\.(?:string|strings|url)\s*=[^=\n]*(?i:private|p12|password|clave|rawContent|pairing|headers|adi_?pb|token|pinCode)"
+# este no lo abre nadie: su clase se hace a sí misma con código
+SIN_USO = ("InstalledAppsCollectionHeaderView.xib",)
+# outlets de UIKit que no están en ninguna clase nuestra
+DE_UIKIT = {"view", "delegate", "dataSource", "tableView", "collectionView", "contentView", "backgroundView", "selectedBackgroundView", "accessoryView", "searchController", "navigationController", "prefetchDataSource"}
+
+
+def archivos(raiz, *fines):
+    for de, carpetas, suyos in os.walk(raiz):
+        corta = os.path.relpath(de, raiz).replace(os.sep, "/")
+        carpetas[:] = sorted(x for x in carpetas if not any((f"{corta}/{x}").removeprefix("./").startswith(a) or x == a for a in AJENAS))
+        for x in sorted(suyos):
+            if x.endswith(fines):
+                yield os.path.relpath(os.path.join(de, x), raiz).replace(os.sep, "/")
+
+
+def leer(raiz, x):
+    with open(os.path.join(raiz, x), encoding="utf-8") as f:
+        return f.read()
+
+
+def sin_comentarios(s, y_textos=False):
+    """El código sin sus comentarios, con los mismos renglones. Con `y_textos`, tampoco lo que va entre comillas."""
+    def cambia(m):
+        t = m.group()
+        if t.startswith(("//", "/*")) or (y_textos and t.startswith('"')):
+            return "\n" * t.count("\n")
+        return t
+    return re.sub(r'"""(?:\\.|[^\\])*?"""|"(?:\\.|[^"\\\n])*"|//[^\n]*|/\*.*?\*/', cambia, s, flags=re.S)
+
+
+def clases(raiz):
+    """De cada clase de Swift, su madre, sus outlets y los selectores que ve un storyboard."""
+    salen = {}
+    for x in archivos(raiz, ".swift"):
+        s = sin_comentarios(leer(raiz, x), True)
+        for m in re.finditer(r"\b(class|extension)\s+([A-Z]\w*)\s*(?:<[^>{]*>)?\s*(?::\s*([\w.]+))?[^{;\n]*(?:\n[^{;]*)?\{", s):
+            i, hondo = m.end(), 1
+            while i < len(s) and hondo:
+                hondo += {"{": 1, "}": -1}.get(s[i], 0)
+                i += 1
+            cuerpo = s[m.end():i]
+            c = salen.setdefault(m.group(2), {"madre": None, "outlets": set(), "selectores": set()})
+            if m.group(1) == "class" and m.group(3):
+                c["madre"] = m.group(3)
+            c["outlets"] |= set(re.findall(r"@IBOutlet\b[^\n=]*?\bvar\s+(\w+)", cuerpo))
+            # los que UIKit pone por su nombre y no llevan @IBOutlet
+            c["outlets"] |= set(re.findall(r"@objc\b[^\n=]*?\bvar\s+(\w+)", cuerpo))
+            for f in re.finditer(r"@(?:IBAction|objc)(?:\(([\w:]+)\))?(?:\s+(?:@\w+|\w+))*?\s+func\s+(\w+)\s*\(([^)]*)\)", cuerpo):
+                c["selectores"].add(f.group(1) or selector(f.group(2), f.group(3)))
+    return salen
+
+
+def selector(nombre, parametros):
+    """Cómo se llama en Objective-C una función de Swift."""
+    partes = [p.strip().split(":")[0].split() for p in parametros.split(",") if ":" in p]
+    if not partes:
+        return nombre
+    primera = partes[0][0]
+    unido = nombre if primera == "_" else nombre + ("With" if not re.search(r"(With|For|From|At|In|By|On|To|Of)$", nombre) else "") + primera[0].upper() + primera[1:]
+    return unido + ":" + "".join(("" if p[0] == "_" else p[0]) + ":" for p in partes[1:])
+
+
+def tiene(todas, clase, que, donde):
+    """Si una clase, o las de las que viene, tiene ese outlet o ese selector. Nada si se sale de nuestro código sin encontrarlo."""
+    while clase in todas:
+        if que in todas[clase][donde]:
+            return True
+        clase = todas[clase]["madre"]
+    return False
+
+
+def storyboards(raiz):
+    todas, males = clases(raiz), []
+    for x in archivos(raiz, ".storyboard", ".xib"):
+        if x.endswith(SIN_USO):
+            continue
+        arbol = ET.parse(os.path.join(raiz, x))
+        por_id = {e.get("id"): e for e in arbol.iter() if e.get("id")}
+        for e in arbol.iter():
+            suya = e.get("customClass")
+            if suya and suya not in todas and e.get("customModuleProvider") == "target":
+                males.append(f"{x}: la clase {suya} no existe")
+            conexiones = e.find("connections")
+            for c in conexiones if conexiones is not None else ():
+                destino = c.get("destination")
+                if destino and destino not in por_id:
+                    males.append(f"{x}: {c.tag} {c.get('property') or c.get('selector') or c.get('id')} va a {destino}, que no está")
+                    continue
+                if c.tag in ("outlet", "outletCollection") and suya in todas:
+                    if c.get("property") not in DE_UIKIT and not tiene(todas, suya, c.get("property"), "outlets"):
+                        males.append(f"{x}: el outlet {c.get('property')} no está en {suya}")
+                elif c.tag == "action":
+                    d = por_id[destino].get("customClass") if destino else None
+                    if d in todas and not tiene(todas, d, c.get("selector"), "selectores"):
+                        males.append(f"{x}: la acción {c.get('selector')} no está en {d}")
+                elif c.tag == "segue" and c.get("unwindAction") and not any(c.get("unwindAction") in t["selectores"] for t in todas.values()):
+                    males.append(f"{x}: nadie tiene {c.get('unwindAction')}")
+    return males
+
+
+def prohibido(raiz):
+    males = []
+    for x in archivos(raiz, ".swift", ".m", ".h", ".storyboard", ".xib", ".strings", ".json", ".plist", ".pbxproj", ".xcconfig", ".md"):
+        s = leer(raiz, x)
+        for patron, donde_si in PROHIBIDO.items():
+            if x not in donde_si and re.search(patron, s):
+                males.append(f"{x}:{s[:re.search(patron, s).start()].count(chr(10)) + 1}: {re.search(patron, s).group()}")
+    return males
+
+
+def registros(raiz):
+    males = []
+    for x in archivos(raiz, ".swift"):
+        enlaces = x.startswith(("SideStore/DeepLinks/", "AltStore/SceneDelegate.swift"))
+        for n, r in enumerate(sin_comentarios(leer(raiz, x)).split("\n"), 1):
+            m = re.search(r"\b(?:debugLog|verboseLog|print|NSLog)\(", r)
+            if not m:
+                continue
+            sueltos = re.findall(r"\\\((?:\w+[?!]?\.)*((?:" + SECRETOS + r")(?:\.absoluteString)?)(?: \?\? \"\w*\")?\)", r[m.start():])
+            sueltos += re.findall(r"\\\(([\w.?!]*(?:absoluteString|\burl|URL))\)", r[m.start():]) if enlaces else []
+            males += [f"{x}:{n}: {t} va entero al registro (Tapar)" for t in sorted(set(sueltos))]
+    return males
+
+
+def portapapeles(raiz):
+    return [f"{x}:{n}: copia un secreto al portapapeles de todos los aparatos (Secreto.copiar)" for x in archivos(raiz, ".swift")
+            for n, r in enumerate(sin_comentarios(leer(raiz, x)).split("\n"), 1) if re.search(COPIAR_SECRETO, r)]
+
+
+def textos_repetidos(raiz):
+    males = []
+    for x in archivos(raiz, ".strings"):
+        vistas = set()
+        for m in re.finditer(r'^\s*("(?:\\.|[^"\\])*")\s*=', leer(raiz, x), re.M):
+            if m.group(1) in vistas:
+                males.append(f"{x}: {m.group(1)[:90]} está dos veces")
+            vistas.add(m.group(1))
+    return males
+
+
+REVISIONES = {
+    "las acciones y los outlets de las pantallas existen": storyboards,
+    "no queda nada para saltarse el tope de apps ni fuentes de jailbreak": prohibido,
+    "al registro no va ningún secreto entero": registros,
+    "los secretos no van al portapapeles compartido": portapapeles,
+    "no hay textos repetidos": textos_repetidos,
+}
+
+
+def main(raiz):
+    mal = False
+    for que, revision in REVISIONES.items():
+        males = revision(raiz)
+        print(("FALLA  " if males else "bien   ") + que)
+        for x in males:
+            print("       " + x)
+        mal = mal or bool(males)
+    return 1 if mal else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1] if len(sys.argv) > 1 else os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))

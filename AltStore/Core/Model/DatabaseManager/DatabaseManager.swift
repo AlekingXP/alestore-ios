@@ -327,30 +327,19 @@ public class DatabaseManager: @unchecked Sendable
             
             installedApp.appExtensions = installedExtensions
             
-            let bundleURL = Bundle.Info.activeBundleURL
-            let altstoreAppID = StoreApp.altstoreAppID
-            let extensionBundleIDMap = installedExtensions.reduce(into: [String: String]()) { dict, ext in
+            let ids = installedExtensions.reduce(into: [localAppBundle.bundleIdentifier: StoreApp.altstoreAppID]) { dict, ext in
                 dict[ext.resignedBundleIdentifier] = ext.bundleIdentifier
             }
-            
-            FileManager.default.prepareTemporaryURL { temporaryFileURL in
-                do {
-                    try FileManager.default.copyItem(at: bundleURL, to: temporaryFileURL)
-                    
-                    guard let tempAppBundle = ALTApplication(fileURL: temporaryFileURL) else { throw ALTError(.invalidApp) }
-                    try tempAppBundle.updateInfoPlist(with: [kCFBundleIdentifierKey as String: altstoreAppID])
-                    
-                    for appExtension in tempAppBundle.appExtensions {
-                        guard let originalBundleID = extensionBundleIDMap[appExtension.bundleIdentifier] else { throw ALTError(.invalidApp) }
-                        try appExtension.updateInfoPlist(with: [kCFBundleIdentifierKey as String: originalBundleID])
-                    }
-                    
-                    let (signature, _) = try CacheAppOperation.cachePayload(for: temporaryFileURL)
-                    installedApp.appBundleFingerprint = signature
-                } catch {
-                    debugLog("Failed to cache SideStore app bundle: \(error)")
-                }
+            do {
+                installedApp.appBundleFingerprint = try CacheAppOperation.guardarAleStore(Bundle.Info.activeBundleURL, ids: ids)
+            } catch {
+                debugLog("Failed to cache SideStore app bundle: \(error)")
             }
+            // aquí y no después: mientras la base arranca, nadie más mira ni borra las copias guardadas
+            let viejas = MaintenanceManager.shared.faltaLimpiarCopias ? CacheAppOperation.quitarLlaves(deLasCopiasDe: InstalledApp.all(in: context)) : []
+            
+            // el tope lo dice la cuenta, no lo que dejara guardado una versión de antes
+            if let team = self.activeTeam(in: context) { UserDefaults.standard.activeAppsLimit = LimitesDeCuenta.de(gratuita: team.type == .free).appsActivas }
             
             let cachedRefreshedDate = installedApp.refreshedDate
             let cachedExpirationDate = installedApp.expirationDate
@@ -369,6 +358,7 @@ public class DatabaseManager: @unchecked Sendable
             }
             
             try context.save()
+            viejas.forEach { try? FileManager.default.removeItem(at: $0) }
         }
         
         await self.updateFeaturedSortIDs()

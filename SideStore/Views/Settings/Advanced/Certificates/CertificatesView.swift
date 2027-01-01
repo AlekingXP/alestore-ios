@@ -14,7 +14,8 @@ struct CertificatesView: View {
     weak var presentingViewController: UIViewController?
     
     @StateObject private var viewModel = CertificatesViewModel()
-    
+    @StateObject private var llaves = LlavesRepartidas()
+
     private var allowedImportTypes: [UTType] {
         ["p12", "pfx", "pkcs12", "der", "cer", "crt", "pem"].compactMap { UTType(filenameExtension: $0) }
     }
@@ -33,6 +34,7 @@ struct CertificatesView: View {
     @State private var hasCopiedActiveSerial      = false
     
     @State private var exportPasswordInput   = ""
+    @State private var exportPasswordAgain   = ""
     @State private var fileImportMode: FileImportMode       = .certificate
     @State private var keyTextImportItem: KeyTextImportItem? = nil
     @State private var privateKeyTextInput   = ""
@@ -53,6 +55,7 @@ struct CertificatesView: View {
                     hasCopiedActiveSerial: $hasCopiedActiveSerial,
                     onDeactivate: { showDeactivateConfirmation = true }
                 )
+                LlavesRepartidasView(llaves: llaves, presentingViewController: presentingViewController)
                 CertificatesListView(
                     viewModel: viewModel,
                     onRowTap:     { pushDetailView(for: $0) },
@@ -60,6 +63,7 @@ struct CertificatesView: View {
                     onExportP12:  { cert in
                         certificateToExport = cert
                         exportPasswordInput = ""
+                        exportPasswordAgain = ""
                         showExportPasswordPrompt = true
                     },
                     onClearKey:   { cert in
@@ -109,6 +113,7 @@ struct CertificatesView: View {
                 }
             }
             .onAppear {
+                llaves.mirar()
                 guard !hasInitialLoaded else { return }
                 hasInitialLoaded = true
                 viewModel.loadCertificates(presentingViewController: nil)
@@ -192,14 +197,11 @@ struct CertificatesView: View {
         }
         .alert("Export Certificate Password", isPresented: $showExportPasswordPrompt) {
             SecureField("Password", text: $exportPasswordInput)
-            SwiftUI.Button("Export") {
-                if let cert = certificateToExport, let signable = viewModel.getSignableCertificate(for: cert.serialNumber) {
-                    CertificateExporter.shareP12(signable, password: exportPasswordInput, onShare: { viewModel.shareURL = $0 }) { viewModel.errorMessage = $0 }
-                }
-            }
+            SecureField("Repeat the password", text: $exportPasswordAgain)
+            SwiftUI.Button("Export") { exportP12() }
             SwiftUI.Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Set a password to encrypt the exported .p12 certificate file.")
+            Text("The .p12 file carries your private key. Only this password protects it: use at least 8 characters.")
         }
         .alert("Clear Private Key", isPresented: $showClearKeyConfirmation) {
             if let cert = certificateToClearKeyFor {
@@ -256,7 +258,11 @@ struct CertificatesView: View {
         }
         .sheet(isPresented: Binding<Bool>(
             get: { viewModel.shareURL != nil },
-            set: { if !$0 { viewModel.shareURL = nil } }
+            set: {
+                guard !$0 else { return }
+                ArchivoParaCompartir.borrar(viewModel.shareURL)
+                viewModel.shareURL = nil
+            }
         )) {
             if let url = viewModel.shareURL {
                 ActivityViewController(activityItems: [url])
@@ -264,6 +270,21 @@ struct CertificatesView: View {
         }
     }
     
+    private func exportP12() {
+        // el aviso de la clave se está cerrando: otro en este momento no saldría
+        func avisar(_ texto: String) { DispatchQueue.main.async { viewModel.errorMessage = texto } }
+        guard let cert = certificateToExport, let signable = viewModel.getSignableCertificate(for: cert.serialNumber) else {
+            avisar(NSLocalizedString("AleStore does not have the private key of this certificate.", comment: ""))
+            return
+        }
+        if let pega = RespaldoDeCuenta.pega(clave: exportPasswordInput, otraVez: exportPasswordAgain, laDeApple: AuthManager.shared.password) {
+            avisar(pega.explicada)
+            return
+        }
+        CertificateExporter.shareP12(signable, password: exportPasswordInput, onShare: { viewModel.shareURL = $0 }) { viewModel.errorMessage = $0 }
+        (exportPasswordInput, exportPasswordAgain) = ("", "")
+    }
+
     private func pushDetailView(for cert: ALTX509Certificate) {
         let metadata = DeveloperPortalMetadata(
             identifier: cert.identifier,

@@ -170,10 +170,8 @@ class AnisetteDataViewModel: ObservableObject {
     
     func exportJSON() async -> URL? {
         guard let data = await AnisetteConfigManager.shared.exportConfigData() else { return nil }
-        let tempURL = FileManager.default.temporaryDirectory.appendingPathComponent("anisette-config.json")
         do {
-            try data.write(to: tempURL, options: .atomic)
-            return tempURL
+            return try ArchivoParaCompartir.crear(data, nombre: "anisette-config.json")
         } catch {
             showToast(text: "Export Failed", error: error)
             return nil
@@ -500,15 +498,14 @@ struct AnisetteDataView: View {
                                     HStack {
                                         Text("Server: \(URL(string: UserDefaults.standard.menuAnisetteURL)?.host ?? "Active Server")")
                                             .font(.caption)
-                                            .foregroundColor(Color.white.opacity(0.6))
+                                            .foregroundColor(Color.white.opacity(0.85))
                                         Spacer()
                                         SwiftUI.Button {
-                                            #if !os(tvOS)
-                                            UIPasteboard.general.string = viewModel.serverReturnedHeadersJSON
-                                            #endif
-                                            withAnimation { isCopiedServer = true }
-                                            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
-                                                withAnimation { isCopiedServer = false }
+                                            Secreto.preguntarYCopiar(viewModel.serverReturnedHeadersJSON, NSLocalizedString("These headers identify your device to Apple and carry a one-time password.", comment: "")) {
+                                                withAnimation { isCopiedServer = true }
+                                                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                                                    withAnimation { isCopiedServer = false }
+                                                }
                                             }
                                         } label: {
                                             HStack(spacing: 4) {
@@ -612,7 +609,7 @@ struct AnisetteDataView: View {
                                 Spacer()
                                 Image(systemName: "chevron.right")
                                     .font(.system(size: 14, weight: .semibold))
-                                    .foregroundColor(Color.white.opacity(0.4))
+                                    .foregroundColor(Color.white.opacity(0.7))
                             }
                             .padding(.horizontal, 16)
                             .frame(height: 50)
@@ -634,7 +631,7 @@ struct AnisetteDataView: View {
                                 Spacer()
                                 Image(systemName: "chevron.right")
                                     .font(.system(size: 14, weight: .semibold))
-                                    .foregroundColor(Color.white.opacity(0.4))
+                                    .foregroundColor(Color.white.opacity(0.7))
                             }
                             .padding(.horizontal, 16)
                             .frame(height: 50)
@@ -674,6 +671,7 @@ struct AnisetteDataView: View {
             .padding(.bottom, 32)
         }
         .background(Color(uiColor: .settingsBackground).ignoresSafeArea())
+        .tapadoAlSalir()
         .navigationTitle("Client Config")
         #if !os(tvOS)
         .navigationBarTitleDisplayMode(.inline)
@@ -708,7 +706,11 @@ struct AnisetteDataView: View {
         #endif
         .sheet(isPresented: Binding<Bool>(
             get: { exportURL != nil },
-            set: { if !$0 { exportURL = nil } }
+            set: {
+                guard !$0 else { return }
+                ArchivoParaCompartir.borrar(exportURL)
+                exportURL = nil
+            }
         )) {
             if let url = exportURL {
                 ActivityViewController(activityItems: [url])
@@ -719,7 +721,7 @@ struct AnisetteDataView: View {
     private func sectionHeader(_ title: String) -> some View {
         Text(title)
             .font(.system(size: 13, weight: .semibold))
-            .foregroundColor(Color.white.opacity(0.6))
+            .foregroundColor(Color.white.opacity(0.85))
             .padding(.horizontal, 16)
     }
     
@@ -739,7 +741,7 @@ struct AnisetteDataView: View {
                 Spacer()
                 Text(headerKey)
                     .font(.system(size: 11, design: .monospaced))
-                    .foregroundColor(Color.white.opacity(0.45))
+                    .foregroundColor(Color.white.opacity(0.85))
             }
             
             if isMultiline {
@@ -784,11 +786,11 @@ struct AnisetteDataView: View {
                     Spacer()
                     Text(headerKey)
                         .font(.system(size: 11, design: .monospaced))
-                        .foregroundColor(Color.white.opacity(0.45))
+                        .foregroundColor(Color.white.opacity(0.85))
                 }
                 Text(subtitle)
                     .font(.system(size: 12))
-                    .foregroundColor(Color.white.opacity(0.55))
+                    .foregroundColor(Color.white.opacity(0.85))
             }
         }
         .padding(.horizontal, 16)

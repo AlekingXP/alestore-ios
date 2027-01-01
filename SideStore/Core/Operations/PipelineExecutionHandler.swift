@@ -44,6 +44,8 @@ protocol PreflightChecksHandler: AnyObject, Sendable {
     func resolveBundleIDMismatch(targetID: String, activeEffectiveID: String) async -> Bool
     /// Nil when there is nobody to ask.
     func resolveSourceMismatch(sourceID: String, packageID: String, appName: String) async -> SourceMismatchDecision?
+    /// ¿Quiere la persona poner en lugar de AleStore un archivo que no viene de donde se publica? Sin nadie a quien preguntar, no.
+    func confirmarAleStore(version: String, huella: String?) async -> Bool
     var isResignActive: Bool { get }
 }
 

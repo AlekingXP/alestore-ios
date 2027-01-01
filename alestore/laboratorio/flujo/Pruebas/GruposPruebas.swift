@@ -180,8 +180,10 @@ import Testing
     {
         let m = try Mundo()
         let grupo = [Firma.grupos: [self.suyo]]
+        // sin nadie a quien preguntar si se instala sin ella, no se instala
+        m.quitaLoQueNoSirve = nil
         #expect(await self.codigo(m, .install(try m.app("com.ejemplo.d", grupo, [".widget": grupo], ids: [".widget": "com.otra.widget"]))) == "IPA-002")
-        #expect(m.telefono.intentos == 0)
+        #expect(m.telefono.intentos == 0 && m.portal.pedidos().isEmpty)
         try await m.hacer(.install(m.app("com.ejemplo.d", grupo, [".widget": grupo], ids: [".widget": "com.Ejemplo.D.widget"])))
         try m.telefono.escribir(2, desde: self.id)
         #expect(m.telefono.leen(self.id) == [2])

@@ -144,7 +144,7 @@ final class WirelessPairViewModel: ObservableObject {
         }
         
         wirelessPairing.onPinReceived = { [weak self] (pin: String) in
-            debugLog("[WirelessPairViewModel] onPinReceived callback received: pin='\(pin)'")
+            debugLog("[WirelessPairViewModel] onPinReceived callback received")
             Task { @MainActor in
                 guard let self = self else { return }
                 self.pinCode = pin
@@ -169,7 +169,7 @@ final class WirelessPairViewModel: ObservableObject {
     func submitEnteredPin() {
         let pin = enteredPin.trimmingCharacters(in: .whitespacesAndNewlines)
         let finalPin = pin.isEmpty ? "000000" : pin
-        debugLog("[WirelessPairViewModel] submitEnteredPin() sending PIN '\(finalPin)' to gateway")
+        debugLog("[WirelessPairViewModel] submitEnteredPin() sending the PIN to gateway")
         pinPromptCallback?(finalPin)
         pinPromptCallback = nil
         isPinPromptPresented = false
@@ -484,9 +484,36 @@ final class WirelessPairViewModel: ObservableObject {
         }
     }
     
+    /// El archivo que sale lleva una llave privada: va a una carpeta de un solo uso, y de ahí a donde diga la persona.
+    private var carpeta: URL?
+    
+    private func carpetaNueva() -> String {
+        vaciarCarpeta()
+        carpeta = try? ArchivoParaCompartir.carpeta()
+        return (carpeta ?? FileManager.default.temporaryDirectory).path
+    }
+    
+    private func vaciarCarpeta() {
+        if let carpeta { try? FileManager.default.removeItem(at: carpeta) }
+        carpeta = nil
+    }
+    
+    func cerrarHoja() {
+        shareSheetURL = nil
+        vaciarCarpeta()
+    }
+    
+    private func emparejado(_ device: MinimuxerPairedDevice) {
+        pairedDevice = device
+        statusText = NSLocalizedString("Paired", comment: "")
+        subStatusText = String(format: NSLocalizedString("%@ is paired. Save or send its pairing file now: AleStore does not keep a copy.", comment: ""), device.name)
+        shareSheetURL = URL(fileURLWithPath: device.pairingFilePath)
+        isShareSheetPresented = true
+    }
+    
     func startPairing() {
-        let docsPath = FileManager.default.documentsDirectory.path
-        debugLog("[WirelessPairViewModel] startPairing() starting advertisement with base path: '\(docsPath)'")
+        let outPath = carpetaNueva()
+        debugLog("[WirelessPairViewModel] startPairing() starting advertisement")
         isAdvertising = true
         pinCode = nil
         errorMessage = nil
@@ -496,7 +523,7 @@ final class WirelessPairViewModel: ObservableObject {
         subStatusText = "Open Remote Pairing on your Apple TV / Vision Pro / host device to discover this server."
         
         wirelessPairing.start(
-            outPath: docsPath,
+            outPath: outPath,
             resolveFileName: { name, model in
                 Self.pairingFileName(for: name, model: model)
             }
@@ -513,13 +540,10 @@ final class WirelessPairViewModel: ObservableObject {
                 switch result {
                 case .success(let device):
                     debugLog("[WirelessPairViewModel] startPairing() SUCCESS with device: name='\(device.name)', model='\(device.model)'")
-                    self.pairedDevice = device
-                    self.statusText = "Success!"
-                    self.subStatusText = "Successfully paired with \(device.name) (\(device.model))!\nPairing file saved to documents."
-                    self.shareSheetURL = URL(fileURLWithPath: device.pairingFilePath)
-                    self.isShareSheetPresented = true
+                    self.emparejado(device)
                 case .failure(let error):
                     debugLog("[WirelessPairViewModel] startPairing() FAILURE: error='\(error.localizedDescription)'")
+                    self.vaciarCarpeta()
                     self.errorMessage = error.localizedDescription
                     self.statusText = "Pairing Failed"
                     self.subStatusText = "An error occurred during pairing."
@@ -531,6 +555,7 @@ final class WirelessPairViewModel: ObservableObject {
     func stopPairing() {
         debugLog("[WirelessPairViewModel] stopPairing() stopping advertisement and tearing down session")
         wirelessPairing.stop()
+        if !isShareSheetPresented { vaciarCarpeta() }
         
         isAdvertising = false
         statusText = "Ready to pair"
@@ -547,8 +572,8 @@ final class WirelessPairViewModel: ObservableObject {
         targetName: String? = nil,
         completion: ((Result<MinimuxerPairedDevice, Swift.Error>) -> Void)? = nil
     ) {
-        let docsPath = FileManager.default.documentsDirectory.path
-        debugLog("[WirelessPairViewModel] triggerPairing() initiating handshake to \(targetIp):\(targetPort), base path: '\(docsPath)'")
+        let outPath = carpetaNueva()
+        debugLog("[WirelessPairViewModel] triggerPairing() initiating handshake to \(targetIp):\(targetPort)")
         isAdvertising = true
         pinCode = nil
         errorMessage = nil
@@ -560,7 +585,7 @@ final class WirelessPairViewModel: ObservableObject {
         wirelessPairing.trigger(
             targetIp: targetIp,
             targetPort: targetPort,
-            outPath: docsPath,
+            outPath: outPath,
             resolveFileName: { name, model in
                 Self.pairingFileName(for: name.isEmpty ? targetName : name, model: model)
             }
@@ -576,13 +601,10 @@ final class WirelessPairViewModel: ObservableObject {
                 switch result {
                 case .success(let device):
                     debugLog("[WirelessPairViewModel] triggerPairing() SUCCESS with device: name='\(device.name)', model='\(device.model)'")
-                    self.pairedDevice = device
-                    self.statusText = "Success!"
-                    self.subStatusText = "Successfully paired with \(device.name) (\(device.model))!\nPairing file saved to documents."
-                    self.shareSheetURL = URL(fileURLWithPath: device.pairingFilePath)
-                    self.isShareSheetPresented = true
+                    self.emparejado(device)
                 case .failure(let error):
                     debugLog("[WirelessPairViewModel] triggerPairing() FAILURE: error='\(error.localizedDescription)'")
+                    self.vaciarCarpeta()
                     self.errorMessage = error.localizedDescription
                     self.statusText = "Pairing Failed"
                     self.subStatusText = "An error occurred during pairing: \(error.localizedDescription)"
@@ -609,9 +631,4 @@ final class WirelessPairViewModel: ObservableObject {
         return AppConstants.Minimuxer.defaultRPPairingFileName
     }
 
-    private func pairingFilePath(for deviceName: String? = nil, model: String? = nil) -> String {
-        let docs = FileManager.default.documentsDirectory
-        let fileName = Self.pairingFileName(for: deviceName, model: model)
-        return docs.appendingPathComponent(fileName).path
-    }
 }

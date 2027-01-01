@@ -1299,8 +1299,8 @@ private extension MyAppsViewController
     
     @objc func presentInactiveAppsAlert()
     {
-        var message: String
-        
+        let message: String
+
         if UserDefaults.standard.activeAppLimitIncludesExtensions
         {
             message = NSLocalizedString("Non-developer Apple IDs are limited to 3 apps and app extensions. Inactive apps don't count towards your total, but cannot be opened until activated.", comment: "")
@@ -1308,12 +1308,6 @@ private extension MyAppsViewController
         else
         {
             message = NSLocalizedString("Non-developer Apple IDs are limited to 3 apps. Inactive apps are backed up and uninstalled so they don't count towards your total, but will be reinstalled with all their data when activated again.", comment: "")
-            
-            if UserDefaults.standard.isAppLimitDisabled
-            {
-                message += "\n\n"
-                message += NSLocalizedString("If you're using the MacDirtyCow exploit to remove the 3-app limit, you can install up to 10 apps and app extensions instead.", comment: "")
-            }
         }
                 
         let alertController = UIAlertController(title: NSLocalizedString("What are inactive apps?", comment: ""), message: message, preferredStyle: .alert)
@@ -1544,7 +1538,7 @@ private extension MyAppsViewController
                 }
             }
                     
-            if !UserDefaults.standard.isAppLimitDisabled && UserDefaults.standard.activeAppsLimit != nil
+            if UserDefaults.standard.activeAppsLimit != nil
             {
                 self.promptToDeactivateApp(for: installedApp) { result in
                     installedApp.managedObjectContext?.perform {
@@ -2244,7 +2238,7 @@ extension MyAppsViewController
             UIView.performWithoutAnimation {
                 headerView.applyHorizontalMargins(from: self.view)
                 
-                if UserDefaults.standard.activeAppsLimit == nil || UserDefaults.standard.isAppLimitDisabled
+                if UserDefaults.standard.activeAppsLimit == nil
                 {
                     headerView.textLabel.text = NSLocalizedString("Installed", comment: "")
                 }
@@ -2303,8 +2297,7 @@ extension MyAppsViewController
                 guard let managedTeam = Team.first(satisfying: NSPredicate(format: "%K == %@", #keyPath(Team.identifier), team.identifier), in: DatabaseManager.shared.viewContext) else { return footerView }
                 let registeredAppIDs = managedTeam.appIDs.count
                 
-                let maximumAppIDCount = 10
-                let remainingAppIDs = maximumAppIDCount - registeredAppIDs
+                let remainingAppIDs = Team.maximumFreeAppIDs - registeredAppIDs
                 
                 if remainingAppIDs == 1
                 {
@@ -2836,7 +2829,6 @@ extension MyAppsViewController: UICollectionViewDropDelegate
     func collectionView(_ collectionView: UICollectionView, dropSessionDidUpdate session: UIDropSession, withDestinationIndexPath destinationIndexPath: IndexPath?) -> UICollectionViewDropProposal
     {
         guard
-            !UserDefaults.standard.isAppLimitDisabled,
             let activeAppsLimit = UserDefaults.standard.activeAppsLimit,
             let installedApp = session.items.first?.localObject as? InstalledApp
         else { return UICollectionViewDropProposal(operation: .cancel) }

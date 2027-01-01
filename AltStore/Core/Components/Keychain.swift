@@ -7,8 +7,30 @@
 //
 
 import Foundation
+import Security
 private import KeychainAccess
 import SideSign
+
+/// Un llavero de KeychainAccess visto desde la mudanza (SideStore/Core/Firma/CajaDeSecretos.swift).
+private struct Llavero: CajaDeSecretos
+{
+    let suyo: KeychainAccess.Keychain
+    
+    func nombres() throws -> [String]
+    {
+        // `allKeys` de KeychainAccess contesta una lista vacía cuando el llavero falla, y aquí sería dar por mudado lo que no se pudo leer
+        let pide: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: self.suyo.service,
+                                   kSecAttrSynchronizable as String: kSecAttrSynchronizableAny, kSecMatchLimit as String: kSecMatchLimitAll, kSecReturnAttributes as String: true]
+        var sale: CFTypeRef?
+        let estado = SecItemCopyMatching(pide as CFDictionary, &sale)
+        if estado == errSecItemNotFound { return [] }
+        guard estado == errSecSuccess, let todos = sale as? [[String: Any]] else { throw NSError(domain: NSOSStatusErrorDomain, code: Int(estado)) }
+        return todos.compactMap { $0[kSecAttrAccount as String] as? String }
+    }
+    
+    func leer(_ nombre: String) throws -> Data? { try self.suyo.getData(nombre) }
+    func poner(_ datos: Data, _ nombre: String) throws { try self.suyo.set(datos, key: nombre) }
+}
 
 @propertyWrapper
 public struct KeychainItem<Value>
@@ -44,9 +66,29 @@ public class Keychain
 {
     public static let shared = Keychain()
     
-    fileprivate let keychain = KeychainAccess.Keychain(service: Bundle.Info.appbundleIdentifier)
-                                            .accessibility(.afterFirstUnlock)
-                                            .synchronizable(true)
+    /// La clave de Apple, los tokens, la llave de firma y la identidad del aparato se quedan en él: ni iCloud ni las copias de seguridad se las llevan.
+    private let deEsteAparato = KeychainAccess.Keychain(service: Bundle.Info.appbundleIdentifier + ".aparato")
+                                              .accessibility(.afterFirstUnlockThisDeviceOnly)
+                                              .synchronizable(false)
+    
+    /// Donde los guardaba la 0.1.7: el llavero que iCloud reparte entre todos los aparatos de la persona.
+    private let deICloud = KeychainAccess.Keychain(service: Bundle.Info.appbundleIdentifier)
+                                         .accessibility(.afterFirstUnlock)
+                                         .synchronizable(true)
+    
+    private let candado = NSLock()
+    private var mudado = false
+    
+    /// Lo primero, la mudanza. Si no se pudo (el iPhone recién encendido y sin desbloquear), se vuelve a intentar la próxima vez que haga falta algo.
+    fileprivate var keychain: KeychainAccess.Keychain
+    {
+        self.candado.withLock {
+            guard !self.mudado else { return }
+            self.mudado = MudanzaDeSecretos.hacer(de: Llavero(suyo: self.deICloud), a: Llavero(suyo: self.deEsteAparato))
+            debugLog("[Keychain] Mudanza al llavero de este aparato: \(self.mudado ? "hecha" : "pendiente").")
+        }
+        return self.deEsteAparato
+    }
     
     @KeychainItem(key: "appleIDEmailAddress")
     public var appleIDEmailAddress: String?
@@ -100,6 +142,31 @@ public class Keychain
                 try? self.keychain.remove("importedCert_" + serial)
             }
         }
+    }
+    
+    /// El correo, el nombre del aparato y el dato con que Apple apunta quién pidió un certificado.
+    public subscript(certificateMetadata serial: String) -> [String: String]? {
+        get { (try? self.keychain.getData("certMetadata_" + serial)).flatMap { try? JSONDecoder().decode([String: String].self, from: $0) } }
+        set {
+            if let data = newValue.flatMap({ try? JSONEncoder().encode($0) }) {
+                try? self.keychain.set(data, key: "certMetadata_" + serial)
+            } else {
+                try? self.keychain.remove("certMetadata_" + serial)
+            }
+        }
+    }
+    
+    // MARK: - Lo que quedó en iCloud
+    
+    /// ¿Sigue en iCloud lo que guardaban las versiones de antes? AleStore ya no lo usa, pero está en todos los aparatos de la persona.
+    public var hayEnICloud: Bool { (try? Llavero(suyo: self.deICloud).nombres())?.isEmpty == false }
+    
+    /// Lo borra en todos los aparatos: solo si la persona lo pide sabiéndolo. Nada antes de que lo de este esté a salvo.
+    public func borrarDeICloud() throws
+    {
+        _ = self.keychain
+        guard self.candado.withLock({ self.mudado }) else { throw OperationError.invalidParameters("The keychain is locked.") }
+        try self.deICloud.removeAll()
     }
     
     private init()
@@ -175,7 +242,12 @@ public class Keychain
     public func clearAll()
     {
         debugLog("[Keychain] Clearing all Keychain items related to this instance...")
-        try? self.keychain.removeAll()
+        self.candado.withLock {
+            try? self.deEsteAparato.removeAll()
+            // lo de iCloud es de todos sus aparatos y no se toca. Con esta marca, tampoco vuelve
+            try? self.deEsteAparato.set("1", key: MudanzaDeSecretos.marca)
+            self.mudado = true
+        }
         debugLog("[Keychain] All Keychain items cleared.")
     }
 }

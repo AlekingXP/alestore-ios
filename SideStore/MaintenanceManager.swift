@@ -14,7 +14,7 @@ public final class MaintenanceManager {
     public static let shared = MaintenanceManager()
 
     // Increment this counter whenever you want to trigger another maintenance pass in future updates
-    public static let currentMaintenanceCounter = 7
+    public static let currentMaintenanceCounter = 8
 
     public static let maintenanceCounterFileName = ".maintenance_counter"
 
@@ -49,7 +49,14 @@ public final class MaintenanceManager {
 
     private init() {}
 
+    /// Las copias guardadas por la 0.1.7 y antes pueden llevar llaves dentro. Las limpia DatabaseManager al arrancar.
+    var faltaLimpiarCopias: Bool { completedCounter < 8 }
+
     public func performDatabaseMigrationIfNeeded() async {
+        // en cada arranque, y antes de que nadie use la carpeta temporal
+        let restos = ArchivoParaCompartir.vaciarTemporales()
+        if !restos.isEmpty { debugLog("[MaintenanceManager] Removed \(restos.count) leftover(s) from the temporary folder.") }
+
         let current = completedCounter
         guard current < Self.currentMaintenanceCounter else { return }
 
@@ -86,7 +93,9 @@ public final class MaintenanceManager {
                 AnisetteConfigManager.shared.resetToDefaults()
                 SideSignConfigManager.shared.resetToDefaults()
             case 7:
-                await migratePairingFiles()
+                PairingFileManager.shared.migratePairingFilesIfNeeded()
+            case 8:
+                quitarLoDeAntes()
             default:
                 break
             }
@@ -214,30 +223,29 @@ private extension MaintenanceManager {
         }
     }
 
-    func migratePairingFiles() async {
-        let fileManager = FileManager.default
-        let lockdownURL = fileManager.documentsDirectory.appendingPathComponent(AppConstants.Pairing.lockdownPairingFileName)
-        let remoteURL = fileManager.documentsDirectory.appendingPathComponent(AppConstants.Pairing.remotePairingFileName)
+    /// AleStore 0.1.8. Lo que dejaron las versiones de antes: los registros a la vista en Archivos, con llaves y emparejamientos enteros, y los ajustes con que
+    /// se dejaba de contar el tope de apps de la cuenta. No toca ninguna app instalada.
+    func quitarLoDeAntes() {
+        try? FileManager.default.removeItem(at: ConsoleLog.directorioDeAntes)
+        for clave in ["isAppLimitDisabled", "isCowExploitSupported", "patchedApps"] { UserDefaults.standard.removeObject(forKey: clave) }
+    }
+}
 
-        let legacyURL = fileManager.documentsDirectory.appendingPathComponent(AppConstants.Pairing.legacyPairingFileName)
-        guard fileManager.fileExists(atPath: legacyURL.path),
-              let content = try? String(contentsOf: legacyURL), !content.isEmpty else 
-        { 
-            return 
-        }
-
-        let remoteRP = try? PairingFileManager.shared.parse(content: content, preferred: .rppairing)
-        let lockdown = try? PairingFileManager.shared.parse(content: content, preferred: .lockdown)
-        if remoteRP != nil && !fileManager.fileExists(atPath: remoteURL.path) {
-            try? content.write(to: remoteURL, atomically: true, encoding: .utf8)
-            debugLog("[MaintenanceManager] Migrated remote pairing file to '\(remoteURL.path)'.")
-        }
-        if lockdown != nil && !fileManager.fileExists(atPath: lockdownURL.path) {
-            try? content.write(to: lockdownURL, atomically: true, encoding: .utf8)
-            debugLog("[MaintenanceManager] Migrated lockdown pairing file to '\(lockdownURL.path)'.")
-        }
-
-        try? fileManager.removeItem(at: legacyURL)
-        debugLog("[MaintenanceManager] Removed legacy pairing file '\(legacyURL.path)'.")
+extension MaintenanceManager {
+    /// Quien viene de la 0.1.7 puede tener más apps activas de las que su cuenta admite. Se le dice una vez, y otra solo si sobran más. Elige la persona: aquí no
+    /// se desactiva nada.
+    @MainActor
+    func avisoDeApps() -> (titulo: String, mensaje: String)? {
+        let clave = "avisadasDeMas"
+        guard let team = DatabaseManager.shared.activeTeam(in: DatabaseManager.shared.viewContext) else { return nil }
+        let limites = LimitesDeCuenta.de(gratuita: team.type == .free)
+        let ocupan = InstalledApp.fetchActiveApps(in: DatabaseManager.shared.viewContext).filter { $0.team?.type == .free }.map(\.requiredActiveSlots).reduce(0, +)
+        let sobran = limites.sobran(ocupan: ocupan), dicho = UserDefaults.standard.integer(forKey: clave)
+        UserDefaults.standard.set(sobran, forKey: clave)
+        guard let tope = limites.appsActivas, sobran > dicho else { return nil }
+        return (
+            String(format: NSLocalizedString("You have %1$d active apps, and your account allows %2$d", comment: ""), ocupan, tope),
+            NSLocalizedString("AleStore 0.1.7 did not always count them. iOS may refuse to install or refresh the ones over the limit. In My Apps you can choose which ones to deactivate: AleStore backs them up first, and they come back with their data when you activate them again. Nothing is deactivated on its own.", comment: "")
+        )
     }
 }

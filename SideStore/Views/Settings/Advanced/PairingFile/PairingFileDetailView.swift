@@ -24,6 +24,7 @@ struct PairingFileDetailView: View {
     @State private var showingInvalidPlistAlert = false
     @State private var invalidPlistMessage = ""
     @State private var hasCopiedContent = false
+    @State private var isRevealed = false
 
     init(mode: PairingProtocol) {
         self.mode = mode
@@ -87,6 +88,7 @@ struct PairingFileDetailView: View {
             .padding(.bottom, 32)
         }
         .background(Color(uiColor: .settingsBackground).ignoresSafeArea())
+        .tapadoAlSalir()
         .navigationTitle(titleText)
         #if !os(tvOS)
         .navigationBarTitleDisplayMode(.inline)
@@ -105,10 +107,11 @@ struct PairingFileDetailView: View {
                 } else {
                     if !rawContent.isEmpty {
                         SwiftUI.Button {
-                            UIPasteboard.general.string = rawContent
-                            hasCopiedContent = true
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
-                                hasCopiedContent = false
+                            Secreto.preguntarYCopiar(rawContent, NSLocalizedString("With this file, a computer on your network can manage this iPhone as if you had trusted it.", comment: "")) {
+                                hasCopiedContent = true
+                                DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                                    hasCopiedContent = false
+                                }
                             }
                         } label: {
                             Image(systemName: hasCopiedContent ? "checkmark" : "doc.on.doc")
@@ -133,7 +136,7 @@ struct PairingFileDetailView: View {
         VStack(alignment: .leading, spacing: 8) {
             Text("FILE INFORMATION")
                 .font(.system(size: 13, weight: .semibold))
-                .foregroundColor(Color.white.opacity(0.6))
+                .foregroundColor(Color.white.opacity(0.8))
                 .padding(.horizontal, 4)
 
             VStack(spacing: 0) {
@@ -165,13 +168,13 @@ struct PairingFileDetailView: View {
             HStack {
                 Text(isEditing ? "EDIT RAW XML" : "RAW XML CONTENT")
                     .font(.system(size: 13, weight: .semibold))
-                    .foregroundColor(Color.white.opacity(0.6))
+                    .foregroundColor(Color.white.opacity(0.8))
                 Spacer()
                 let displayed = isEditing ? editedContent : rawContent
                 if !displayed.isEmpty {
                     Text("\(displayed.count) bytes")
                         .font(.system(size: 12))
-                        .foregroundColor(Color.white.opacity(0.4))
+                        .foregroundColor(Color.white.opacity(0.8))
                 }
             }
             .padding(.horizontal, 4)
@@ -183,6 +186,26 @@ struct PairingFileDetailView: View {
                     .background(Color.black.opacity(0.3))
                     .cornerRadius(12)
                     .frame(minHeight: 380)
+            } else if !rawContent.isEmpty && !isRevealed {
+                // lleva llaves privadas: no se enseña sin que la persona lo pida
+                VStack(spacing: 12) {
+                    Text("This file carries private keys. Anyone who sees or photographs it could use them.")
+                        .font(.system(size: 14))
+                        .foregroundColor(Color.white.opacity(0.9))
+                        .multilineTextAlignment(.center)
+                    SwiftUI.Button {
+                        isRevealed = true
+                    } label: {
+                        Label("Show Content", systemImage: "eye")
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundColor(.white)
+                            .frame(minHeight: 44)
+                    }
+                }
+                .padding(16)
+                .frame(maxWidth: .infinity)
+                .background(Color.settingsRowBackground)
+                .cornerRadius(14)
             } else if !rawContent.isEmpty {
                 ScrollView([.horizontal, .vertical]) {
                     Text(rawContent)
@@ -197,7 +220,7 @@ struct PairingFileDetailView: View {
             } else {
                 Text("No pairing file installed.")
                     .font(.system(size: 14))
-                    .foregroundColor(Color.white.opacity(0.5))
+                    .foregroundColor(Color.white.opacity(0.9))
                     .padding(16)
                     .frame(maxWidth: .infinity, alignment: .center)
                     .background(Color.settingsRowBackground)
@@ -210,7 +233,7 @@ struct PairingFileDetailView: View {
         HStack {
             Text(label)
                 .font(.system(size: 15))
-                .foregroundColor(Color.white.opacity(0.7))
+                .foregroundColor(Color.white.opacity(0.9))
             Spacer()
             Text(value)
                 .font(.system(size: 15, weight: .medium))

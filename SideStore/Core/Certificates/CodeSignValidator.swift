@@ -75,7 +75,7 @@ public struct CodeSignValidator {
                 let activeAppleID = signerTeam.account?.appleID,
                 requesterEmail.lowercased() != activeAppleID.lowercased() 
             {
-                debugLog("[CodeSignValidator] Validation failed: differentAccount (running profile email '\(requesterEmail)' != active account Apple ID '\(activeAppleID)')")
+                debugLog("[CodeSignValidator] Validation failed: differentAccount (running profile email '\(Tapar.correo(requesterEmail))' != active account Apple ID '\(Tapar.correo(activeAppleID))')")
                 return .failure(.differentAccount)
             } else {
                 debugLog("[CodeSignValidator] Validation failed: differentTeam (running profile team '\(runningTeamID)' != active team '\(signerTeam.identifier)')")

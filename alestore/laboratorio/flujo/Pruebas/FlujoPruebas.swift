@@ -438,7 +438,7 @@ private let salud = "com.apple.developer.healthkit", casa = "com.apple.developer
     
     @Test func renovarlasTodasALaVez() async throws
     {
-        let m = try Mundo()
+        let m = try Mundo(Mundo.dePago) // son cuatro, y con una cuenta gratuita caben tres
         for n in 1 ... 4 { try await m.hacer(.install(conWidget(m, "com.ejemplo.a\(n)", grupo: "group.com.ejemplo.comun", [salud: true]))) }
         try m.telefono.escribir(5, desde: m.instaladas[0].resignedBundleIdentifier)
         let comun = SharedPipelineContext()
@@ -473,9 +473,13 @@ private let salud = "com.apple.developer.healthkit", casa = "com.apple.developer
     {
         let m = try Mundo()
         let app = try conWidget(m)
-        let rota = app.fileURL.appendingPathComponent("PlugIns/rota.appex")
-        try FileManager.default.createDirectory(at: rota, withIntermediateDirectories: true)
-        try Data("no es una lista".utf8).write(to: rota.appendingPathComponent("Info.plist"))
+        // se estropea después de analizarla: si ya llega así, se dice antes (unaParteRotaSeQuitaSiLaPersonaQuiere)
+        m.antesDe = { paso, _, c in
+            guard paso == .resignApp else { return }
+            let rota = c.targetAppBundle!.fileURL.appendingPathComponent("PlugIns/rota.appex")
+            try FileManager.default.createDirectory(at: rota, withIntermediateDirectories: true)
+            try Data("no es una lista".utf8).write(to: rota.appendingPathComponent("Info.plist"))
+        }
         #expect(await seDetiene(m, .install(app)) == "IPA-001")
         let x = try #require(Firma.informes.intentos.uno(m.ultimo.informeDeFirma!.id))
         #expect(x.firmoCon == "alestore" && x.resumen == .bloqueado && !x.hallazgos.contains { $0.codigo == "VERIFY-007" })

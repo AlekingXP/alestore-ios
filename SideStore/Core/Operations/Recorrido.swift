@@ -47,7 +47,7 @@ struct Recorrido<Resultado>: @unchecked Sendable
     
     func hacer(_ pasos: [PipelineExecutionStep]) async throws -> Resultado?
     {
-        defer { try? FileManager.default.removeItem(at: self.context.temporaryDirectory) }
+        defer { self.context.vaciarTemporal() }
         let entraElAyudante = pasos.firstIndex { $0.step == .useBackupApp } ?? pasos.endIndex
         do
         {

@@ -15,16 +15,16 @@ class URLHandler {
     
     @discardableResult
     func handle(_ url: URL) -> Bool {
-        debugLog("[URLHandler] handle(_:) called with URL: \(url.absoluteString)")
+        debugLog("[URLHandler] handle(_:) called with URL: \(Tapar.direccion(url))")
         if url.isFileURL {
             return FileImportHandler.shared.handle(fileURL: url)
         }
         guard let components = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
-            debugLog("[URLHandler] Failed to parse URLComponents for \(url)")
+            debugLog("[URLHandler] Failed to parse URLComponents for \(Tapar.direccion(url))")
             return false
         }
         guard let host = components.host?.lowercased() else {
-            debugLog("[URLHandler] Host is nil for \(url)")
+            debugLog("[URLHandler] Host is nil for \(Tapar.direccion(url))")
             return false
         }
         debugLog("[URLHandler] Matched host: \(host), path: \(url.path.lowercased())")
@@ -75,7 +75,7 @@ class URLHandler {
             
         case "pairing":
             let queryItems = components.queryItems?.reduce(into: [String: String]()) { $0[$1.name.lowercased()] = $1.value } ?? [:]
-            guard let callbackTemplate = queryItems["urlname"]?.removingPercentEncoding ?? queryItems["urlName"]?.removingPercentEncoding else { return false }
+            guard let callbackTemplate = queryItems["urlname"]?.removingPercentEncoding else { return false }
             
             Task {
                 ExportPairingFileHandler.handle(urlname: callbackTemplate)

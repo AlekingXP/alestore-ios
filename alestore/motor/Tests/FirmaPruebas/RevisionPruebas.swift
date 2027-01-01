@@ -120,10 +120,10 @@ private func ponBiblioteca(_ app: URL, _ nombre: String, _ programa: Data?) thro
             {
                 let t = try Taller(); defer { t.limpiar() }
                 let e = try encargo(t) { if sitio.hasPrefix("Fr") { try ponBiblioteca($0, "F", programa) } else { try escribe($0, sitio, programa) } }
-                let antes = Firma.huella(de: e.carpeta)
+                let antes = Firma.huella(carpeta: e.carpeta)
                 #expect(Firma.danada(e.carpeta)?.codigo == "IPA-006", "\(sitio): \(que)")
                 #expect(throws: Firma.NoSePudo.self) { try Firma.sellar(e.carpeta, p12: e.p12, permisos: [:]) }
-                #expect(Firma.huella(de: e.carpeta) == antes, "se queda como estaba")
+                #expect(Firma.huella(carpeta: e.carpeta) == antes, "se queda como estaba")
             }
         }
     }
@@ -232,19 +232,19 @@ private func ponBiblioteca(_ app: URL, _ nombre: String, _ programa: Data?) thro
     {
         let t = try Taller(); defer { t.limpiar() }
         let a = try t.app("capacidades", "a.app"), b = try t.app("capacidades", "b.app")
-        #expect(Firma.huella(de: a) != nil && Firma.huella(de: a) == Firma.huella(de: b))
+        #expect(Firma.huella(carpeta: a) != nil && Firma.huella(carpeta: a) == Firma.huella(carpeta: b))
         var d = try Data(contentsOf: b.appendingPathComponent("App"))
         d[9000] ^= 1
         try escribe(b, "App", d)
-        #expect(Firma.huella(de: a) != Firma.huella(de: b))
+        #expect(Firma.huella(carpeta: a) != Firma.huella(carpeta: b))
         // un oculto también cuenta, y el que se diga que no, no
         let c = try t.app("capacidades", "c.app")
         try escribe(c, ".oculto", Data("x".utf8))
-        #expect(Firma.huella(de: a) != Firma.huella(de: c) && Firma.huella(de: a) == Firma.huella(de: c, menos: [".oculto"]))
+        #expect(Firma.huella(carpeta: a) != Firma.huella(carpeta: c) && Firma.huella(carpeta: a) == Firma.huella(carpeta: c, menos: [".oculto"]))
         // ni el nombre de uno pegado al siguiente
         let (x, y) = (t.sitio.appendingPathComponent("x"), t.sitio.appendingPathComponent("y"))
         try escribe(x, "ab", Data()); try escribe(y, "a", Data())
-        #expect(Firma.huella(de: x) != Firma.huella(de: y))
+        #expect(Firma.huella(carpeta: x) != Firma.huella(carpeta: y))
     }
 }
 
@@ -348,10 +348,10 @@ private func ponBiblioteca(_ app: URL, _ nombre: String, _ programa: Data?) thro
         let t = try Taller(); defer { t.limpiar() }
         let vencida = try Taller.Llave.nueva("ABCDE12345", vencida: true)
         var e = try encargo(t)
-        let antes = Firma.huella(de: e.carpeta)
+        let antes = Firma.huella(carpeta: e.carpeta)
         e.p12 = vencida.p12
         #expect { try Firma.sellar(e.carpeta, p12: e.p12, permisos: [:]) } throws: { ($0 as? Firma.NoSePudo)?.codigo == "CERT-001" }
-        #expect(Firma.huella(de: e.carpeta) == antes)
+        #expect(Firma.huella(carpeta: e.carpeta) == antes)
         
         // y en una que ya estaba firmada con él: cuenta como falla, y se dice una vez
         e.p12 = Taller.buena.p12

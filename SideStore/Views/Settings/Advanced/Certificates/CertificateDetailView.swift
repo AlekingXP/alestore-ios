@@ -82,7 +82,7 @@ struct CertificateDetailView: View {
                         detailRow(title: "Platform Name", value: platformName)
                     }
                     if let machineID = portalMetadata?.machineIdentifier ?? certificate.machineIdentifier {
-                        detailRow(title: "Machine ID", value: machineID)
+                        detailRow(title: "Machine ID", value: redactableValue(machineID))
                     }
                     if let createdBy = portalMetadata?.requesterFirstName ?? certificate.requesterFirstName {
                         detailRow(title: "Created By", value: redactableValue(createdBy))
@@ -234,10 +234,12 @@ struct CertificateDetailView: View {
                             
                             #if !os(tvOS)
                             SwiftUI.Button {
-                                UIPasteboard.general.string = privateKey.base64EncodedString()
-                                copiedPrivateKey = true
-                                DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
-                                    copiedPrivateKey = false
+                                Secreto.preguntarYCopiar(privateKey.base64EncodedString(),
+                                                         NSLocalizedString("Whoever has your private key can sign apps as you.", comment: "")) {
+                                    copiedPrivateKey = true
+                                    DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                                        copiedPrivateKey = false
+                                    }
                                 }
                             } label: {
                                 Image(systemName: copiedPrivateKey ? "checkmark" : "doc.on.doc")
@@ -306,6 +308,7 @@ struct CertificateDetailView: View {
                 Text("Cryptographic Keys")
             }
         }
+        .tapadoAlSalir()
         .navigationTitle("Certificate Details")
         #if !os(tvOS)
         .navigationBarTitleDisplayMode(.inline)

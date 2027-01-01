@@ -323,7 +323,7 @@ import Testing
         for anterior in [false, true]
         {
             let m = try Mundo()
-            let suyo = try #require(ALTApplication(fileURL: m.ayudante))
+            let suyo = try #require(ALTApplication(fileURL: Firma.abrir(m.ayudante, en: Mundo.raiz.appendingPathComponent("ayudante-abierto"))))
             #expect(suyo.entitlements[.appGroups] as? [String] == ["group.$(APP_GROUP_IDENTIFIER)"])
             UserDefaults.standard.usaMotorAnterior = anterior
             let app = try await self.puesta(m)

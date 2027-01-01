@@ -9,8 +9,6 @@
 
 @preconcurrency import UIKit
 import SideSign
-import CryptoKit
-import CommonCrypto
 import UniformTypeIdentifiers
 
 enum BackupEncryptionError: Error, LocalizedError {
@@ -39,30 +37,7 @@ class ImportExport {
     public static var documentPickerHandler: DocumentPickerHandler?
     #endif
 
-    private static func deriveKey(password: String, salt: Data) -> SymmetricKey {
-        let passwordData = Data(password.utf8)
-        var derivedKeyData = Data(count: 32)
-        
-        _ = derivedKeyData.withUnsafeMutableBytes { derivedKeyBytes in
-            salt.withUnsafeBytes { saltBytes in
-                passwordData.withUnsafeBytes { passwordBytes in
-                    CCKeyDerivationPBKDF(
-                        CCPBKDFAlgorithm(kCCPBKDF2),
-                        passwordBytes.baseAddress?.assumingMemoryBound(to: Int8.self),
-                        passwordData.count,
-                        saltBytes.baseAddress?.assumingMemoryBound(to: UInt8.self),
-                        salt.count,
-                        CCPseudoRandomAlgorithm(kCCPRFHmacAlgSHA256),
-                        10000,
-                        derivedKeyBytes.baseAddress?.assumingMemoryBound(to: UInt8.self),
-                        32
-                    )
-                }
-            }
-        }
-        return SymmetricKey(data: derivedKeyData)
-    }
-
+    /// La cuenta entera, cifrada con la clave que elige la persona (SideStore/Core/Firma/RespaldoDeCuenta.swift).
     public static func exportAccount(password: String, includeApplePassword: Bool) throws -> Data {
         guard let email = AuthManager.shared.currentAppleID,
               let activeCert = CertificateManager.shared.activeCertificate,
@@ -83,56 +58,31 @@ class ImportExport {
             account = ImportedAccount(version: ImportedAccount.currentVersion, email: email, password: applePasswordToInclude, certificateData: activeCert.p12Data, anisetteIdentifier: identifier, anisetteAdiBlob: adiPB)
         }
 
-        let jsonData = try Foundation.JSONEncoder().encode(account)
-        
-        var salt = Data(count: 16)
-        let result = salt.withUnsafeMutableBytes { SecRandomCopyBytes(kSecRandomDefault, 16, $0.baseAddress!) }
-        guard result == errSecSuccess else {
-            throw OperationError.invalidParameters("Failed to generate random salt.")
-        }
-        
-        let key = deriveKey(password: password, salt: salt)
-        let sealedBox = try AES.GCM.seal(jsonData, using: key)
-        guard let combinedData = sealedBox.combined else {
-            throw OperationError.invalidParameters("Encryption payload failed.")
-        }
-        
-        var finalData = Data()
-        finalData.append(salt)
-        finalData.append(combinedData)
-        return finalData
+        return try RespaldoDeCuenta.cerrar(try Foundation.JSONEncoder().encode(account), clave: password)
     }
 
     public static func importAccount(_ encryptedData: Data, filePassword: String) async throws -> ImportedAccount {
-        guard encryptedData.count > 16 else {
-            throw BackupEncryptionError.invalidDataFormat
-        }
-        
-        let salt = encryptedData.prefix(16)
-        let ciphertext = encryptedData.dropFirst(16)
-        
-        let key = deriveKey(password: filePassword, salt: salt)
-        
+        let account: ImportedAccount
+        let altCert: ALTCertificate
         do {
-            let sealedBox = try AES.GCM.SealedBox(combined: ciphertext)
-            let decryptedData = try AES.GCM.open(sealedBox, using: key)
-            let account = try Foundation.JSONDecoder().decode(ImportedAccount.self, from: decryptedData)
-            
-            await AuthManager.shared.signOut()
-            AuthManager.shared.currentAppleID = account.email
-            if let pass = account.password, !pass.isEmpty {
-                AuthManager.shared.password = pass
-            }
-            AnisetteConfigManager.shared.anisetteAdiBlob = account.anisetteAdiBlob
-            AnisetteConfigManager.shared.anisetteIdentifier = account.anisetteIdentifier
-            
-            let altCert = try CertificateManager.parse(account.certificateData, password: account.certificatePassword)
-            try CertificateManager.shared.setActiveCertificate(altCert)
-            
-            return account
+            account = try Foundation.JSONDecoder().decode(ImportedAccount.self, from: try RespaldoDeCuenta.abrir(encryptedData, clave: filePassword))
+            altCert = try CertificateManager.parse(account.certificateData, password: account.certificatePassword)
+        } catch Firma.P12.Falla.noLoEntiende {
+            throw BackupEncryptionError.invalidDataFormat
         } catch {
             throw BackupEncryptionError.decryptionFailed
         }
+        
+        // hasta aquí no se ha tocado nada: con un archivo que no sirve, la sesión que hay se queda como estaba
+        await AuthManager.shared.signOut()
+        AuthManager.shared.currentAppleID = account.email
+        if let pass = account.password, !pass.isEmpty {
+            AuthManager.shared.password = pass
+        }
+        AnisetteConfigManager.shared.anisetteAdiBlob = account.anisetteAdiBlob
+        AnisetteConfigManager.shared.anisetteIdentifier = account.anisetteIdentifier
+        try CertificateManager.shared.setActiveCertificate(altCert)
+        return account
     }
     
     /// Trae un respaldo de fuera, en una carpeta o en un ZIP. Lo prepara y lo comprueba aparte: si no sirve, el que había sigue en su sitio. Devuelve si se pudo
@@ -217,42 +167,6 @@ class ImportExport {
         #endif
     }
 }
-
-#if DEBUG
-extension ImportExport {
-    static func exportAccountJSON(password: String) -> ImportedAccount? {
-        guard let email = AuthManager.shared.currentAppleID,
-              let passwordStr = AuthManager.shared.password,
-              let activeCert = CertificateManager.shared.activeCertificate,
-              let identifier = AnisetteConfigManager.shared.anisetteIdentifier,
-              let adiPB = AnisetteConfigManager.shared.anisetteAdiBlob else {
-            return nil
-        }
-        if let certPass = activeCert.password {
-            return ImportedAccount(version: ImportedAccount.currentVersion, email: email, password: passwordStr, certificateData: activeCert.p12Data, certificatePassword: certPass, anisetteIdentifier: identifier, anisetteAdiBlob: adiPB)
-        } else {
-            return ImportedAccount(version: ImportedAccount.currentVersion, email: email, password: passwordStr, certificateData: activeCert.p12Data, anisetteIdentifier: identifier, anisetteAdiBlob: adiPB)
-        }
-    }
-
-    static func importAccountJSON(from file: URL) async throws {
-        _ = file.startAccessingSecurityScopedResource()
-        defer { file.stopAccessingSecurityScopedResource() }
-        
-        let accountData = try Data(contentsOf: file)
-        let account = try Foundation.JSONDecoder().decode(ImportedAccount.self, from: accountData)
-        
-        await AuthManager.shared.signOut()
-        AuthManager.shared.currentAppleID = account.email
-        AuthManager.shared.password = account.password
-        AnisetteConfigManager.shared.anisetteAdiBlob = account.anisetteAdiBlob
-        AnisetteConfigManager.shared.anisetteIdentifier = account.anisetteIdentifier
-        
-        let altCert = try CertificateManager.parse(account.certificateData, password: account.certificatePassword)
-        try CertificateManager.shared.setActiveCertificate(altCert)
-    }
-}
-#endif
 
 #if !os(tvOS)
 private struct AssociatedKeys {

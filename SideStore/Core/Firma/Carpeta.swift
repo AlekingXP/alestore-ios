@@ -150,7 +150,7 @@ extension Firma
     
     /// La huella de una carpeta: qué archivos trae y qué lleva dentro cada uno, también los ocultos. Dos que solo se distinguen en un byte tienen distinta
     /// huella. Nada si algo no se deja leer. `menos`: nombres que no cuentan.
-    static func huella(de carpeta: URL, menos: Set<String> = []) -> String?
+    static func huella(carpeta: URL, menos: Set<String> = []) -> String?
     {
         let archivos = Self.archivos(de: carpeta).filter { !menos.contains($0.nombre) }, raiz = carpeta.path + "/"
         var suma = SHA256()

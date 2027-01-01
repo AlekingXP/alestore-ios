@@ -228,7 +228,11 @@ final class LaunchViewController: UIViewController {
                 if AppBootManager.shared.needsPairingPrompt {
                     await AppBootManager.shared.promptForPairing(on: self)
                 }
-                
+
+                if let aviso = MaintenanceManager.shared.avisoDeApps() {
+                    await self.presentAlert(title: aviso.titulo, message: aviso.mensaje)
+                }
+
                 if AppBootManager.shared.needsSideJITPrompt {
                     SideJITManager.shared.presentJITPrompt(presentingVC: self)
                 }

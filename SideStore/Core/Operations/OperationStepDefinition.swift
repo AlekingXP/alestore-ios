@@ -99,11 +99,12 @@ struct PipelineStepDefinition {
     /// El ayudante de respaldos y la app, firmados y revisados los dos antes de tocar el teléfono. Si la app no se puede volver a firmar, se sabe mientras sigue
     /// en su sitio. El ayudante va primero: así el perfil más nuevo de Apple es el de la app, que es la que se queda.
     private static let signBackupAppAndApp: [PipelineExecutionStep] = [
-        PipelineExecutionStep(.stageBackupApp,                    2),
+        PipelineExecutionStep(.stageBackupApp,                    1),
         PipelineExecutionStep(.updateAppCertificate,              1),
         PipelineExecutionStep(.verifyCertificate,                 2),
         PipelineExecutionStep(.fetchProvisioningProfiles,         4),
         PipelineExecutionStep(.prepareAppExtensionBundleIDs,      1),
+        PipelineExecutionStep(.embedSigningCert,                  1), // que tampoco lleve llave, ni ocupe el lugar de la propia AleStore
         PipelineExecutionStep(.resignApp,                         3),
         PipelineExecutionStep(.createIPA,                         1),
         PipelineExecutionStep(.exportResignedIPA,                 1),

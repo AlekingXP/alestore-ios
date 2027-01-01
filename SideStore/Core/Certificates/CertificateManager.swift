@@ -34,11 +34,27 @@ public final class CertificateManager: @unchecked Sendable {
     
     public private(set) var activeCertificate: ActiveSigningCertificate?
     
+    private let candado = NSLock()
+    private var empotrado: ALTCertificate?
+    private var yaSeMiro = false
+    
     private init() {
         _ = try? loadActiveCertificate()
     }
     
     public static func parse(_ data: Data, password: String?) throws -> ALTCertificate {
+        // Los de OpenSSL 3 y los que hace AleStore. El lector de CodeSignKit no mira el sello, y con las vueltas que llevan los nuestros tarda segundos.
+        if Firma.P12.loEntiende(data) {
+            do {
+                let abierto = try Firma.P12.abrir(data, clave: password ?? "")
+                guard let x509 = ALTX509Certificate(data: abierto.certificado) else { throw Firma.P12.Falla.noLoEntiende }
+                return ALTCertificate(x509: x509, privateKey: abierto.llave, password: password)
+            } catch Firma.P12.Falla.claveMala {
+                throw ALTCertificateError.decryptionFailed(cause: Firma.P12.Falla.claveMala.localizedDescription)
+            } catch {
+                debugLog("[CertificateManager] parse: \(error.localizedDescription) Se prueba con el lector de CodeSignKit.")
+            }
+        }
         if let password = password {
             return try ALTCertificate(p12Data: data, password: password)
         } else {
@@ -46,12 +62,22 @@ public final class CertificateManager: @unchecked Sendable {
         }
     }
 
-    public static func convert(_ cert: ALTCertificate, password: String?) throws -> Data {
-        if let password = password {
-            return try cert.encryptedP12Data(password: password)
-        } else {
-            return try cert.unencryptedP12Data()
-        }
+    /// Para guardarlo en el llavero, que es quien lo protege: va sin cifrar. CodeSignKit acepta una clave y no la usa.
+    private static func paraElLlavero(_ cert: ALTCertificate) throws -> Data {
+        return try cert.unencryptedP12Data()
+    }
+
+    /// El certificado con su llave en un .p12 que sale de AleStore. Sin la clave no se abre.
+    public static func cifrar(_ cert: ALTCertificate, clave: String) throws -> Data {
+        guard let certificado = cert.data else { throw Firma.P12.Falla.noLoEntiende }
+        return try Firma.P12.cifrar(certificado: certificado, llave: cert.privateKey, clave: clave)
+    }
+
+    /// El dato con que Apple apunta quién pidió el certificado. Solo lo da a quien entra en esa cuenta: con él se cifra la llave que lleva dentro una
+    /// AleStore que va a quedar en otra carpeta.
+    public func machineIdentifier(for cert: ALTCertificate) -> String? {
+        let suyo = cert.machineIdentifier ?? self.getCertificateMetadata(for: cert.serialNumber)?["machineIdentifier"]
+        return suyo?.isEmpty == false ? suyo : nil
     }
 
     // MARK: - Active Keychain Certificate Encapsulation
@@ -91,7 +117,7 @@ public final class CertificateManager: @unchecked Sendable {
         if let cert = cert {
             do {
                 let password = getPassword(for: cert)
-                let p12Data = try Self.convert(cert, password: password)
+                let p12Data = try Self.paraElLlavero(cert)
                 Keychain.shared.signingCertificate = p12Data
                 Keychain.shared.signingCertificatePassword = password
                 saveCertificate(cert)
@@ -118,21 +144,12 @@ public final class CertificateManager: @unchecked Sendable {
     
     // MARK: - Certificate Encoding Helpers
     
-    public var activeSigningCertificateBase64Encoded: String? {
-        guard let data = activeCertificate?.p12Data else { return nil }
-        let base64 = data.base64EncodedString()
-        var allowed = CharacterSet.urlQueryAllowed
-        allowed.remove(charactersIn: ";/?:@&=+$, ")
-        return base64.addingPercentEncoding(withAllowedCharacters: allowed)
-    }
-
     public func saveCertificate(_ cert: ALTCertificate) {
         debugLog("[CertificateManager] saveCertificate started for serial: \(cert.serialNumber)")
         defer { debugLog("[CertificateManager] saveCertificate completed for serial: \(cert.serialNumber)") }
         
         do {
-            let password = getPassword(for: cert)
-            let p12Data = try Self.convert(cert, password: password)
+            let p12Data = try Self.paraElLlavero(cert)
             debugLog("[CertificateManager] p12Data generated, size: \(p12Data.count)")
             Keychain.shared[certificateSerial: cert.serialNumber] = p12Data
             debugLog("[CertificateManager] Successfully saved p12 to keychain")
@@ -160,8 +177,8 @@ public final class CertificateManager: @unchecked Sendable {
         debugLog("[CertificateManager] saveX509Certificate started for serial: \(x509.serialNumber)")
         defer { debugLog("[CertificateManager] saveX509Certificate completed for serial: \(x509.serialNumber)") }
         
-        if let derData = x509.data {
-            debugLog("[CertificateManager] derData exists, size: \(derData.count)")
+        // Al arrancar, AleStore guarda aquí el certificado con que está firmada. Si ya está con su llave, sin ella no la pisa: perderla es tener que crear otro.
+        if let derData = x509.data, storedCertificate(serialNumber: x509.serialNumber) == nil {
             Keychain.shared[certificateSerial: x509.serialNumber] = derData
             debugLog("[CertificateManager] Successfully saved der to keychain")
         }
@@ -186,20 +203,19 @@ public final class CertificateManager: @unchecked Sendable {
         if let active = self.activeCertificate, active.serialNumber == serialNumber {
             return active.certificate
         }
-        if let data = Keychain.shared[certificateSerial: serialNumber] {
-            if data.isPKCS12 {
-                let savedPassword = getPassword(for: serialNumber)
-                if var cert = try? Self.parse(data, password: savedPassword) {
-                    if let metadata = getCertificateMetadata(for: serialNumber) {
-                        cert.machineIdentifier = metadata["machineIdentifier"]
-                        cert.machineName = metadata["machineName"]
-                        cert.requesterEmail = metadata["requesterEmail"]
-                    }
-                    return cert
-                }
-            }
+        guard var cert = storedCertificate(serialNumber: serialNumber) else { return nil }
+        if let metadata = getCertificateMetadata(for: serialNumber) {
+            cert.machineIdentifier = metadata["machineIdentifier"]
+            cert.machineName = metadata["machineName"]
+            cert.requesterEmail = metadata["requesterEmail"]
         }
-        return nil
+        return cert
+    }
+
+    /// El que está en el llavero por su número de serie, si está con su llave.
+    private func storedCertificate(serialNumber: String) -> ALTCertificate? {
+        guard let data = Keychain.shared[certificateSerial: serialNumber] else { return nil }
+        return try? Self.parse(data, password: getPassword(for: serialNumber))
     }
 
     public func getLocalX509Certificate(serialNumber: String) -> ALTX509Certificate? {
@@ -207,10 +223,8 @@ public final class CertificateManager: @unchecked Sendable {
             return cert.x509
         }
         if let data = Keychain.shared[certificateSerial: serialNumber] {
-            let x509: ALTX509Certificate? = data.isPKCS12
-                ? (try? Self.parse(data, password: getPassword(for: serialNumber)))?.x509
-                : ALTX509Certificate(data: data)
-            if var x509 {
+            // `isPKCS12` dice que sí a los dos: ambos empiezan igual
+            if var x509 = ALTX509Certificate(data: data) ?? (try? Self.parse(data, password: getPassword(for: serialNumber)))?.x509 {
                 if let metadata = getCertificateMetadata(for: serialNumber) {
                     x509.machineIdentifier = metadata["machineIdentifier"]
                     x509.machineName = metadata["machineName"]
@@ -270,41 +284,33 @@ public final class CertificateManager: @unchecked Sendable {
         return nil
     }
 
+    /// La llave que venga dentro de esta AleStore. La pone la computadora con que se instala, o la AleStore que la firmó para otra cuenta; las de antes de la
+    /// 0.1.8 la traen siempre. Una vez dentro de la cuenta queda en el llavero, y en la siguiente firma ya no va.
     private func loadEmbeddedCertificate(for serialNumber: String, fallbackPassword: String?) -> ALTCertificate? {
-        let targetBundle = Bundle.main
-        if FileManager.default.fileExists(atPath: targetBundle.certificateURL.path),
-           let data = try? Data(contentsOf: targetBundle.certificateURL)
-        {
-            let possiblePasswords: [(name: String, value: String?)] = [
-                ("incomingCertSerial", serialNumber),
-                ("fallbackPassword", fallbackPassword),
-                ("activeCertSerial", activeCertificate?.certificate.serialNumber),
-                ("machineIdentifier", activeCertificate?.certificate.machineIdentifier),
-                ("activeCertPassword", activeCertificate?.password),
-                ("keychainPassword", Keychain.shared.signingCertificatePassword),
-                ("nil", nil)
-            ]
-
-            var signableCert: ALTCertificate?
-            for (pwdName, password) in possiblePasswords {
-                verboseLog("[CertificateManager] getSignableCertificate: Attempting decryption with password source '\(pwdName)'...")
-                if let cert = try? ALTCertificate(p12Data: data, password: password) {
-                    signableCert = cert
-                    if cert.serialNumber.lowercased() == serialNumber.lowercased() {
-                        debugLog("[CertificateManager] getSignableCertificate: Decrypted embedded p12 using '\(pwdName)' with matching serial '\(cert.serialNumber)'.")
-                        break
-                    } else {
-                        verboseLog("[CertificateManager] getSignableCertificate: Decrypted embedded p12 using '\(pwdName)', but serial mismatch (certSerial: \(cert.serialNumber), targetSerial: \(serialNumber)).")
-                    }
-                } else {
-                    verboseLog("[CertificateManager] getSignableCertificate: Failed to decrypt embedded p12 using password source '\(pwdName)'.")
-                }
+        let abierto = self.candado.withLock { () -> ALTCertificate? in
+            // la lista de certificados pregunta por cada fila: se intenta una vez, y otra solo si llega la clave que da Apple
+            if self.empotrado == nil, fallbackPassword != nil || !self.yaSeMiro {
+                self.yaSeMiro = true
+                self.empotrado = self.abrirEmpotrado(fallbackPassword)
             }
+            return self.empotrado
+        }
+        guard let abierto, serialNumber.isEmpty || abierto.serialNumber.lowercased() == serialNumber.lowercased() else { return nil }
+        return abierto
+    }
 
-            if serialNumber.isEmpty || signableCert?.serialNumber.lowercased() == serialNumber.lowercased() {
-                debugLog("[CertificateManager] getSignableCertificate: Returning certificate (serial: '\(signableCert?.serialNumber ?? "nil")', targetSerial: '\(serialNumber)').")
-                return signableCert
-            }
+    private func abrirEmpotrado(_ laDeApple: String?) -> ALTCertificate? {
+        guard let data = try? Data(contentsOf: Bundle.main.bundleURL.appendingPathComponent("ALTCertificate.p12")) else { return nil }
+        var claves = [laDeApple]
+        // con las vueltas que lleva la de AleStore, probar cuesta a propósito, y las demás claves no la abren
+        if (Firma.P12.vueltas(de: data) ?? 0) < 100_000 {
+            claves += [Bundle.main.object(forInfoDictionaryKey: Bundle.Info.certificateID) as? String, activeCertificate?.serialNumber,
+                       activeCertificate.flatMap { self.machineIdentifier(for: $0.certificate) }, Keychain.shared.signingCertificatePassword, ""]
+        }
+        for (i, clave) in claves.enumerated() {
+            guard let clave, let cert = try? Self.parse(data, password: clave) else { continue }
+            debugLog("[CertificateManager] Embedded p12 opened with password \(i) (serial: \(cert.serialNumber)).")
+            return cert
         }
         return nil
     }
@@ -418,15 +424,20 @@ private extension CertificateManager {
         UserDefaults.standard.set(serials, forKey: serialsKey)
     }
     
+    // Lleva el correo de quien pidió el certificado y el dato con que se cifra su llave: va en el llavero. Hasta la 0.1.7 iba en los ajustes, que entran en
+    // las copias de seguridad.
     func getCertificateMetadata(for serial: String) -> [String: String]? {
-        return UserDefaults.standard.dictionary(forKey: metadataPrefix + serial) as? [String: String]
+        let clave = metadataPrefix + serial
+        if let deAntes = UserDefaults.standard.dictionary(forKey: clave) as? [String: String] {
+            setCertificateMetadata(deAntes, for: serial)
+            return deAntes
+        }
+        return Keychain.shared[certificateMetadata: serial]
     }
     
     func setCertificateMetadata(_ metadata: [String: String]?, for serial: String) {
-        if let metadata = metadata {
-            UserDefaults.standard.set(metadata, forKey: metadataPrefix + serial)
-        } else {
-            UserDefaults.standard.removeObject(forKey: metadataPrefix + serial)
-        }
+        Keychain.shared[certificateMetadata: serial] = metadata
+        // si el llavero está cerrado no se guardó: lo de antes se queda hasta la próxima
+        if metadata == nil || Keychain.shared[certificateMetadata: serial] == metadata { UserDefaults.standard.removeObject(forKey: metadataPrefix + serial) }
     }
 }

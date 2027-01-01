@@ -52,7 +52,7 @@ public final class AppBootManager {
         do {
             debugLog("[AppBootManager] startMinimuxer(): Minimuxer fetchUDID() based connection starting...")
             let deviceUDID = try await fetchUDID(forceLive: true)
-            debugLog("[AppBootManager] startMinimuxer(): Minimuxer fetchUDID() based connection test SUCCEEDED. UDID: \(deviceUDID)")
+            debugLog("[AppBootManager] startMinimuxer(): Minimuxer fetchUDID() based connection test SUCCEEDED. UDID: \(Tapar.udid(deviceUDID))")
             self.needsPairingPrompt = false
         } catch {
             if case MinimuxerError.invalidPairing = error {

@@ -100,8 +100,6 @@ final class ResignAppOperation: BasePipelineOperation<InstallAppOperationContext
         if targetAppBundle.isAltStoreApp {
             if let activeCert = CertificateManager.shared.activeCertificate {
                 additionalValues[Bundle.Info.certificateID] = activeCert.serialNumber
-                let certURL = appBundle.fileURL.appendingPathComponent("ALTCertificate.p12")
-                try activeCert.p12Data.write(to: certURL, options: .atomic)
             } else {
                 self.verboseLog("[ResignAppOperation] No activeCertificate found in CertificateManager. Embedded certificate + certificate identifier in app bundle will not be updated.")
             }

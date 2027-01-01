@@ -48,6 +48,8 @@ final class Mundo: @unchecked Sendable
     /// Lo que se le pregunta por el camino y lo que contesta: si acepta perder algo de lo que la app pide, y si sigue sin los archivos que no se dejan copiar.
     var (acepta, sigueSinArchivos) = (true, false)
     private(set) var preguntas: [String] = []
+    /// Con qué identificador sigue si el paquete no es el que anunciaba la fuente, y si quita las partes que no se pueden instalar. Nada: no hay a quién preguntar.
+    var (decideFuente, quitaLoQueNoSirve): (SourceMismatchDecision?, Bool?) = (.usePackageID, true)
     private let candado = NSLock()
     func pregunta(_ x: String) { self.candado.withLock { self.preguntas.append(x) } }
     /// Lo que pasa justo antes de un paso, con cuántas veces va ya: ahí se corta la conexión, se cancela o se estropea algo.
@@ -65,6 +67,7 @@ final class Mundo: @unchecked Sendable
         try FileManager.default.createDirectory(at: Self.raiz.appendingPathComponent("tmp"), withIntermediateDirectories: true)
         Self.actual = self
         UserDefaults.standard.usaMotorAnterior = false
+        Self.olvidar()
         UserDefaults.standard.ayudantesPuestos = [:]
         PerformBackupRestoreOperation.Patience.current = .init(silence: 0.4, step: 0.01, attempts: 3)
         self.manejador = Manejador()
@@ -120,6 +123,8 @@ final class Mundo: @unchecked Sendable
     @discardableResult
     func hacer(_ op: AppOperation, comun: SharedPipelineContext = .init(), porLotes: Bool = false, decide: @escaping (InstallAppOperationContext) -> Void = { _ in }) async throws -> InstallAppOperationContext
     {
+        // igual que PipelineRunner.runPipeline: antes de bajar nada
+        _ = try await PreflightChecksOperation(operations: [op], handler: self.manejador, context: StandaloneOperationContext(steps: .preflightChecks, dbBackgroundContext: NSManagedObjectContext())).execute()
         // igual que PipelineRunner.performPipeline
         let pasos = PipelineStepDefinition.steps(for: op)
         let c = InstallAppOperationContext(pipelineSteps: pasos, bundleIdentifier: op.bundleIdentifier, dbBackgroundContext: NSManagedObjectContext(), sharedContext: comun,
@@ -142,6 +147,7 @@ final class Mundo: @unchecked Sendable
         let veces = Veces()
         var recorrido = Recorrido<InstalledApp>(c) { paso, _ in
             try await self.antesDe(paso, veces.otra(paso), c)
+            defer { if self.vigila, self.enTemporales.isEmpty { self.enTemporales = self.conLlave(Self.raiz) } }
             return try await self.hacer(paso, op, c, decide)
         }
         recorrido.espera = 0.01
@@ -152,6 +158,7 @@ final class Mundo: @unchecked Sendable
             throw error
         }
         self.ultimo = c
+        if let x = self.llavesALaVista.first, !x.hasPrefix("iPhone/apps/\(self.idDeAleStore)") { throw Telefono.Rechazo("Hay una llave privada a la vista en \(x)") }
         return c
     }
     /// Lo que averiguó la última operación, también si falló.
@@ -169,9 +176,12 @@ final class Mundo: @unchecked Sendable
         switch paso
         {
         case .downloadApp:
-            let sitio = c.temporaryDirectory.appendingPathComponent("App.app")
-            try FileManager.default.copyItem(at: op.app.url!, to: sitio)
-            c.targetAppBundle = ALTApplication(fileURL: sitio)
+            // lo que hace DownloadAppOperation cuando el archivo ya está en el teléfono
+            c.targetAppBundle = try c.recibir(op.app.url!, de: op.app, temporal: c.temporaryDirectory.appendingPathComponent("abrir"), en: c.temporaryDirectory.appendingPathComponent("App.app"))
+            try self.apuntarDescarga(op, c)
+            try await c.resolverIdentificador(c.targetAppBundle!, yaInstalada: nil)
+            try await c.revisarLoDescargado()
+        case .analizarPaquete:             _ = try await AnalizarPaqueteOperation(context: c).execute()
         case .cacheApp:                    _ = try await CacheAppOperation(context: c).execute()
         case .stageApp:                    _ = try await StageAppOperation(context: c).execute()
         case .userCustomization:           decide(c)
@@ -180,6 +190,8 @@ final class Mundo: @unchecked Sendable
         case .updateAppCertificate:        try await UpdateAppCertificateOperation(context: c).execute()
         case .fetchProvisioningProfiles:   c.provisioningProfiles = try await FetchProvisioningProfilesOperation(context: c).execute()
         case .prepareAppExtensionBundleIDs: try await PrepareAppExtensionBundleIDsOperation(context: c).execute()
+        case .embedSigningCert:            try await EmbedSigningCertOperation(context: c).execute()
+        case .cleanStagedApp:              try await CleanStagedAppOperation(context: c).execute()
         case .resignApp:
             c.resignedAppBundle = try await ResignAppOperation(context: c).execute()
             try self.segundaOpinion(c)
@@ -203,7 +215,7 @@ final class Mundo: @unchecked Sendable
         case .markAppActive:               c.installedApp = try await MarkAppInactiveOperation(active: true, context: c).execute()
         // lo que ni firma, ni manda, ni toca datos: preguntar a Apple por los certificados, el icono, los permisos en pantalla y borrar los temporales, que los borra
         // también el recorrido
-        case .verifyCertificate, .changeAppIcon, .verifyApp, .embedSigningCert, .cleanStagedApp, .deactivateApp, .preflightChecks: break
+        case .verifyCertificate, .changeAppIcon, .verifyApp, .deactivateApp, .preflightChecks: break
         }
         return nil
     }
@@ -226,10 +238,11 @@ final class Mundo: @unchecked Sendable
     func respaldo(_ id: String) -> URL { self.telefono.carpeta(delGrupo: self.grupoDeAleStore).appendingPathComponent("Backups").appendingPathComponent(id) }
     
     /// AleStore puesta en el iPhone por otra herramienta: con el certificado y el perfil de esa cuenta, y sin nada apuntado. `grupo`: si no es el de siempre.
-    func ponerAleStore(con cuenta: Cuenta, _ permisos: [String: Any] = [:], dias: Double = 6, grupo suyo: String? = nil) throws -> InstalledApp
+    func ponerAleStore(con cuenta: Cuenta, _ permisos: [String: Any] = [:], dias: Double = 6, grupo suyo: String? = nil, conLlave: Bool = false) throws -> InstalledApp
     {
         let id = Bundle.Info.appbundleIdentifier + "." + cuenta.equipo.identifier, grupo = [Firma.grupos: [suyo ?? "group." + id]]
         let app = try self.app(id, permisos.merging(grupo) { $1 }, [".AltWidget": grupo])
+        if conLlave { try cuenta.llave.p12.write(to: app.fileURL.appendingPathComponent("ALTCertificate.p12")) }
         var e = Firma.Encargo(carpeta: app.fileURL, original: nil, p12: cuenta.llave.p12, perfiles: [:], pedidos: [:])
         for x in app.allAppBundles
         {
@@ -319,12 +332,8 @@ final class Mundo: @unchecked Sendable
     private func arrancarAleStore(firmadaCon certificado: ALTCertificate) throws
     {
         guard let yo = ALTApplication(fileURL: Bundle.Info.activeBundleURL), let app = self.instaladas.first(where: { $0.resignedBundleIdentifier == yo.bundleIdentifier }) else { return }
-        let copia = FileManager.default.uniqueTemporaryURL()
-        defer { try? FileManager.default.removeItem(at: copia) }
-        try FileManager.default.copyItem(at: yo.fileURL, to: copia)
-        for x in ALTApplication(fileURL: copia)!.allAppBundles { try x.updateInfoPlist(with: ["CFBundleIdentifier": x.bundleIdentifier.replacingOccurrences(of: yo.bundleIdentifier, with: Bundle.Info.appbundleIdentifier)]) }
         Firma.cerrarElSuyo(instalada: true)
-        app.appBundleFingerprint = try CacheAppOperation.cachePayload(for: copia).signature
+        app.appBundleFingerprint = try CacheAppOperation.guardarAleStore(yo.fileURL, ids: Dictionary(uniqueKeysWithValues: yo.allAppBundles.map { ($0.bundleIdentifier, $0.bundleIdentifier.replacingOccurrences(of: yo.bundleIdentifier, with: Bundle.Info.appbundleIdentifier)) }))
         app.certificateSerialNumber = certificado.serialNumber
         app.expirationDate = yo.provisioningProfile!.expirationDate
     }
@@ -372,6 +381,17 @@ final class Manejador: PipelineExecutionHandler, PreflightChecksHandler, Entitle
     
     var isResignActive: Bool { true }
     func resolveBundleIDMismatch(targetID: String, activeEffectiveID: String) async -> Bool { true }
+    func confirmarAleStore(version: String, huella: String?) async -> Bool { Mundo.actual.confirmar(huella) }
+    func resolveSourceMismatch(sourceID: String, packageID: String, appName: String) async -> SourceMismatchDecision?
+    {
+        Mundo.actual.pregunta("fuente: \(sourceID), paquete: \(packageID)")
+        return Mundo.actual.decideFuente
+    }
+    func removeUnusableParts(_ parts: [Firma.Analisis.Sobrante], from appName: String) async -> Bool?
+    {
+        Mundo.actual.pregunta("no sirve: " + parts.map { "\($0.parte.ruta) \($0.motivos.map(\.codigo).joined(separator: ","))" }.joined(separator: " | "))
+        return Mundo.actual.quitaLoQueNoSirve
+    }
     func reviewPermissions(_ permissions: [ALTEntitlement], for app: AppProtocol, mode: PermissionReviewMode) async throws {}
     func resolveUnsupportediOSVersion(errorDescription: String, appName: String, compatibleVersion: String) async throws -> Bool { true }
     func requestBackgroundSuspension() async {}

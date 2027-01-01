@@ -40,9 +40,16 @@ final class PairingFileManager: NSObject {
         set { UserDefaults.standard.preferredPairingProtocol = newValue }
     }
 
+    /// Fuera de Documentos: con uno de estos archivos, otra computadora se hace pasar por una de confianza (SideStore/Core/Firma/Emparejamientos.swift).
+    private nonisolated static let guardados = Emparejamientos(
+        documentos: FileManager.default.documentsDirectory,
+        carpeta: FileManager.default.applicationSupportDirectory.appendingPathComponent("Emparejamientos", isDirectory: true)
+    )
+    private nonisolated static let nombres = [AppConstants.Pairing.lockdownPairingFileName, AppConstants.Pairing.remotePairingFileName]
+    
     nonisolated func pairingFileURL(for mode: PairingProtocol) -> URL {
         let fileName = mode == .rppairing ? AppConstants.Pairing.remotePairingFileName : AppConstants.Pairing.lockdownPairingFileName
-        return FileManager.default.documentsDirectory.appendingPathComponent(fileName)
+        return Self.guardados.sitio(fileName)
     }
 
     nonisolated func hasPairingFile(for mode: PairingProtocol) -> Bool {
@@ -99,10 +106,12 @@ final class PairingFileManager: NSObject {
     }
     
     nonisolated func migratePairingFilesIfNeeded() {
+        // los que las versiones de antes dejaban a la vista en Archivos
+        let traidos = Self.guardados.mudar(Self.nombres)
+        if !traidos.isEmpty { debugLog("[PairingFileManager] Moved out of Documents: \(traidos).") }
+        
+        // y el que pone ahí la computadora con que se instala AleStore: se recoge y se borra
         let fileManager = FileManager.default
-        let lockdownURL = fileManager.documentsDirectory.appendingPathComponent(AppConstants.Pairing.lockdownPairingFileName)
-        let remoteURL = fileManager.documentsDirectory.appendingPathComponent(AppConstants.Pairing.remotePairingFileName)
-
         let legacyURL = fileManager.documentsDirectory.appendingPathComponent(AppConstants.Pairing.legacyPairingFileName)
         guard fileManager.fileExists(atPath: legacyURL.path),
               let content = try? String(contentsOf: legacyURL), !content.isEmpty else 
@@ -112,17 +121,13 @@ final class PairingFileManager: NSObject {
 
         let remoteRP = try? PairingFileManager.shared.parse(content: content, preferred: .rppairing)
         let lockdown = try? PairingFileManager.shared.parse(content: content, preferred: .lockdown)
-        if let remoteRP {
-            let remoteContent = remoteRP.rawContent
-            try? remoteContent.write(to: remoteURL, atomically: true, encoding: .utf8)
-            debugLog("[PairingFileManager] Migrated remote pairing file to '\(remoteURL.path)'.")
+        do {
+            if let remoteRP { try Self.guardados.guardar(Data(remoteRP.rawContent.utf8), AppConstants.Pairing.remotePairingFileName) }
+            if let lockdown { try Self.guardados.guardar(Data(lockdown.rawContent.utf8), AppConstants.Pairing.lockdownPairingFileName) }
+        } catch {
+            debugLog("[PairingFileManager] The computer's pairing file could not be saved, it stays where it was: \(error)")
+            return
         }
-        if let lockdown {
-            let lockdownContent = lockdown.rawContent
-            try? lockdownContent.write(to: lockdownURL, atomically: true, encoding: .utf8)
-            debugLog("[PairingFileManager] Migrated lockdown pairing file to '\(lockdownURL.path)'.")
-        }
-        
         
         if #available(iOS 17.4, *), remoteRP != nil {
             Self.shared.persistedActiveProtocol = .rppairing
@@ -147,13 +152,8 @@ final class PairingFileManager: NSObject {
     @discardableResult
     func savePairingFile(contents: String, preferred: PairingProtocol? = nil) throws -> any PairingFile {
         let parsed = try parse(content: contents, preferred: preferred)
-        let destinationURL = pairingFileURL(for: parsed.mode)
-        let fm = FileManager.default
-        if fm.fileExists(atPath: destinationURL.path) {
-            try? fm.removeItem(at: destinationURL)
-        }
-        try contents.write(to: destinationURL, atomically: true, encoding: .utf8)
-        debugLog("[PairingFile] Saved \(parsed.mode.rawValue) pairing file to: \(destinationURL.path)")
+        try Self.guardados.guardar(Data(contents.utf8), pairingFileURL(for: parsed.mode).lastPathComponent)
+        debugLog("[PairingFile] Saved \(parsed.mode.rawValue) pairing file.")
         UserDefaults.standard.isPairingReset = false
         return parsed
     }
@@ -191,19 +191,16 @@ final class PairingFileManager: NSObject {
         }
     }
 
+    /// Los del emparejamiento sin cable que las versiones de antes dejaron en Archivos, cada uno con su llave privada.
+    var forgottenWirelessFiles: [URL] { Self.guardados.olvidados }
+    
+    func deleteForgottenWirelessFiles() {
+        for x in Self.guardados.olvidados { try? FileManager.default.removeItem(at: x) }
+        debugLog("[PairingFile] Deleted the wireless pairing files left in Documents.")
+    }
+
     func resetAllPairingFiles() {
-        let fm = FileManager.default
-        let files = [
-            AppConstants.Pairing.lockdownPairingFileName,
-            AppConstants.Pairing.remotePairingFileName,
-            AppConstants.Pairing.legacyPairingFileName
-        ]
-        for name in files {
-            let path = fm.documentsDirectory.appendingPathComponent(name)
-            if fm.fileExists(atPath: path.path) {
-                try? fm.removeItem(at: path)
-            }
-        }
+        Self.guardados.borrar(Self.nombres)
         UserDefaults.standard.isPairingReset = true
         persistedActiveProtocol = nil
         debugLog("[PairingFile] Reset all pairing files.")

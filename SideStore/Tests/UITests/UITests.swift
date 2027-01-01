@@ -319,7 +319,6 @@ private extension UITests {
             ("Flyinghead\nflyinghead.github.io/flycast-builds/altstore.json", "Flyinghead", false),
 //            ("PojavLauncher Repository\nalt.crystall1ne.dev", "PojavLauncher Repository", false),            // not a stable source, sometimes becomes unreachable, so disabled
             ("PokeMMO\npokemmo.eu/altstore/", "PokeMMO", true),
-            ("Odyssey\ntheodyssey.dev/altstore/odysseysource.json", "Odyssey", false),
             ("Yattee\nrepos.yattee.stream/alt/apps.json", "Yattee", false),
             ("ThatStella7922 Source\nThe home for all apps ThatStella7922", "ThatStella7922 Source", false)
         ]
@@ -333,14 +332,9 @@ private extension UITests {
         // NOTE: THIS IS AN ORDERED SEQUENCE AND MUST MATCH THE ORDER in textInputSources BELOW (Remember to take this into account when adding more entries)
         UIPasteboard.general.string = """
             https://alts.lao.sb
-            https://taurine.app/altstore/taurinestore.json
             https://randomblock1.com/altstore/apps.json
             https://burritosoftware.github.io/altstore/channels/burritosource.json
             https://bit.ly/40Isul6
-            https://bit.ly/wuxuslibraryplus
-            https://bit.ly/Quantumsource-plus
-            https://bit.ly/Altstore-complete
-            https://bit.ly/Quantumsource
         """.trimmedIndentation
         
         let srcTab = app.tabBars["Tab Bar"].buttons["Sources"]
@@ -379,14 +373,9 @@ private extension UITests {
         // Data model for recommended sources. NOTE: This list order is required to be the same as that of "Add Source" Screen
         let textInputSources: [(identifier: String, alertTitle: String, requiresSwipe: Bool)] = [
             ("Laoalts\nalts.lao.sb", "Laoalts", false),
-            ("Taurine\ntaurine.app/altstore/taurinestore.json", "Taurine", false),
             ("RandomSource\nrandomblock1.com/altstore/apps.json", "RandomSource", false),
             ("Burrito's AltStore\nburritosoftware.github.io/altstore/channels/burritosource.json", "Burrito's AltStore", true),
             ("Qn_'s AltStore Repo\nbit.ly/40Isul6", "Qn_'s AltStore Repo", false),
-            ("WuXu's Library++\nThe Most Up-To-Date IPA Library on AltStore.", "WuXu's Library++", false),
-            ("Quantum Source++\nContains tweaked apps, free streaming, cracked apps, and more.", "Quantum Source++", false),
-            ("AltStore Complete\nContains tweaked apps, free streaming, cracked apps, and more.", "AltStore Complete", false),
-            ("Quantum Source\nContains all of your favorite emulators, games, jailbreaks, utilities, and more.", "Quantum Source", false),
         ]
         
         try performBulkAdd(app: app, sourceMappings: textInputSources, cellsQuery: cellsQuery)
@@ -424,7 +413,6 @@ private extension UITests {
         // NOTE: THIS IS AN ORDERED SEQUENCE AND MUST MATCH THE ORDER in textInputSources BELOW (Remember to take this into account when adding more entries)
         UIPasteboard.general.string = """
             https://alts.lao.sb
-            https://taurine.app/altstore/taurinestore.json
             https://randomblock1.com/altstore/apps.json
             https://burritosoftware.github.io/altstore/channels/burritosource.json
             https://bit.ly/40Isul6
@@ -459,7 +447,6 @@ private extension UITests {
         // Data model for recommended sources. NOTE: This list order is required to be the same as that of "Add Source" Screen
         let textInputSources: [(identifier: String, alertTitle: String, requiresSwipe: Bool)] = [
             ("Laoalts\nalts.lao.sb", "Laoalts", false),
-            ("Taurine\ntaurine.app/altstore/taurinestore.json", "Taurine", false),
             ("RandomSource\nrandomblock1.com/altstore/apps.json", "RandomSource", false),
             ("Burrito's AltStore\nburritosoftware.github.io/altstore/channels/burritosource.json", "Burrito's AltStore", false),
             ("Qn_'s AltStore Repo\nbit.ly/40Isul6", "Qn_'s AltStore Repo", false),

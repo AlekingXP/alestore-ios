@@ -16,6 +16,11 @@ extension FileManager
         if shouldReplace { try? self.removeItem(at: b) }
         try self.copyItem(at: a, to: b)
     }
+    func moveItem(at a: URL, to b: URL, shouldReplace: Bool) throws
+    {
+        if shouldReplace { try? self.removeItem(at: b) }
+        try self.moveItem(at: a, to: b)
+    }
 }
 
 extension NSDictionary { func write(to sitio: URL) throws { _ = self.write(to: sitio, atomically: true) } }
@@ -43,19 +48,25 @@ extension Bundle
     func url(forResource nombre: String, withExtension ext: String) -> URL? { Mundo.actual.ayudante }
 }
 
-extension Team { static var maximumFreeAppIDs: Int { 10 } }
+extension Team { static var maximumFreeAppIDs: Int { LimitesDeCuenta.gratuita.identificadoresPorSemana! } }
 
 extension UserDefaults
 {
     var autoFixAppGroupIDs: Bool { true }
     var isClearCustomizationsOnUninstallEnabled: Bool { true }
     var isLegacyDeactivationSupported: Bool { false }
+    var isiOSVersionVerificationEnabled: Bool { false } // aquí «el iOS del teléfono» sería la versión de Linux
     var preferResignedIPA: Bool { Mundo.actual.mandaIPA }
     var isExportResignedAppEnabled: Bool { Mundo.actual.exporta }
     var customizeAppExtensions: AppExtensionCustomization { .promptUser }
+    var customizeProvisioningProfile: Bool { false }
 }
 
-public enum AppConstants { public static let mandatoryFeatures: Set<ALTFeature> = [.appGroups] }
+public enum AppConstants
+{
+    public static let mandatoryFeatures: Set<ALTFeature> = [.appGroups]
+    enum Sources { static let aleStoreOwnDownloadsPrefix = "https://github.com/AlekingXP/alestore-ios/releases/download/" }
+}
 public enum CertificateStatus: Equatable, Sendable { case valid(isCrossSigned: Bool), revoked, expired }
 enum PermissionReviewMode { case none, all, added }
 enum OperationsLoggingControl { static func isLoggingEnabled(for: Any.Type) -> Bool { false } }
@@ -76,6 +87,8 @@ final class CertificateManager: @unchecked Sendable
     static let shared = CertificateManager()
     var activeCertificate: ALTCertificate? { Mundo.actual.cuenta.certificado }
     func getSignableCertificate(for serie: String) -> ALTCertificate? { Mundo.cuentas.map(\.certificado).first { $0.serialNumber == serie } }
+    /// Lo dice Apple a quien entra en la cuenta. Nada si AleStore no lo tiene apuntado.
+    func machineIdentifier(for x: ALTCertificate) -> String? { Mundo.actual.sinMaquina ? nil : "MAQUINA-" + x.serialNumber }
 }
 
 final class ProfileManager: @unchecked Sendable
@@ -152,8 +165,8 @@ func sendIpaAfc(_ id: String, _ ipa: Data) async throws { try Mundo.actual.telef
 // MARK: - Lo que la app guarda de cada app instalada
 
 public class ReleaseTrack: NSManagedObject {}
-public class AppVersion: NSManagedObject { public var app: StoreApp?; public var (appBundleID, version, downloadURL) = ("", "", URL(fileURLWithPath: "/")) }
-public class StoreApp: NSManagedObject { public var (name, bundleIdentifier) = ("", ""); public var latestAvailableVersion: AppVersion? }
+public class AppVersion: NSManagedObject { public var app: StoreApp?; public var (appBundleID, version, downloadURL) = ("", "", URL(fileURLWithPath: "/")); public var sha256: String? }
+public class StoreApp: NSManagedObject { static let altstoreAppID = Bundle.Info.appbundleIdentifier; public var (name, bundleIdentifier) = ("", ""); public var latestAvailableVersion: AppVersion? }
 enum AppsApuntadas { static func estaPuesta(_ id: String) async -> Bool { Mundo.actual.instaladas.contains { $0.resignedBundleIdentifier == id && ($0.isActive || $0.isOnDevice) } } }
 public class LoggedError: NSManagedObject { public enum Operation: String { case install, update, refresh, activate, deactivate, backup, restore, sideload, signIn, resign, remove, unknown } }
 
@@ -200,8 +213,10 @@ public class InstalledApp: NSManagedObject, InstalledAppProtocol
     
     public var fileURL: URL { Self.payloadURL(forSignature: self.appBundleFingerprint ?? "") }
     public var alternateIconURL: URL { self.directoryURL.appendingPathComponent("icono.png") }
+    public var signingCertificateURL: URL { self.directoryURL.appendingPathComponent("certificado.der") }
     public var installedBackupAppUTI: String { "io.altstore.InstalledBackup." + self.resignedBundleIdentifier }
     var isOnDevice: Bool { Mundo.actual.telefono.apps[self.resignedBundleIdentifier] != nil }
+    public var requiredActiveSlots: Int { 1 }
     public var openAppURL: URL { Self.openAppURL(targetBundleIdentifier: self.resignedBundleIdentifier) }
     class func all(in: NSManagedObjectContext) -> [InstalledApp] { Mundo.actual.instaladas }
     func update(provisioningProfile x: ALTProvisioningProfile) { self.expirationDate = x.expirationDate }
@@ -214,17 +229,14 @@ public class InstalledApp: NSManagedObject, InstalledAppProtocol
 
 // MARK: - Los pasos que no firman: aquí solo están sus nombres
 
-final class CleanStagedAppOperation {}
 final class DeactivateAppOperation {}
 final class DownloadAppOperation {}
 final class InstallAppOperation {}
 final class ChangeAppIconOperation {}
-final class PreflightChecksOperation {}
 final class RemoveAppOperation {}
 final class UserCustomizationOperation {}
 final class VerifyAppOperation {}
 final class VerifyCertificateOperation {}
-final class EmbedSigningCertOperation {}
 final class SignInOperation {}
 final class BackgroundRefreshAppsOperation {}
 final class EnableJITOperation {}

@@ -29,6 +29,13 @@ done
 patch -s paquete/Sources/SideSign/Constants.swift "$AQUI/../heredado/Constants.linux.patch"
 cp "$AQUI/Relleno/SideSign.swift" paquete/Sources/SideSign/Relleno.swift
 
+# La entrada en la cuenta de Apple, con los parches puestos, para mirar qué escribe en el registro. Su cifrado y su anisette son de mentira
+mkdir -p paquete/Sources/{Portal,AnisetteKit,GSACryptoKit} paquete/Tests/Registro
+cp sidesign/Sources/{Logging,Constants,SideSign,SideSignHeaders}.swift sidesign/Sources/{DeveloperPortal,Models,Certificates}/*.swift paquete/Sources/Portal/
+patch -s paquete/Sources/Portal/Constants.swift "$AQUI/../heredado/Constants.linux.patch"
+for x in AnisetteKit GSACryptoKit; do cp "$AQUI/Registro/$x.swift" "paquete/Sources/$x/"; done
+cp "$AQUI/Registro/RegistroPruebas.swift" paquete/Tests/Registro/
+
 # El ayudante de respaldos. A su Bundle.main y a sus carpetas les contesta el iPhone de mentira.
 for x in "$APP"/Shared/Errors/{ALTLocalizedError,UserInfoValue}.swift "$APP"/Shared/Extensions/GruposDeRespaldo.swift "$APP"/Shared/Respaldo/Respaldo.swift "$AQUI"/Relleno/{Ayudante,Archivos}.swift; do
   [ ! -f "$x" ] || sed 's/^import CryptoKit$/import Crypto/' "$x" > "paquete/Sources/SideBackup/$(basename "$x")"
@@ -43,8 +50,8 @@ sed 's/Bundle\.main\.bundleIdentifier/Optional(Ayudante.abierta.id)/; s/FileMana
 # El código de la app, tal cual. Solo se le quitan los import de lo que en Linux no existe y una consulta a la base de datos.
 O=SideStore/Core/Operations
 for x in "$APP"/SideStore/Core/Firma/*.swift \
-         "$APP"/$O/{FirmaDeApps,Recorrido,AleStoreDeVerdad,OperationContexts,OperationStepDefinition,OperationStep,AsyncOperation,AppOperation,PipelineExecutionHandler,Errors/OperationError}.swift \
-         "$APP"/$O/PipelineOperations/{CacheApp,CacheResignedMetadata,FetchProvisioningProfiles,PatchInfoPlist,PerformBackupRestore,PrepareAppExtensionBundleIDs,RefreshApp}Operation.swift \
+         "$APP"/$O/{FirmaDeApps,Recorrido,AleStoreDeVerdad,AbrirPaquete,OperationContexts,OperationStepDefinition,OperationStep,AsyncOperation,AppOperation,PipelineExecutionHandler,Errors/OperationError}.swift \
+         "$APP"/$O/PipelineOperations/{AnalizarPaquete,CacheApp,CacheResignedMetadata,CleanStagedApp,EmbedSigningCert,FetchProvisioningProfiles,PatchInfoPlist,PerformBackupRestore,PreflightChecks,PrepareAppExtensionBundleIDs,RefreshApp}Operation.swift \
          "$APP"/$O/PipelineOperations/{RemoveAppExtensions,RemoveBackupData,ResignApp,StageApp,StageBackupApp,UpdateAppCertificate}Operation.swift \
          "$APP"/$O/PipelineOperations/{CacheSigningCert,CreateIpa,ExportResignedIpa,MarkAppInactive,SendApp,SwapSignedApp,UninstallApp}Operation.swift \
          "$APP"/$O/StandaloneOperations/{ClearAppCache,InjectBatchProfiles}Operation.swift "$APP"/Shared/Errors/{ALTLocalizedError,UserInfoValue}.swift \
@@ -66,7 +73,7 @@ awk '/private func getPreferredBundleID\(/ { print "    private func getPreferre
      /private func provisionAndFetchProfile\(/ { salta = 0 }
      !salta' "$F" > f.swift && mv f.swift "$F"
 grep -q identificadorDeAntes "$F"
-cp "$AQUI"/Relleno/{App,Archivos,Sistema,Portal,Telefono,Mundo}.swift paquete/Sources/SideStore/
+cp "$AQUI"/Relleno/{App,Archivos,Sistema,Portal,Telefono,Mundo,LlavesALaVista}.swift paquete/Sources/SideStore/
 cp -R "$APP/alestore/motor/Tests/FirmaPruebas/Muestras" paquete/Sources/SideStore/
 cp "$AQUI"/Pruebas/*.swift paquete/Tests/Flujo/
 
@@ -87,6 +94,10 @@ let package = Package(
         .executableTarget(name: "corte", dependencies: ["SideBackup"]),
         .target(name: "SideStore", dependencies: ["SideSign", "SideBackup", kit, .product(name: "Crypto", package: "swift-crypto"), .product(name: "CryptoExtras", package: "swift-crypto")], resources: [.copy("Muestras")]),
         .testTarget(name: "Flujo", dependencies: ["SideStore", "corte"]),
+        .target(name: "AnisetteKit"),
+        .target(name: "GSACryptoKit"),
+        .target(name: "Portal", dependencies: [kit, "AnisetteKit", "GSACryptoKit"]),
+        .testTarget(name: "Registro", dependencies: ["Portal"]),
     ],
     swiftLanguageModes: [.v5]
 )
