@@ -55,7 +55,7 @@ struct ProfileRowItemView: View {
 
             HStack(spacing: 8) {
                 if isExpired {
-                    Label("Expired", systemImage: "xmark.octagon.fill")
+                    Label("Out of date", systemImage: "xmark.octagon.fill")
                         .font(.caption2)
                         .foregroundColor(.red)
                 } else if matchingCert != nil {
@@ -198,7 +198,8 @@ final class SelectProfileViewController: UITableViewController {
             }
         } else {
             cell.textLabel?.numberOfLines = 0
-            cell.textLabel?.text = "\(profile.name)\(isCurrent ? " (Current)" : "")\nBundle ID: \(profile.bundleIdentifier)\nExpires: \(profile.expirationDate)"
+            let vence = DateFormatter.localizedString(from: profile.expirationDate, dateStyle: .medium, timeStyle: .none)
+            cell.textLabel?.text = "\(profile.name)\n\(profile.bundleIdentifier)\n" + String(format: NSLocalizedString("Expires: %@", comment: ""), vence)
             cell.accessoryType = isCurrent ? .checkmark : .none
         }
 
