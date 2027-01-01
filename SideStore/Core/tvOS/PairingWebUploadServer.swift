@@ -18,6 +18,8 @@ public final class PairingWebUploadServer: @unchecked Sendable {
     private let queue = DispatchQueue(label: "io.sidestore.PairingWebUploadServer", qos: .userInitiated)
     private var onUploadSuccess: ((String) -> Void)?
     public private(set) var port: UInt16 = AppConstants.PairingWebServer.defaultPort
+    /// Sin él, cualquiera de la red podía dejar aquí el emparejamiento de su computadora.
+    private var pass = PaseDeRed()
 
     private init() {}
 
@@ -25,6 +27,7 @@ public final class PairingWebUploadServer: @unchecked Sendable {
         self.stop()
         self.onUploadSuccess = onUploadSuccess
         self.port = preferredPort
+        self.pass = PaseDeRed()
 
         do {
             let params = NWParameters.tcp
@@ -49,10 +52,7 @@ public final class PairingWebUploadServer: @unchecked Sendable {
             listener.start(queue: self.queue)
             self.listener = listener
 
-            if let ip = self.getLocalIPAddress() {
-                return "http://\(ip):\(preferredPort)"
-            }
-            return "http://localhost:\(preferredPort)"
+            return "http://\(self.getLocalIPAddress() ?? "localhost"):\(preferredPort)/\(self.pass.codigo)"
         } catch {
             debugLog("[PairingWebServer] Failed to start NWListener: \(error)")
             return nil
@@ -109,7 +109,12 @@ public final class PairingWebUploadServer: @unchecked Sendable {
             }
 
             if let requestString = String(data: currentData, encoding: .utf8) ?? String(data: currentData, encoding: .isoLatin1) {
-                if requestString.hasPrefix("GET ") {
+                // con la primera línea entera ya se sabe si trae el código
+                if requestString.contains(where: \.isNewline), !self.pass.vale(requestString) {
+                    self.sendHTMLResponse(connection: connection, body: self.makeErrorHTMLPage("Nothing here. Check the address on your TV."), statusCode: 404)
+                    return
+                }
+                if requestString.hasPrefix("GET "), requestString.contains(where: \.isNewline) {
                     self.sendHTMLResponse(connection: connection, body: self.makeUploadHTMLPage())
                     return
                 } else if requestString.hasPrefix("POST ") {
@@ -189,7 +194,7 @@ public final class PairingWebUploadServer: @unchecked Sendable {
         <head>
             <meta charset="utf-8">
             <meta name="viewport" content="width=device-width, initial-scale=1.0">
-            <title>SideStore Apple TV Pairing</title>
+            <title>AleStore</title>
             <style>
                 body {
                     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
@@ -257,9 +262,9 @@ public final class PairingWebUploadServer: @unchecked Sendable {
         </head>
         <body>
             <div class="card">
-                <h1>SideStore Pairing</h1>
+                <h1>AleStore</h1>
                 <p>Upload your pairing file to pair your Apple TV.</p>
-                <form action="/upload" method="post" enctype="multipart/form-data">
+                <form action="/\(self.pass.codigo)/upload" method="post" enctype="multipart/form-data">
                     <div class="upload-box">
                         <input type="file" name="pairingFile" accept=".mobiledevicepairing,.plist,.xml" required>
                     </div>
@@ -305,7 +310,7 @@ public final class PairingWebUploadServer: @unchecked Sendable {
         <body>
             <div class="card">
                 <h1>✓ Pairing Successful</h1>
-                <p>Your pairing file has been saved to Apple TV.<br>SideStore will now continue automatically.</p>
+                <p>Your pairing file has been saved to Apple TV.<br>AleStore will now continue automatically.</p>
             </div>
         </body>
         </html>

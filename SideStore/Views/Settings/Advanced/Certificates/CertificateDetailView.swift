@@ -70,7 +70,7 @@ struct CertificateDetailView: View {
                         detailRow(title: "Type Name", value: typeName)
                     }
                     if let managed = portalMetadata?.isManaged ?? certificate.isManaged {
-                        detailRow(title: "Managed", value: managed ? "Yes (Xcode Cloud)" : "No")
+                        detailRow(title: "Managed", value: managed ? NSLocalizedString("Yes, by Xcode Cloud", comment: "") : NSLocalizedString("No", comment: ""))
                     }
                     if let status = portalMetadata?.status ?? certificate.status {
                         detailRow(title: "Status", value: status)
@@ -97,7 +97,7 @@ struct CertificateDetailView: View {
                         detailRow(title: "Owner ID", value: redactableValue(ownerId))
                     }
                     if let autoRotation = portalMetadata?.autoRotationEnabled ?? certificate.autoRotationEnabled {
-                        detailRow(title: "Auto-Rotation", value: autoRotation ? "Enabled" : "Disabled")
+                        detailRow(title: "Auto-Rotation", value: autoRotation ? NSLocalizedString("Enabled", comment: "") : NSLocalizedString("Disabled", comment: ""))
                     }
                 } header: {
                     Text("Developer Portal Info")
@@ -133,7 +133,7 @@ struct CertificateDetailView: View {
                                 .tint(.accentColor)
                         }
                         
-                        detailRow(title: "Validity Days", value: "Total: \(stats.totalDays), Elapsed: \(stats.elapsedDays), Remaining: \(stats.remainingDays)")
+                        detailRow(title: "Validity Days", value: String(format: NSLocalizedString("%lld left of %lld", comment: ""), stats.remainingDays, stats.totalDays))
                     } header: {
                         Text("Validity Period")
                     }
@@ -166,7 +166,7 @@ struct CertificateDetailView: View {
                             #endif
                         }
                         Text(details.fingerprintSHA1)
-                            .font(.system(size: 11, design: .monospaced))
+                            .font(.system(.footnote, design: .monospaced))
                             .foregroundColor(.secondary)
                             #if !os(tvOS)
                             .textSelection(.enabled)
@@ -199,7 +199,7 @@ struct CertificateDetailView: View {
                             #endif
                         }
                         Text(details.fingerprintSHA256)
-                            .font(.system(size: 11, design: .monospaced))
+                            .font(.system(.footnote, design: .monospaced))
                             .foregroundColor(.secondary)
                             #if !os(tvOS)
                             .textSelection(.enabled)
@@ -214,7 +214,7 @@ struct CertificateDetailView: View {
             }
             
             Section {
-                detailRow(title: "Has Private Key", value: signableCert != nil ? "Yes" : "No")
+                detailRow(title: "Has Private Key", value: signableCert != nil ? NSLocalizedString("Yes", comment: "") : NSLocalizedString("No", comment: ""))
                 
                 if let privateKey = signableCert?.privateKey {
                     VStack(alignment: .leading, spacing: 8) {
@@ -252,7 +252,7 @@ struct CertificateDetailView: View {
                         
                         if showPrivateKey {
                             Text(privateKey.base64EncodedString())
-                                .font(.system(size: 11, design: .monospaced))
+                                .font(.system(.footnote, design: .monospaced))
                                 .foregroundColor(.secondary)
                                 #if !os(tvOS)
                                 .textSelection(.enabled)
@@ -294,7 +294,7 @@ struct CertificateDetailView: View {
                         
                         ScrollView(.horizontal, showsIndicators: true) {
                             Text(String(data: certData, encoding: .utf8) ?? certData.base64EncodedString())
-                                .font(.system(size: 11, design: .monospaced))
+                                .font(.system(.footnote, design: .monospaced))
                                 .foregroundColor(.secondary)
                                 #if !os(tvOS)
                                 .textSelection(.enabled)
@@ -338,13 +338,13 @@ struct CertificateDetailView: View {
         return formatter.string(from: date)
     }
     
-    private func detailRow(title: String, value: String) -> some View {
+    private func detailRow(title: LocalizedStringKey, value: String) -> some View {
         HStack {
             Text(title)
                 .font(.subheadline)
                 .foregroundColor(.primary)
             Spacer()
-            Text(value)
+            Text(value == "N/A" ? NSLocalizedString("N/A", comment: "") : value)
                 .font(.subheadline)
                 .foregroundColor(.secondary)
                 .multilineTextAlignment(.trailing)
@@ -354,7 +354,7 @@ struct CertificateDetailView: View {
         }
     }
     
-    private func detailRowWithCopy(title: String, value: String, isCopied: Binding<Bool>) -> some View {
+    private func detailRowWithCopy(title: LocalizedStringKey, value: String, isCopied: Binding<Bool>) -> some View {
         HStack {
             Text(title)
                 .font(.subheadline)

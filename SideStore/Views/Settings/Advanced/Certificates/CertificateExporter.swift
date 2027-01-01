@@ -12,18 +12,18 @@ import SideSign
 enum CertificateExporter {
 
     static func sharePublicCertAsDER(_ cert: ALTX509Certificate, onShare: ((URL) -> Void)? = nil, onError: @escaping (String) -> Void) {
-        guard let data = cert.data else { onError("Public certificate data is missing."); return }
+        guard let data = cert.data else { onError(NSLocalizedString("The certificate has no data to export. Load the list again.", comment: "")); return }
         share(data: getDERData(from: data) ?? data, filename: (cert.machineName ?? cert.name) + ".der", onShare: onShare, onError: onError)
     }
 
     static func sharePublicCertAsPEM(_ cert: ALTX509Certificate, onShare: ((URL) -> Void)? = nil, onError: @escaping (String) -> Void) {
-        guard let data = cert.data else { onError("Public certificate data is missing."); return }
+        guard let data = cert.data else { onError(NSLocalizedString("The certificate has no data to export. Load the list again.", comment: "")); return }
         share(data: Data(pem(data, "CERTIFICATE").utf8), filename: (cert.machineName ?? cert.name) + ".pem", onShare: onShare, onError: onError)
     }
 
     static func copyPublicCertAsPEM(_ cert: ALTX509Certificate, onError: @escaping (String) -> Void) {
         #if !os(tvOS)
-        guard let data = cert.data else { onError("Public certificate data is missing."); return }
+        guard let data = cert.data else { onError(NSLocalizedString("The certificate has no data to export. Load the list again.", comment: "")); return }
         UIPasteboard.general.string = pem(data, "CERTIFICATE")
         #endif
     }
@@ -96,7 +96,7 @@ enum CertificateExporter {
         do {
             tempURL = try ArchivoParaCompartir.crear(data, nombre: filename)
         } catch {
-            onError("Failed to write temp export file: " + error.localizedDescription)
+            onError(String(format: NSLocalizedString("The file couldn't be saved: %@", comment: ""), error.localizedDescription))
             return
         }
         // quien recibe la dirección borra el archivo al cerrar su hoja
@@ -119,7 +119,7 @@ enum CertificateExporter {
         }
         rootVC.present(activityVC, animated: true)
         #else
-        TVWebFileTransferManager.shared.startExport(fileURL: tempURL, title: "Export Certificate / Key", presentingVC: rootVC)
+        TVWebFileTransferManager.shared.startExport(fileURL: tempURL, title: NSLocalizedString("Export Certificate", comment: ""), presentingVC: rootVC)
         #endif
     }
 }

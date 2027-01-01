@@ -177,6 +177,7 @@ struct ProfileManagementView: View {
             #else
             .listStyle(GroupedListStyle())
             #endif
+            .aspectoDeAjustes()
 
             if let message = viewModel.toastMessage {
                 VStack {
@@ -225,7 +226,7 @@ struct ProfileManagementView: View {
                 defer { url.stopAccessingSecurityScopedResource() }
                 handleFileSelected(at: url)
             case .failure(let error):
-                viewModel.showToast("Import canceled: \(error.localizedDescription)")
+                viewModel.showToast(String(format: NSLocalizedString("The file couldn't be opened: %@", comment: ""), error.localizedDescription))
             }
         }
         .sheet(isPresented: Binding<Bool>(
@@ -284,7 +285,7 @@ struct ProfileManagementView: View {
         .alert(isPresented: $showDeleteConfirmation) {
             Alert(
                 title: Text("Delete Local Profile?"),
-                message: Text("Are you sure you want to delete '\(profileToDelete?.name ?? "this profile")' from local storage? Any apps assigned to this profile will revert to default."),
+                message: Text("Are you sure you want to delete '\(profileToDelete?.name ?? "")' from local storage? Any apps assigned to this profile will revert to default."),
                 primaryButton: .destructive(Text("Delete")) {
                     if let target = profileToDelete {
                         Task {
@@ -312,12 +313,12 @@ struct ProfileManagementView: View {
             }
             SwiftUI.Button("Cancel", role: .cancel) {}
         } message: {
-            Text("'\((profileToDelete?.name ?? "This profile"))' exists on the Apple Developer Portal. Do you want to delete it from Apple's servers as well, or only delete the local cache?")
+            Text("'\(profileToDelete?.name ?? "")' exists on the Apple Developer Portal. Do you want to delete it from Apple's servers as well, or only delete the local cache?")
         }
         .alert("Error", isPresented: $viewModel.showErrorAlert) {
             SwiftUI.Button("OK", role: .cancel) { viewModel.errorMessage = nil }
         } message: {
-            Text(viewModel.errorMessage ?? "An unknown error occurred.")
+            Text(viewModel.errorMessage ?? NSLocalizedString("An unknown error occurred.", comment: ""))
         }
         .confirmationDialog("Add Provisioning Profile", isPresented: $showAddOptions, titleVisibility: .visible) {
             SwiftUI.Button("Import from Files") {
@@ -354,7 +355,7 @@ struct ProfileManagementView: View {
             let analysis = ProfileManager.shared.analyzeCertificates(for: profile)
             self.pendingImport = PendingProfileImport(profile: profile, analysis: analysis)
         } catch {
-            viewModel.showToast("Invalid provisioning profile: \(error.localizedDescription)")
+            viewModel.showToast(String(format: NSLocalizedString("That file is not a valid profile: %@", comment: ""), error.localizedDescription))
         }
     }
 
@@ -362,9 +363,9 @@ struct ProfileManagementView: View {
         do {
             _ = try ProfileManager.shared.importProfile(data: profile.data)
             viewModel.loadProfiles(isPullToRefresh: false)
-            viewModel.showToast("Imported '\(profile.name)' successfully")
+            viewModel.showToast(String(format: NSLocalizedString("Imported profile “%@”", comment: ""), profile.name))
         } catch {
-            viewModel.showToast("Failed to import profile: \(error.localizedDescription)")
+            viewModel.showToast(String(format: NSLocalizedString("The profile couldn't be imported: %@", comment: ""), error.localizedDescription))
         }
     }
 
@@ -384,7 +385,7 @@ struct ProfileManagementView: View {
         guard let topVC = presentingViewController ?? UIApplication.shared.topViewController() else { return }
         TVWebFileTransferManager.shared.startImport(
             acceptedExtensions: ["mobileprovision"],
-            title: "Import Provisioning Profile",
+            title: NSLocalizedString("Import Provisioning Profile", comment: ""),
             presentingVC: topVC
         ) { fileURL in
             guard let fileURL = fileURL else { return }
@@ -402,7 +403,7 @@ struct ProfileManagementView: View {
         guard let topVC = presentingViewController ?? UIApplication.shared.topViewController() else { return }
         TVWebFileTransferManager.shared.startExport(
             fileURL: fileURL,
-            title: "Export Provisioning Profile",
+            title: NSLocalizedString("Export Provisioning Profile", comment: ""),
             presentingVC: topVC,
             completion: nil
         )
@@ -443,7 +444,7 @@ private struct ProfileManagementRowView: View {
                 if isRemote {
                     HStack(spacing: 3) {
                         Image(systemName: "cloud.fill")
-                            .font(.system(size: 8))
+                            .font(.caption2)
                         Text("Portal")
                             .fontWeight(.medium)
                     }
@@ -456,7 +457,7 @@ private struct ProfileManagementRowView: View {
                 } else {
                     HStack(spacing: 3) {
                         Image(systemName: "internaldrive")
-                            .font(.system(size: 8))
+                            .font(.caption2)
                         Text("Local")
                             .fontWeight(.medium)
                     }
@@ -469,7 +470,7 @@ private struct ProfileManagementRowView: View {
                 }
 
                 if isExpired {
-                    Text("Expired")
+                    Text("Out of date")
                         .font(.caption2)
                         .fontWeight(.medium)
                         .padding(.horizontal, 6)
@@ -514,10 +515,10 @@ private struct ProfileManagementRowView: View {
             if let cert = matchingCert {
                 HStack(spacing: 4) {
                     Image(systemName: "key.fill")
-                        .font(.system(size: 9))
+                        .font(.footnote)
                         .foregroundColor(.secondary)
                     Text("Signer: \(cert.name)")
-                        .font(.system(size: 10))
+                        .font(.footnote)
                         .foregroundColor(.secondary)
                         .lineLimit(1)
                 }
@@ -526,10 +527,10 @@ private struct ProfileManagementRowView: View {
             if !assignedApps.isEmpty {
                 HStack(spacing: 4) {
                     Image(systemName: "app.badge.checkmark")
-                        .font(.system(size: 9))
+                        .font(.footnote)
                         .foregroundColor(.blue)
                     Text("Assigned: \(assignedApps.joined(separator: ", "))")
-                        .font(.system(size: 10))
+                        .font(.footnote)
                         .foregroundColor(.blue)
                         .lineLimit(1)
                 }

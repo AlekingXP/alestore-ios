@@ -72,7 +72,7 @@ struct BundleResourceBrowserView: View {
         .listStyle(GroupedListStyle())
         #endif
         .navigationTitle(isSelecting
-            ? (selectedURLs.isEmpty ? "Select Files" : "\(selectedURLs.count) selected")
+            ? (selectedURLs.isEmpty ? NSLocalizedString("Select Files", comment: "") : String(format: NSLocalizedString("Selected: %lld", comment: ""), selectedURLs.count))
             : title)
         .searchable(text: $searchQuery, prompt: "Search files")
         .toolbar {
@@ -242,7 +242,7 @@ struct BundleItemRow: View {
 
     private var subtitle: String {
         if item.isDirectory {
-            return "\(item.childCount) item\(item.childCount == 1 ? "" : "s")"
+            return String(format: NSLocalizedString("Items: %lld", comment: ""), item.childCount)
         }
         let fmt = ByteCountFormatter()
         fmt.allowedUnits = [.useBytes, .useKB, .useMB, .useGB]
@@ -457,12 +457,12 @@ struct FullAppBundleView: View {
             // General Info — all from Info.plist
             Section(header: Text("General Info")) {
                 let plist = infoPlist
-                let bundleID = plist?["CFBundleIdentifier"] as? String ?? "N/A"
+                let bundleID = plist?["CFBundleIdentifier"] as? String ?? NSLocalizedString("N/A", comment: "")
                 let short = plist?["CFBundleShortVersionString"] as? String
                 let build = plist?["CFBundleVersion"] as? String
                 let versionStr: String = {
                     if let s = short, let b = build { return "\(s) (\(b))" }
-                    return short ?? build ?? "N/A"
+                    return short ?? build ?? NSLocalizedString("N/A", comment: "")
                 }()
 
                 InfoRow(label: "Bundle Identifier", value: bundleID)
@@ -526,7 +526,7 @@ struct FullAppBundleView: View {
                         let extName = extParser?.displayName
                             ?? extParser?.bundleName
                             ?? extURL.deletingPathExtension().lastPathComponent
-                        let extBundleID = extParser?.bundleIdentifier ?? "Unknown"
+                        let extBundleID = extParser?.bundleIdentifier ?? NSLocalizedString("Unknown", comment: "")
                         NavigationLink(destination: BundleInspectorView(bundleURL: extURL, certificatesViewModel: certificatesViewModel)) {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(extName)
@@ -542,7 +542,7 @@ struct FullAppBundleView: View {
 
             // Resources — recursive browser
             Section(header: Text("Resources")) {
-                NavigationLink(destination: BundleResourceBrowserView(rootURL: bundleURL, title: "Bundle Contents")) {
+                NavigationLink(destination: BundleResourceBrowserView(rootURL: bundleURL, title: NSLocalizedString("Bundle Contents", comment: ""))) {
                     Text("Browse Bundle Contents")
                         .font(.subheadline)
                 }
@@ -580,7 +580,7 @@ struct PlistResourceViewer: View {
                 InfoPlistContainerView(plist: dict, title: url.lastPathComponent)
             } else {
                 ScrollView {
-                    Text(rawText.isEmpty ? "Loading..." : rawText)
+                    Text(rawText.isEmpty ? NSLocalizedString("Loading...", comment: "") : rawText)
                         .font(.system(size: 12, design: .monospaced))
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding()
@@ -600,7 +600,7 @@ struct PlistResourceViewer: View {
             } else {
                 rawText = (try? String(contentsOf: url, encoding: .utf8))
                     ?? (try? String(contentsOf: url, encoding: .isoLatin1))
-                    ?? "(Cannot decode file)"
+                    ?? NSLocalizedString("This file can't be shown as text.", comment: "")
             }
         }
     }
@@ -652,12 +652,12 @@ struct ResourceTextViewer: View {
 
     var body: some View {
         ScrollView {
-            Text(content.isEmpty ? "Loading..." : content)
+            Text(content.isEmpty ? NSLocalizedString("Loading...", comment: "") : content)
                 .font(.system(size: 12, design: .monospaced))
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding()
         }
-        .navigationTitle(title ?? url?.lastPathComponent ?? "Text")
+        .navigationTitle(title ?? url?.lastPathComponent ?? NSLocalizedString("Text", comment: ""))
         #if !os(tvOS)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -680,7 +680,7 @@ struct ResourceTextViewer: View {
             } else if let url = url {
                 content = (try? String(contentsOf: url, encoding: .utf8))
                     ?? (try? String(contentsOf: url, encoding: .isoLatin1))
-                    ?? "(Cannot decode file as text)"
+                    ?? NSLocalizedString("This file can't be shown as text.", comment: "")
             }
         }
     }

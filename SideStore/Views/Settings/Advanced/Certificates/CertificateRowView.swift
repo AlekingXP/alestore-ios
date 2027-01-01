@@ -32,17 +32,17 @@ struct CertificateRowView: View {
                 
                 let displaySerial = viewModel.displaySerial(for: cert)
                 (
-                    Text("Serial: ").font(.system(size: 11))
-                    + Text(displaySerial).font(.system(size: 11, design: .monospaced))
+                    Text("Serial: ").font(.footnote)
+                    + Text(displaySerial).font(.system(.footnote, design: .monospaced))
                 )
                 .foregroundColor(.secondary)
                 
                 if let displayIdent = viewModel.displayIdentifier(for: cert) {
                     (
-                        Text("ID: ").font(.system(size: 10))
-                        + Text(displayIdent).font(.system(size: 10, design: .monospaced))
+                        Text("ID: ").font(.footnote)
+                        + Text(displayIdent).font(.system(.footnote, design: .monospaced))
                     )
-                    .foregroundColor(.gray)
+                    .foregroundColor(.secondary)
                 }
                 
                 if let brief = getBriefInfo(for: cert.data) {
@@ -52,8 +52,8 @@ struct CertificateRowView: View {
                 if let displayReq = viewModel.displayRequester(for: cert) {
                     let isHidden = displayReq.contains("•")
                     (
-                        Text("Requester: ").font(.system(size: 10))
-                        + Text(displayReq).font(isHidden ? .system(size: 10, design: .monospaced) : .system(size: 10))
+                        Text("Requester: ").font(.footnote)
+                        + Text(displayReq).font(isHidden ? .system(.footnote, design: .monospaced) : .footnote)
                     )
                     .foregroundColor(.secondary)
                 }
@@ -61,15 +61,15 @@ struct CertificateRowView: View {
                 if let createdBy = viewModel.displayCreatedBy(for: cert) {
                     let isHidden = createdBy.contains("•")
                     (
-                        Text("Created By: ").font(.system(size: 10))
-                        + Text(createdBy).font(isHidden ? .system(size: 10, design: .monospaced) : .system(size: 10))
+                        Text("Created By: ").font(.footnote)
+                        + Text(createdBy).font(isHidden ? .system(.footnote, design: .monospaced) : .footnote)
                     )
                     .foregroundColor(.secondary)
                 }
                 
                 (
-                    Text("Keys: ").font(.system(size: 10))
-                    + Text(hasPrivateKey ? "public + private" : "public").font(.system(size: 10))
+                    Text("Keys: ").font(.footnote)
+                    + Text(hasPrivateKey ? "public + private" : "public").font(.footnote)
                 )
                 .foregroundColor(.secondary)
             }
@@ -134,21 +134,21 @@ private struct CertBriefInfoView: View {
         let isValidityHidden = displayValidity.contains("•")
         Group {
             (
-                Text("Type: ").font(.system(size: 10))
-                + Text(displayType).font(isTypeHidden ? .system(size: 10, design: .monospaced) : .system(size: 10))
+                Text("Type: ").font(.footnote)
+                + Text(LocalizedStringKey(displayType)).font(isTypeHidden ? .system(.footnote, design: .monospaced) : .footnote)
             )
             .foregroundColor(.secondary)
             if let typeName = viewModel.displayCertificateTypeName(for: cert) {
                 let isTypeNameHidden = typeName.contains("•")
                 (
-                    Text("Type Name: ").font(.system(size: 10))
-                    + Text(typeName).font(isTypeNameHidden ? .system(size: 10, design: .monospaced) : .system(size: 10))
+                    Text("Type Name: ").font(.footnote)
+                    + Text(typeName).font(isTypeNameHidden ? .system(.footnote, design: .monospaced) : .footnote)
                 )
                 .foregroundColor(.secondary)
             }
             (
-                Text("Validity: ").font(.system(size: 10))
-                + Text(displayValidity).font(isValidityHidden ? .system(size: 10, design: .monospaced) : .system(size: 10))
+                Text("Validity: ").font(.footnote)
+                + Text(displayValidity).font(isValidityHidden ? .system(.footnote, design: .monospaced) : .footnote)
             )
             .foregroundColor(.secondary)
         }
@@ -176,7 +176,7 @@ private struct CertTrailingIcons: View {
 }
 
 private struct AdaptiveMenu<Content: View>: View {
-    let title: String
+    let title: LocalizedStringKey
     let systemImage: String
     @ViewBuilder let content: () -> Content
     

@@ -118,13 +118,13 @@ struct HealthCheckView: View {
                     HStack {
                         Text("Override Status")
                         Spacer()
-                        Text(viewModel.overrideTunnelPeerEffective ? "Active" : "Inactive")
+                        Text(viewModel.overrideTunnelPeerEffective ? "In use" : "Not in use")
                             .foregroundColor(viewModel.overrideTunnelPeerEffective ? .green : .secondary)
                     }
                     HStack {
                         Text("Active Protocol")
                         Spacer()
-                        Text(viewModel.activeProtocol)
+                        Text(LocalizedStringKey(viewModel.activeProtocol))
                             .foregroundColor(.secondary)
                     }
                 } else {
@@ -132,7 +132,7 @@ struct HealthCheckView: View {
                     HStack {
                         Text("Active Protocol")
                         Spacer()
-                        Text(viewModel.activeProtocol)
+                        Text(LocalizedStringKey(viewModel.activeProtocol))
                             .foregroundColor(.secondary)
                     }
                 }
@@ -173,8 +173,8 @@ struct HealthCheckView: View {
 }
 
 struct DependencyRow: View {
-    let title: String
-    let subtitle: String
+    let title: LocalizedStringKey
+    let subtitle: LocalizedStringKey
     let isSatisfied: Bool?
     var isOptional: Bool = false
     
@@ -212,14 +212,14 @@ struct DependencyRow: View {
 }
 
 struct ConfigRow: View {
-    let label: String
+    let label: LocalizedStringKey
     let value: String?
     
     var body: some View {
         HStack {
             Text(label)
             Spacer()
-            Text(value ?? "N/A")
+            Text(value.flatMap { $0 == "N/A" ? nil : $0 } ?? NSLocalizedString("N/A", comment: ""))
                 .foregroundColor(.secondary)
         }
     }
@@ -233,21 +233,21 @@ struct InterfaceRow: View {
     }
     
     private var ipv4Host: String {
-        hasIPv4 ? iface.ip : "N/A"
+        hasIPv4 ? iface.ip : NSLocalizedString("N/A", comment: "")
     }
     
     private var ipv4Mask: String {
-        !iface.subnet.isEmpty ? iface.subnet : "N/A"
+        !iface.subnet.isEmpty ? iface.subnet : NSLocalizedString("N/A", comment: "")
     }
     
-    private var ipv6Address: String {
+    private var ipv6Address: String? {
         if let v6 = iface.ipv6, !v6.isEmpty {
             return v6
         }
         if iface.ip.contains(":") {
             return iface.ip
         }
-        return "N/A"
+        return nil
     }
     
     var body: some View {
@@ -297,9 +297,9 @@ struct InterfaceRow: View {
                     .foregroundColor(.secondary)
                     .frame(width: 36, alignment: .leading)
                 
-                Text(ipv6Address)
+                Text(ipv6Address ?? NSLocalizedString("N/A", comment: ""))
                     .font(.system(.caption2, design: .monospaced))
-                    .foregroundColor(ipv6Address != "N/A" ? .primary : .secondary)
+                    .foregroundColor(ipv6Address != nil ? .primary : .secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }

@@ -733,7 +733,7 @@ public extension StoreApp
         app.name = "AleStore"
         app.bundleIdentifier = placeholderBundleId
         app.developerName = "Side Team"
-        app.localizedDescription = "AleStore is an alternative App Store."
+        app.localizedDescription = NSLocalizedString("Install apps on your iPhone and keep them signed.", comment: "")
         app.iconURL = sideStoreAppIconURL        
         app.screenshotURLs = []
         app.sourceIdentifier = placeholderSourceID

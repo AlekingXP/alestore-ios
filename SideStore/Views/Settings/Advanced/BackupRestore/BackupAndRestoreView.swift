@@ -138,7 +138,7 @@ struct BackupAndRestoreView: View {
                     self.importFilePassword = ""
                     self.showingImportPasswordAlert = true
                 } catch {
-                    showAlert(title: "Import Error", message: error.localizedDescription)
+                    showAlert(title: NSLocalizedString("The account was not imported", comment: ""), message: error.localizedDescription)
                 }
             }
         }
@@ -244,13 +244,13 @@ struct BackupAndRestoreView: View {
                 self.importedAccount = account
                 
                 if let pass = account.password, !pass.isEmpty {
-                    showAlert(title: "Account Imported", message: "Account \(account.email) imported successfully!")
+                    showAlert(title: NSLocalizedString("Account imported", comment: ""), message: String(format: NSLocalizedString("AleStore now has the account %@.", comment: ""), account.email))
                 } else {
                     self.applePasswordInput = ""
                     self.showingApplePasswordAlert = true
                 }
             } catch {
-                showAlert(title: "Import Error", message: error.localizedDescription)
+                showAlert(title: NSLocalizedString("The account was not imported", comment: ""), message: error.localizedDescription)
             }
         }
     }
@@ -258,7 +258,7 @@ struct BackupAndRestoreView: View {
     private func performAppleSignIn() {
         guard let account = importedAccount, !applePasswordInput.isEmpty else { return }
         AuthManager.shared.password = applePasswordInput
-        showAlert(title: "Account Imported", message: "Account \(account.email) imported successfully!")
+        showAlert(title: NSLocalizedString("Account imported", comment: ""), message: String(format: NSLocalizedString("AleStore now has the account %@.", comment: ""), account.email))
     }
 
     private func showAlert(title: String, message: String) {
@@ -308,7 +308,7 @@ struct DocumentPickerView: UIViewControllerRepresentable {
         DispatchQueue.main.async {
             TVWebFileTransferManager.shared.startImport(
                 contentTypes: contentTypes,
-                title: "Import File",
+                title: NSLocalizedString("Import File", comment: ""),
                 presentingVC: vc
             ) { url in
                 onPick(url)

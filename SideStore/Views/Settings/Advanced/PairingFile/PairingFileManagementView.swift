@@ -61,7 +61,7 @@ struct PairingFileManagementView: View {
             case .deleteConfirmation(let proto):
                 return Alert(
                     title: Text("Delete Pairing File?"),
-                    message: Text(LocalizedStringKey("Are you sure you want to delete this pairing file? This will remove the pairing credentials for **\(proto.rawValue)**.")),
+                    message: Text(LocalizedStringKey("Are you sure you want to delete this pairing file? This will remove the pairing credentials for **\(proto.shownName)**.")),
                     primaryButton: .destructive(Text("Delete")) {
                         viewModel.deletePairingFile(for: proto)
                     },
@@ -113,7 +113,7 @@ struct PairingFileManagementView: View {
                             .frame(width: 7, height: 7)
                             .shadow(color: ledColor(for: viewModel.activeProtocol).opacity(0.8), radius: 3)
 
-                        Text(activeProtocolTagText(for: viewModel.activeProtocol))
+                        Text(viewModel.activeProtocol.shownName)
                             .font(.system(size: 13, weight: .semibold, design: .monospaced))
                             .foregroundColor(.white)
                     }
@@ -141,7 +141,7 @@ struct PairingFileManagementView: View {
                             .frame(width: 7, height: 7)
                             .shadow(color: (viewModel.preferredProtocol != nil ? ledColor(for: viewModel.preferredProtocol!) : Color.gray).opacity(0.8), radius: 3)
 
-                        Text(viewModel.preferredProtocol != nil ? activeProtocolTagText(for: viewModel.preferredProtocol!) : "None")
+                        Text(viewModel.preferredProtocol?.shownName ?? NSLocalizedString("None", comment: ""))
                             .font(.system(size: 13, weight: .semibold, design: .monospaced))
                             .foregroundColor(.white)
                     }
@@ -262,7 +262,7 @@ struct PairingFileManagementView: View {
                             identifierRow(label: "Identifier", value: id, fieldKey: "rp_identifier")
                             divider
                         }
-                        infoRow(label: "Key Material", value: (remoteRP?.publicKey != nil && remoteRP?.privateKey != nil) ? "Public & Private Keys OK" : "Incomplete Keys")
+                        infoRow(label: "Key Material", value: (remoteRP?.publicKey != nil && remoteRP?.privateKey != nil) ? NSLocalizedString("Complete", comment: "") : NSLocalizedString("Some are missing", comment: ""))
                         divider
                     } else {
                         if let sysBUID = lockdown?.systemBUID, !sysBUID.isEmpty {
@@ -383,7 +383,7 @@ struct PairingFileManagementView: View {
         .frame(height: 56)
     }
 
-    private func identifierRow(label: String, value: String, fieldKey: String) -> some View {
+    private func identifierRow(label: LocalizedStringKey, value: String, fieldKey: String) -> some View {
         let isRevealed = !viewModel.isGlobalHideActive || viewModel.revealedFieldKeys.contains(fieldKey)
         let displayValue = isRevealed ? value : "••••••••••••••••"
 
@@ -405,7 +405,7 @@ struct PairingFileManagementView: View {
         .buttonStyle(.plain)
     }
 
-    private func infoRow(label: String, value: String, isMonospaced: Bool = false) -> some View {
+    private func infoRow(label: LocalizedStringKey, value: String, isMonospaced: Bool = false) -> some View {
         HStack {
             Text(label)
                 .font(.system(size: 14))
@@ -438,7 +438,7 @@ struct PairingFileManagementView: View {
                             .frame(width: 7, height: 7)
                             .shadow(color: ledColor(for: proto).opacity(0.8), radius: 3)
 
-                        Text("Active")
+                        Text("Active Protocol")
                             .font(.system(size: 13, weight: .semibold, design: .monospaced))
                             .foregroundColor(.white)
                     }
@@ -580,17 +580,6 @@ struct PairingFileManagementView: View {
             return .cyan
         case .unknown:
             return .orange
-        }
-    }
-
-    private func activeProtocolTagText(for proto: PairingProtocol) -> String {
-        switch proto {
-        case .lockdown:
-            return "lockdown"
-        case .rppairing:
-            return "rppairing"
-        case .unknown:
-            return "unknown"
         }
     }
 

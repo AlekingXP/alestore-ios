@@ -11,8 +11,6 @@ import Combine
 import Minimuxer
 import Darwin
 
-private typealias SButton = SwiftUI.Button
-
 enum ActiveState: String {
     case yes = "Yes"
     case no = "No"
@@ -88,7 +86,7 @@ struct ConnectionConfigView: View {
                                 let hasDiscoveredPeer = config.tunnelPeerIp != nil && !config.tunnelPeerIp!.isEmpty
                                 networkConfigRow(
                                     label: "Reachable",
-                                    text: Binding<String?>(get: { hasDiscoveredPeer ? config.tunnelPeerActive.rawValue : "N/A" }, set: { _ in }),
+                                    text: Binding<String?>(get: { hasDiscoveredPeer ? NSLocalizedString(config.tunnelPeerActive.rawValue, comment: "") : nil }, set: { _ in }),
                                     editable: false,
                                     textColor: hasDiscoveredPeer ? (config.tunnelPeerActive == .yes ? .green : .red) : .gray
                                 )
@@ -112,8 +110,8 @@ struct ConnectionConfigView: View {
                         }
                         if !config.overrideTunnelPeerIp.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                             networkConfigRow(
-                                label: "Active",
-                                text: Binding<String?>(get: { config.overrideTunnelPeerActive.rawValue }, set: { _ in }),
+                                label: "Reachable",
+                                text: Binding<String?>(get: { NSLocalizedString(config.overrideTunnelPeerActive.rawValue, comment: "") }, set: { _ in }),
                                 editable: false,
                                 textColor: config.overrideTunnelPeerActive == .yes ? .green : .red
                             )
@@ -143,7 +141,7 @@ struct ConnectionConfigView: View {
                         }
                         networkConfigRow(
                             label: "Reachable",
-                            text: Binding<String?>(get: { config.remoteActive.rawValue }, set: { _ in }),
+                            text: Binding<String?>(get: { NSLocalizedString(config.remoteActive.rawValue, comment: "") }, set: { _ in }),
                             editable: false,
                             textColor: config.remoteActive == .yes ? .green : .red
                         )
@@ -180,7 +178,7 @@ struct ConnectionConfigView: View {
             .navigationTitle("Connection Config")
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    SButton("Confirm") {
+                    SwiftUI.Button("Confirm") {
                         Task { await commitChanges() }
                     }
                 }
@@ -200,7 +198,7 @@ struct ConnectionConfigView: View {
             .alert("Invalid Configuration", isPresented: $showValidationErrorAlert) {
                 SwiftUI.Button("OK", role: .cancel) {}
             } message: {
-                Text(validationError ?? "Please check your configuration settings.")
+                Text(validationError ?? "")
             }
             
             if showConfirmDialog {
@@ -272,23 +270,23 @@ struct ConnectionConfigView: View {
             let overridePeer = draftOverrideTunnelPeerIp.trimmingCharacters(in: .whitespacesAndNewlines)
             if !overridePeer.isEmpty && isIPv6Address(overridePeer) {
                 guard acceptIPv6 else {
-                    return "IPv6 addresses are not supported for Device IP unless 'Accept IPv6 Config' is enabled in Developer Options."
+                    return NSLocalizedString("The device's IP is IPv6. To use it, turn on Accept IPv6 in Settings › Developer Options.", comment: "")
                 }
                 guard isValidIPv6Address(overridePeer) else {
-                    return "Invalid IPv6 address for Device IP."
+                    return NSLocalizedString("The device's IP is badly written. Check it.", comment: "")
                 }
             }
         } else {
             let remoteIp = draftRemoteServerIp.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !remoteIp.isEmpty else {
-                return "Device IP is mandatory for Remote Endpoint mode."
+                return NSLocalizedString("Without the local VPN, the device's IP is needed. Write it.", comment: "")
             }
             if isIPv6Address(remoteIp) {
                 guard acceptIPv6 else {
-                    return "IPv6 addresses are not supported for Device IP unless 'Accept IPv6 Config' is enabled in Developer Options."
+                    return NSLocalizedString("The device's IP is IPv6. To use it, turn on Accept IPv6 in Settings › Developer Options.", comment: "")
                 }
                 guard isValidIPv6Address(remoteIp) else {
-                    return "Invalid IPv6 address for Device IP."
+                    return NSLocalizedString("The device's IP is badly written. Check it.", comment: "")
                 }
             }
         }
@@ -296,25 +294,25 @@ struct ConnectionConfigView: View {
             let portStr = draftRemotePairingPortOverride.trimmingCharacters(in: .whitespacesAndNewlines)
             if !portStr.isEmpty {
                 guard let port = UInt16(portStr), port > 0 else {
-                    return "RemotePair Port must be a valid number between 1 and 65535 or left empty for auto-discovery."
+                    return NSLocalizedString("The pairing port goes from 1 to 65535. Leave it empty and AleStore will look for it.", comment: "")
                 }
             }
         }
         if UserDefaults.standard.enableEMPforWireguard || UserDefaults.standard.alwaysShowWireGuardConfig {
             let host = draftWireGuardServerHost.trimmingCharacters(in: .whitespaces)
             guard !host.isEmpty else {
-                return "Bind Host / IP cannot be empty."
+                return NSLocalizedString("The tunnel server's IP is missing. Write it.", comment: "")
             }
             if isIPv6Address(host) {
                 guard acceptIPv6 else {
-                    return "IPv6 addresses are not supported for Bind Host / IP unless 'Accept IPv6 Config' is enabled in Developer Options."
+                    return NSLocalizedString("The tunnel server's IP is IPv6. To use it, turn on Accept IPv6 in Settings › Developer Options.", comment: "")
                 }
                 guard isValidIPv6Address(host) else {
-                    return "Invalid IPv6 address for Bind Host / IP."
+                    return NSLocalizedString("The tunnel server's IP is badly written. Check it.", comment: "")
                 }
             }
             guard let port = UInt16(draftWireGuardServerPort), port > 0 else {
-                return "Bind Port must be a valid number between 1 and 65535."
+                return NSLocalizedString("The tunnel server's port goes from 1 to 65535.", comment: "")
             }
         }
         return nil
@@ -357,9 +355,10 @@ struct ConnectionConfigView: View {
         isPort: Bool = false
     ) -> some View {
 
+        let none = NSLocalizedString("N/A", comment: "")
         let proxy = Binding<String>(
-            get: { text.wrappedValue ?? "N/A" },
-            set: { text.wrappedValue = $0.isEmpty || $0 == "N/A" ? nil : $0 }
+            get: { text.wrappedValue ?? none },
+            set: { text.wrappedValue = $0.isEmpty || $0 == none ? nil : $0 }
         )
 
         return HStack {

@@ -69,11 +69,11 @@ struct PairingFileDetailView: View {
     private var titleText: String {
         switch mode {
         case .rppairing:
-            return "Remote Pairing File"
+            return NSLocalizedString("Remote Pairing File", comment: "")
         case .lockdown:
-            return "Lockdown Pairing File"
+            return NSLocalizedString("Lockdown Pairing File", comment: "")
         case .unknown:
-            return "Pairing File"
+            return NSLocalizedString("Pairing File", comment: "")
         }
     }
 
@@ -142,9 +142,9 @@ struct PairingFileDetailView: View {
             VStack(spacing: 0) {
                 metadataRow(label: "File Name", value: fileName)
                 divider
-                metadataRow(label: "Protocol Type", value: mode == .rppairing ? "RPPairing (Tunnel)" : "Lockdown")
+                metadataRow(label: "Protocol Type", value: mode.shownName)
                 divider
-                metadataRow(label: "Status", value: isInstalled ? "Installed" : "Not Found", valueColor: isInstalled ? .green : .red)
+                metadataRow(label: "Status", value: isInstalled ? NSLocalizedString("In use", comment: "") : NSLocalizedString("Missing", comment: ""), valueColor: isInstalled ? .green : .red)
                 if isInstalled {
                     divider
                     metadataRow(label: "File Size", value: ByteCountFormatter.string(fromByteCount: fileSize, countStyle: .file))
@@ -229,7 +229,7 @@ struct PairingFileDetailView: View {
         }
     }
 
-    private func metadataRow(label: String, value: String, valueColor: Color = .white) -> some View {
+    private func metadataRow(label: LocalizedStringKey, value: String, valueColor: Color = .white) -> some View {
         HStack {
             Text(label)
                 .font(.system(size: 15))
@@ -296,7 +296,7 @@ struct PairingFileDetailView: View {
 
     private func saveEditedContent() {
         guard let data = editedContent.data(using: .utf8) else {
-            invalidPlistMessage = "Could not encode text as UTF-8."
+            invalidPlistMessage = NSLocalizedString("It has characters that can't be written as UTF-8.", comment: "")
             showingInvalidPlistAlert = true
             return
         }
@@ -304,7 +304,7 @@ struct PairingFileDetailView: View {
         do {
             _ = try PropertyListSerialization.propertyList(from: data, options: [], format: nil)
         } catch {
-            invalidPlistMessage = "The property list contains syntax errors: \(error.localizedDescription)"
+            invalidPlistMessage = String(format: NSLocalizedString("Something is badly written. Fix it, or tap Cancel to leave the file as it was.\n\nDetail: %@", comment: ""), error.localizedDescription)
             showingInvalidPlistAlert = true
             return
         }
@@ -315,7 +315,7 @@ struct PairingFileDetailView: View {
             UserDefaults.standard.setPairingFileEditSuppressed(true, forHash: currentSHA256)
             isEditing = false
         } catch {
-            invalidPlistMessage = "Failed to save pairing file: \(error.localizedDescription)"
+            invalidPlistMessage = String(format: NSLocalizedString("The file couldn't be saved: %@", comment: ""), error.localizedDescription)
             showingInvalidPlistAlert = true
         }
     }

@@ -70,8 +70,8 @@ struct WirelessPairTarget: Identifiable, Hashable {
 @MainActor
 final class WirelessPairViewModel: ObservableObject {
     // Server Advertising State
-    @Published var statusText = "Ready to pair"
-    @Published var subStatusText = "Tap Start to advertise this device on the local network."
+    @Published var statusText = NSLocalizedString("Ready to pair", comment: "")
+    @Published var subStatusText = NSLocalizedString("Tap the button so the other device can find this one.", comment: "")
     @Published var pinCode: String? = nil
     @Published var isAdvertising = false
     @Published var pairedDevice: MinimuxerPairedDevice? = nil
@@ -138,8 +138,8 @@ final class WirelessPairViewModel: ObservableObject {
                 guard let self = self else { return }
                 self.serviceID = serviceID
                 self.port = port
-                self.statusText = "Advertising server..."
-                self.subStatusText = "Ensure both devices are on the same Wi-Fi."
+                self.statusText = NSLocalizedString("Waiting for the other device…", comment: "")
+                self.subStatusText = NSLocalizedString("Ensure both devices are on the same Wi-Fi network.", comment: "")
             }
         }
         
@@ -148,8 +148,8 @@ final class WirelessPairViewModel: ObservableObject {
             Task { @MainActor in
                 guard let self = self else { return }
                 self.pinCode = pin
-                self.statusText = "Device Connected"
-                self.subStatusText = "Enter the pairing code shown below on your other device settings screen."
+                self.statusText = NSLocalizedString("The device connected", comment: "")
+                self.subStatusText = NSLocalizedString("Enter this 6-digit code on the connecting device to complete pairing.", comment: "")
             }
         }
         
@@ -160,8 +160,8 @@ final class WirelessPairViewModel: ObservableObject {
                 self.pinPromptCallback = submitPin
                 self.enteredPin = ""
                 self.isPinPromptPresented = true
-                self.statusText = "Enter Pairing PIN"
-                self.subStatusText = "Enter the 6-digit code shown on your Apple TV / device screen."
+                self.statusText = NSLocalizedString("Enter Pairing PIN", comment: "")
+                self.subStatusText = NSLocalizedString("Enter the 6-digit code displayed on your Apple TV / device screen.", comment: "")
             }
         }
     }
@@ -519,8 +519,8 @@ final class WirelessPairViewModel: ObservableObject {
         errorMessage = nil
         serviceID = nil
         port = nil
-        statusText = "Waiting for connection..."
-        subStatusText = "Open Remote Pairing on your Apple TV / Vision Pro / host device to discover this server."
+        statusText = NSLocalizedString("Waiting for the other device…", comment: "")
+        subStatusText = NSLocalizedString("Open remote pairing on your Apple TV, your Vision Pro or the other device, and choose this one.", comment: "")
         
         wirelessPairing.start(
             outPath: outPath,
@@ -545,8 +545,8 @@ final class WirelessPairViewModel: ObservableObject {
                     debugLog("[WirelessPairViewModel] startPairing() FAILURE: error='\(error.localizedDescription)'")
                     self.vaciarCarpeta()
                     self.errorMessage = error.localizedDescription
-                    self.statusText = "Pairing Failed"
-                    self.subStatusText = "An error occurred during pairing."
+                    self.statusText = NSLocalizedString("The pairing wasn't made", comment: "")
+                    self.subStatusText = NSLocalizedString("Check that both devices are on the same Wi-Fi and try again.", comment: "")
                 }
             }
         }
@@ -558,8 +558,8 @@ final class WirelessPairViewModel: ObservableObject {
         if !isShareSheetPresented { vaciarCarpeta() }
         
         isAdvertising = false
-        statusText = "Ready to pair"
-        subStatusText = "Tap Start to advertise this device on the local network."
+        statusText = NSLocalizedString("Ready to pair", comment: "")
+        subStatusText = NSLocalizedString("Tap the button so the other device can find this one.", comment: "")
         pinCode = nil
         errorMessage = nil
         serviceID = nil
@@ -579,8 +579,8 @@ final class WirelessPairViewModel: ObservableObject {
         errorMessage = nil
         serviceID = nil
         port = nil
-        statusText = "Connecting to device..."
-        subStatusText = "Initiating pairing handshake on \(targetIp):\(targetPort)..."
+        statusText = NSLocalizedString("Connecting to the device…", comment: "")
+        subStatusText = "\(targetIp):\(targetPort)"
         
         wirelessPairing.trigger(
             targetIp: targetIp,
@@ -606,8 +606,8 @@ final class WirelessPairViewModel: ObservableObject {
                     debugLog("[WirelessPairViewModel] triggerPairing() FAILURE: error='\(error.localizedDescription)'")
                     self.vaciarCarpeta()
                     self.errorMessage = error.localizedDescription
-                    self.statusText = "Pairing Failed"
-                    self.subStatusText = "An error occurred during pairing: \(error.localizedDescription)"
+                    self.statusText = NSLocalizedString("The pairing wasn't made", comment: "")
+                    self.subStatusText = NSLocalizedString("Check that both devices are on the same Wi-Fi and try again.", comment: "")
                 }
                 completion?(result)
             }

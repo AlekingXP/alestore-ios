@@ -37,41 +37,46 @@ final class SetProfileAlertViewController: UIViewController {
         } else if let signingCert = CertificateManager.shared.getSigningCertificate(for: installedApp) {
             currentCertName = signingCert.name
         } else {
-            currentCertName = "Active Developer Cert"
+            currentCertName = NSLocalizedString("The active one", comment: "")
         }
 
         let formatter = DateFormatter()
         formatter.dateStyle = .short
         formatter.timeStyle = .none
 
-        let currentProfileName = currentProfile?.name ?? "Default (Apple ID Managed)"
+        let currentProfileName = currentProfile?.name ?? NSLocalizedString("Default (Automatic Team Profile)", comment: "")
         let currentProfileBundleID = currentProfile?.bundleIdentifier ?? installedApp.bundleIdentifier
         let currentProfileExpiry = currentProfile != nil ? formatter.string(from: currentProfile!.expirationDate) : formatter.string(from: installedApp.expirationDate)
 
         let targetProfileName = targetProfile.name
         let targetProfileBundleID = targetProfile.bundleIdentifier
         let targetProfileExpiry = formatter.string(from: targetProfile.expirationDate)
-        let targetCertName = targetCertificate?.name ?? "None"
-        let targetCertSerial = targetCertificate?.serialNumber ?? "N/A"
+        let targetCertName = targetCertificate?.name ?? NSLocalizedString("None", comment: "")
+        let targetCertSerial = targetCertificate?.serialNumber ?? NSLocalizedString("N/A", comment: "")
         let targetTeam = "\(targetProfile.teamName) (\(targetProfile.teamIdentifier))"
 
+        let name = NSLocalizedString("Name", comment: "")
+        let bundleID = NSLocalizedString("Bundle ID", comment: "")
+        let expires = NSLocalizedString("Expiration Date", comment: "")
+        let certificate = NSLocalizedString("Certificate", comment: "")
+
         let details = """
-          • App: \(installedApp.name)
-          • Bundle ID: \(installedApp.resignedBundleIdentifier)
+          • \(NSLocalizedString("App", comment: "")): \(installedApp.name)
+          • \(bundleID): \(installedApp.resignedBundleIdentifier)
 
-        [CURRENT PROVISIONING PROFILE]
-          • Name: \(currentProfileName)
-          • Bundle ID: \(currentProfileBundleID)
-          • Expires: \(currentProfileExpiry)
-          • Signer: \(currentCertName)
+        \(NSLocalizedString("CURRENT PROFILE", comment: ""))
+          • \(name): \(currentProfileName)
+          • \(bundleID): \(currentProfileBundleID)
+          • \(expires): \(currentProfileExpiry)
+          • \(certificate): \(currentCertName)
 
-        [TARGET PROVISIONING PROFILE]
-          • Name: \(targetProfileName)
-          • Bundle ID: \(targetProfileBundleID)
-          • Expires: \(targetProfileExpiry)
-          • Team: \(targetTeam)
-          • Signer: \(targetCertName)
-          • Serial: \(targetCertSerial)
+        \(NSLocalizedString("NEW PROFILE", comment: ""))
+          • \(name): \(targetProfileName)
+          • \(bundleID): \(targetProfileBundleID)
+          • \(expires): \(targetProfileExpiry)
+          • \(NSLocalizedString("Team", comment: "")): \(targetTeam)
+          • \(certificate): \(targetCertName)
+          • \(NSLocalizedString("Serial Number", comment: "")): \(targetCertSerial)
         """
 
         let detailsLabel = UILabel()

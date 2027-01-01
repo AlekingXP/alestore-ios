@@ -29,11 +29,11 @@ struct SignableCertificateRowView: View {
     
     private var statusText: String? {
         if isAppCert && isActiveGlobal {
-            return "Current App & Active Global"
+            return NSLocalizedString("This app and AleStore use it", comment: "")
         } else if isAppCert {
-            return "Current App"
+            return NSLocalizedString("This app uses it", comment: "")
         } else if isActiveGlobal {
-            return "Active Global"
+            return NSLocalizedString("AleStore signs with it", comment: "")
         }
         return nil
     }
@@ -48,58 +48,58 @@ struct SignableCertificateRowView: View {
                 let certName = cert.name
                 if cert.machineName != nil {
                     (
-                        Text("Name: ").font(.system(size: 10))
-                        + Text(certName).font(.system(size: 10))
+                        Text("Name: ").font(.footnote)
+                        + Text(certName).font(.footnote)
                     )
                     .foregroundColor(Color(uiColor: .lightGray))
                 }
                 
                 (
-                    Text("Serial: ").font(.system(size: 11))
-                    + Text(cert.serialNumber).font(.system(size: 11, design: .monospaced))
+                    Text("Serial: ").font(.footnote)
+                    + Text(cert.serialNumber).font(.system(.footnote, design: .monospaced))
                 )
                 .foregroundColor(Color(uiColor: .lightGray))
                 
                 if let ident = cert.identifier, !ident.isEmpty {
                     (
-                        Text("ID: ").font(.system(size: 10))
-                        + Text(ident).font(.system(size: 10, design: .monospaced))
+                        Text("ID: ").font(.footnote)
+                        + Text(ident).font(.system(.footnote, design: .monospaced))
                     )
                     .foregroundColor(Color(uiColor: .lightGray))
                 }
                 
                 if let brief = briefInfo {
                     (
-                        Text("Type: ").font(.system(size: 10))
-                        + Text(brief.type).font(.system(size: 10))
+                        Text("Type: ").font(.footnote)
+                        + Text(LocalizedStringKey(brief.type)).font(.footnote)
                     )
                     .foregroundColor(Color(uiColor: .lightGray))
                     
                     (
-                        Text("Validity: ").font(.system(size: 10))
-                        + Text("\(brief.validFrom) - \(brief.validUntil)").font(.system(size: 10))
+                        Text("Validity: ").font(.footnote)
+                        + Text("\(brief.validFrom) - \(brief.validUntil)").font(.footnote)
                     )
                     .foregroundColor(Color(uiColor: .lightGray))
                 }
                 
                 if let req = cert.requesterEmail, !req.isEmpty {
                     (
-                        Text("Requester: ").font(.system(size: 10))
-                        + Text(req).font(.system(size: 10))
+                        Text("Requester: ").font(.footnote)
+                        + Text(req).font(.footnote)
                     )
                     .foregroundColor(Color(uiColor: .lightGray))
                 }
                 
                 (
-                    Text("Keys: ").font(.system(size: 10))
-                    + Text("public + private").font(.system(size: 10))
+                    Text("Keys: ").font(.footnote)
+                    + Text("public + private").font(.footnote)
                 )
                 .foregroundColor(Color(uiColor: .lightGray))
                 
                 if let status = statusText {
                     (
-                        Text("Status: ").font(.system(size: 10))
-                        + Text(status).font(.system(size: 10, weight: .bold))
+                        Text("Status: ").font(.footnote)
+                        + Text(status).font(.footnote.weight(.bold))
                     )
                     .foregroundColor(isAppCert ? .green : .cyan)
                 }
@@ -212,20 +212,19 @@ final class SignableCertificatesListViewController: UITableViewController {
             .background(Color.white.opacity(0.15))
         } else {
             let certName = cert.name
-            let machineName = cert.machineName ?? "N/A"
+            let unknown = NSLocalizedString("N/A", comment: "")
             let brief = getBriefInfo(for: cert.data)
-            let typeStr = brief?.type ?? "N/A"
-            let validityStr = brief != nil ? "\(brief!.validFrom) - \(brief!.validUntil)" : "N/A"
-            
+            let typeStr = brief.map { NSLocalizedString($0.type, comment: "") } ?? unknown
+            let validityStr = brief != nil ? "\(brief!.validFrom) - \(brief!.validUntil)" : unknown
+
             cell.textLabel?.numberOfLines = 0
             cell.textLabel?.text = """
-            \(certName) [Machine: \(machineName)]\(isCurrent ? " (Current)" : "")
-            Serial: \(cert.serialNumber)
-            ID: \(cert.identifier ?? "N/A")
-            Type: \(typeStr)
-            Validity: \(validityStr)
-            Requester: \(cert.requesterEmail ?? "N/A")
-            Keys: public + private
+            \(cert.machineName.map { "\(certName) (\($0))" } ?? certName)
+            \(NSLocalizedString("Serial: ", comment: ""))\(cert.serialNumber)
+            \(NSLocalizedString("ID: ", comment: ""))\(cert.identifier ?? unknown)
+            \(NSLocalizedString("Type: ", comment: ""))\(typeStr)
+            \(NSLocalizedString("Validity: ", comment: ""))\(validityStr)
+            \(NSLocalizedString("Requester: ", comment: ""))\(cert.requesterEmail ?? unknown)
             """
             cell.textLabel?.textColor = .white
             cell.textLabel?.font = .systemFont(ofSize: 12, weight: .regular)

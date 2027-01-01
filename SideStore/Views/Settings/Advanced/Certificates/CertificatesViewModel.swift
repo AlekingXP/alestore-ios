@@ -21,9 +21,9 @@ enum PrivateKeyImportError: LocalizedError {
     
     var errorDescription: String? {
         switch self {
-        case .isCertificate:    return "The selected file is a certificate, not a private key."
-        case .invalidKey:       return "The input does not contain a valid private key."
-        case .conversionFailed: return "Failed to convert binary private key to PEM format."
+        case .isCertificate:    return NSLocalizedString("That file is a certificate, not a private key.", comment: "")
+        case .invalidKey:       return NSLocalizedString("That is not a valid private key.", comment: "")
+        case .conversionFailed: return NSLocalizedString("The private key couldn't be converted to PEM.", comment: "")
         }
     }
 }
@@ -68,7 +68,7 @@ class CertificatesViewModel: ObservableObject {
     @Published var showFailuresAlert: Bool = false
     
     var importSummaryMessage: String {
-        "Certificate import completed.\nSuccess: \(importSuccessCount)\nFailed: \(importFailedCount)"
+        String(format: NSLocalizedString("Imported: %lld\nFailed: %lld", comment: ""), importSuccessCount, importFailedCount)
     }
     
     var failuresAlertMessage: String {
@@ -227,7 +227,7 @@ class CertificatesViewModel: ObservableObject {
         defer { pending.url.stopAccessingSecurityScopedResource() }
         
         guard let certData = try? Data(contentsOf: pending.url) else {
-            failedImportsList.append("\(pending.filename): Read error.")
+            failedImportsList.append(String(format: NSLocalizedString("%@: it couldn't be read.", comment: ""), pending.filename))
             importFailedCount += 1
             currentImportIndex += 1
             processNextImport()
@@ -236,7 +236,7 @@ class CertificatesViewModel: ObservableObject {
         
         if let rawCert = ALTX509Certificate(data: certData) {
             if isDuplicate(cert: rawCert, importedSerials: importedSerialsThisBatch) {
-                failedImportsList.append("\(pending.filename): Duplicate certificate (already imported).")
+                failedImportsList.append(String(format: NSLocalizedString("%@: you already had it.", comment: ""), pending.filename))
                 importFailedCount += 1
             } else {
                 CertificateManager.shared.saveX509Certificate(rawCert)
@@ -250,9 +250,9 @@ class CertificatesViewModel: ObservableObject {
         if certData.isPKCS12 {
             if !lastUsedPassword.isEmpty {
                 do {
-                    let altCert = try CertificateManager.parse(certData, password: lastUsedPassword)
+                    let altCert = try signingCertificate(from: certData, password: lastUsedPassword)
                     if isDuplicate(cert: altCert, importedSerials: importedSerialsThisBatch) {
-                        failedImportsList.append("\(pending.filename): Duplicate certificate (already imported).")
+                        failedImportsList.append(String(format: NSLocalizedString("%@: you already had it.", comment: ""), pending.filename))
                         importFailedCount += 1
                     } else {
                         saveLocalCertificate(altCert)
@@ -272,9 +272,9 @@ class CertificatesViewModel: ObservableObject {
             }
             
             do {
-                let altCert = try CertificateManager.parse(certData, password: nil)
+                let altCert = try signingCertificate(from: certData, password: nil)
                 if isDuplicate(cert: altCert, importedSerials: importedSerialsThisBatch) {
-                    failedImportsList.append("\(pending.filename): Duplicate certificate (already imported).")
+                    failedImportsList.append(String(format: NSLocalizedString("%@: you already had it.", comment: ""), pending.filename))
                     importFailedCount += 1
                 } else {
                     saveLocalCertificate(altCert)
@@ -298,10 +298,19 @@ class CertificatesViewModel: ObservableObject {
             }
         }
         
-        failedImportsList.append("\(pending.filename): Unsupported certificate or key format.")
+        failedImportsList.append(String(format: NSLocalizedString("%@: it is not a certificate that AleStore can open.", comment: ""), pending.filename))
         importFailedCount += 1
         currentImportIndex += 1
         processNextImport()
+    }
+    
+    /// El certificado que trae un archivo, si con él se pueden firmar apps. Los que usa un servidor para mandar avisos también vienen con su llave.
+    private func signingCertificate(from data: Data, password: String?) throws -> ALTCertificate {
+        let cert = try CertificateManager.parse(data, password: password)
+        if let reason = cert.data.flatMap(Firma.Certificado.init(der:))?.noFirma {
+            throw Firma.NoSePudo(codigo: "CERT-006", detalle: "Es «\(cert.name)»: \(reason).")
+        }
+        return cert
     }
     
     func submitImportPassword() {
@@ -312,7 +321,7 @@ class CertificatesViewModel: ObservableObject {
         defer { pending.url.stopAccessingSecurityScopedResource() }
 
         guard let certData = try? Data(contentsOf: pending.url) else {
-            failedImportsList.append("\(pending.filename): Failed to read file data.")
+            failedImportsList.append(String(format: NSLocalizedString("%@: it couldn't be read.", comment: ""), pending.filename))
             importFailedCount += 1
             showPasswordPromptForImport = false
             currentImportIndex += 1
@@ -321,9 +330,9 @@ class CertificatesViewModel: ObservableObject {
         }
         
         do {
-            let altCert = try CertificateManager.parse(certData, password: importPasswordInput)
+            let altCert = try signingCertificate(from: certData, password: importPasswordInput)
             if isDuplicate(cert: altCert, importedSerials: importedSerialsThisBatch) {
-                failedImportsList.append("\(pending.filename): Duplicate certificate (already imported).")
+                failedImportsList.append(String(format: NSLocalizedString("%@: you already had it.", comment: ""), pending.filename))
                 importFailedCount += 1
             } else {
                 saveLocalCertificate(altCert)
@@ -334,7 +343,7 @@ class CertificatesViewModel: ObservableObject {
             currentImportIndex += 1
             processNextImport()
         } catch ALTCertificateError.decryptionFailed {
-            self.errorMessage = "Incorrect password for " + pending.filename
+            self.errorMessage = String(format: NSLocalizedString("The password of %@ is not correct.", comment: ""), pending.filename)
         } catch {
             self.showPasswordPromptForImport = false
             failedImportsList.append("\(pending.filename): \(error.localizedDescription)")
@@ -347,7 +356,7 @@ class CertificatesViewModel: ObservableObject {
     func cancelImport() {
         self.showPasswordPromptForImport = false
         let pending = pendingImports[currentImportIndex]
-        failedImportsList.append("\(pending.filename): Password required but skipped.")
+        failedImportsList.append(String(format: NSLocalizedString("%@: it needs a password, and it was skipped.", comment: ""), pending.filename))
         importFailedCount += 1
         currentImportIndex += 1
         processNextImport()
@@ -367,7 +376,7 @@ class CertificatesViewModel: ObservableObject {
                 
                 let newCert = try await DeveloperPortalProxy.shared.createCertificate(machineName: machineName, type: type)
                 self.saveLocalCertificate(newCert)
-                self.alertMessage = "\(type.displayName) created successfully."
+                self.alertMessage = NSLocalizedString("Certificate created.", comment: "")
                 self.showAlert    = true
                 self.loadCertificates(presentingViewController: presentingViewController)
             } catch {
@@ -378,7 +387,7 @@ class CertificatesViewModel: ObservableObject {
     
     func revokeCertificate(_ certificate: ALTX509Certificate, keepLocal: Bool = false, presentingViewController: UIViewController? = nil) {
         guard self.remoteSerials.contains(certificate.serialNumber) else {
-            self.errorMessage = "This certificate is already revoked on Apple's servers."
+            self.errorMessage = NSLocalizedString("This certificate is no longer in your Apple account.", comment: "")
             return
         }
         
@@ -399,14 +408,14 @@ class CertificatesViewModel: ObservableObject {
                             CertificateManager.shared.clearActiveCertificate()
                             self.activeSerialNumber = nil
                         }
-                        self.alertMessage = "Certificate revoked successfully."
+                        self.alertMessage = NSLocalizedString("Certificate revoked.", comment: "")
                     } else {
-                        self.alertMessage = "Certificate revoked on Apple's servers. Local copy preserved."
+                        self.alertMessage = NSLocalizedString("Certificate revoked. Its copy stays on this device.", comment: "")
                     }
                     self.showAlert    = true
                     self.loadCertificates(presentingViewController: presentingViewController)
                 } else {
-                    self.errorMessage = "Failed to revoke certificate."
+                    self.errorMessage = NSLocalizedString("Apple didn't revoke the certificate. Try again later.", comment: "")
                 }
             } catch {
                 if !(error is CancellationError) { self.errorMessage = error.localizedDescription }
@@ -421,29 +430,29 @@ class CertificatesViewModel: ObservableObject {
             CertificateManager.shared.clearActiveCertificate()
             self.activeSerialNumber = nil
         }
-        self.alertMessage = "Certificate deleted locally."
+        self.alertMessage = NSLocalizedString("Certificate deleted from this device.", comment: "")
         self.showAlert    = true
     }
     
     func makeCertificateActive(_ certificate: ALTX509Certificate) {
         guard let signable = self.getSignableCertificate(for: certificate.serialNumber) else {
-            self.errorMessage = "Cannot activate certificate: private key missing."
+            self.errorMessage = NSLocalizedString("It can't be used to sign: its private key is missing. Import the .p12 file.", comment: "")
             return
         }
         do {
             try CertificateManager.shared.setActiveCertificate(signable)
             self.fetchActiveSerialNumber()
-            self.alertMessage = "Active signing certificate replaced successfully."
+            self.alertMessage = NSLocalizedString("AleStore will sign with this certificate from now on.", comment: "")
             self.showAlert    = true
         } catch {
-            self.errorMessage = "Failed to activate certificate: \(error.localizedDescription)"
+            self.errorMessage = String(format: NSLocalizedString("The certificate couldn't be activated: %@", comment: ""), error.localizedDescription)
         }
     }
 
     func deactivateActiveCertificate() {
         CertificateManager.shared.clearActiveCertificate()
         self.activeSerialNumber = nil
-        self.alertMessage = "Local certificate deactivated."
+        self.alertMessage = NSLocalizedString("AleStore no longer signs with this certificate.", comment: "")
         self.showAlert    = true
     }
     
@@ -506,8 +515,8 @@ class CertificatesViewModel: ObservableObject {
             let withKeys    = sorted.filter { self.hasPrivateKey(for: $0) }
             let withoutKeys = sorted.filter { !self.hasPrivateKey(for: $0) }
             var groups = [GroupedCertificates]()
-            if !withKeys.isEmpty    { groups.append(GroupedCertificates(name: "Public + Private Keys", certificates: withKeys)) }
-            if !withoutKeys.isEmpty { groups.append(GroupedCertificates(name: "Public Keys Only",      certificates: withoutKeys)) }
+            if !withKeys.isEmpty    { groups.append(GroupedCertificates(name: NSLocalizedString("With their private key", comment: ""), certificates: withKeys)) }
+            if !withoutKeys.isEmpty { groups.append(GroupedCertificates(name: NSLocalizedString("Without their private key", comment: ""), certificates: withoutKeys)) }
             return groups
         case .name:
             let grouped = Dictionary(grouping: sorted) { cert -> String in
@@ -518,19 +527,19 @@ class CertificatesViewModel: ObservableObject {
             return grouped.keys.sorted().map { GroupedCertificates(name: $0, certificates: grouped[$0] ?? []) }
         case .type:
             let grouped = Dictionary(grouping: sorted) { cert -> String in
-                cert.certificateType ?? getBriefInfo(for: cert.data)?.type ?? "Other"
+                cert.certificateType ?? getBriefInfo(for: cert.data)?.type ?? NSLocalizedString("Other", comment: "")
             }
             return grouped.keys.sorted().map { GroupedCertificates(name: $0, certificates: grouped[$0] ?? []) }
         case .creationDate:
             let grouped = Dictionary(grouping: sorted) { cert -> String in
                 let year = Calendar.current.component(.year, from: cert.creationDate)
-                return year > 1970 ? "Created in \(year)" : "Created (Unknown Date)"
+                return year > 1970 ? String(format: NSLocalizedString("Created in %@", comment: ""), String(year)) : NSLocalizedString("Creation date unknown", comment: "")
             }
             return grouped.keys.sorted(by: >).map { GroupedCertificates(name: $0, certificates: grouped[$0] ?? []) }
         case .expiryDate:
             let grouped = Dictionary(grouping: sorted) { cert -> String in
                 let year = Calendar.current.component(.year, from: cert.expiryDate)
-                return year > 1970 ? "Expires in \(year)" : "Expires (Unknown Date)"
+                return year > 1970 ? String(format: NSLocalizedString("Expires in %@", comment: ""), String(year)) : NSLocalizedString("Expiry date unknown", comment: "")
             }
             return grouped.keys.sorted(by: <).map { GroupedCertificates(name: $0, certificates: grouped[$0] ?? []) }
         }
@@ -647,7 +656,7 @@ class CertificatesViewModel: ObservableObject {
             let signable = ALTCertificate(x509: cert, privateKey: key)
             saveLocalCertificate(signable)
             self.loadCertificates(presentingViewController: nil)
-            self.alertMessage = "Successfully added private key to certificate \(cert.name)."
+            self.alertMessage = String(format: NSLocalizedString("“%@” now has its private key.", comment: ""), cert.name)
             self.showAlert    = true
         } catch {
             self.errorMessage = error.localizedDescription
@@ -657,7 +666,7 @@ class CertificatesViewModel: ObservableObject {
     func clearPrivateKey(for cert: ALTX509Certificate) {
         CertificateManager.shared.saveX509Certificate(cert)
         self.loadCertificates(presentingViewController: nil)
-        self.alertMessage = "Successfully removed private key from certificate \(cert.name)."
+        self.alertMessage = String(format: NSLocalizedString("The private key of “%@” was deleted from this device.", comment: ""), cert.name)
         self.showAlert    = true
     }
     
@@ -665,7 +674,7 @@ class CertificatesViewModel: ObservableObject {
         if let previous = importedSerialsThisBatch[serial] {
             importSuccessCount -= 1
             importFailedCount += 1
-            failedImportsList.append("\(previous.filename): Duplicate certificate (already imported).")
+            failedImportsList.append(String(format: NSLocalizedString("%@: you already had it.", comment: ""), previous.filename))
         }
         importedSerialsThisBatch[serial] = (hasPrivateKey, filename)
         importSuccessCount += 1

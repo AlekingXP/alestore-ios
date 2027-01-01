@@ -440,7 +440,7 @@ public final class TVWebFileTransferManager: @unchecked Sendable {
         <body>
             <div class="card">
                 <h1>✓ Upload Successful</h1>
-                <p><code>\(filename)</code> has been transferred to Apple TV.<br>SideStore will now continue automatically.</p>
+                <p><code>\(filename)</code> has been transferred to Apple TV.<br>AleStore will now continue automatically.</p>
             </div>
         </body>
         </html>

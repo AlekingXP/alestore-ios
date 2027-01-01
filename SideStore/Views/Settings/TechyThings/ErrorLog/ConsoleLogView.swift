@@ -46,9 +46,9 @@ class ConsoleLogViewModel: ObservableObject {
     var activeHeaderTitle: String {
         switch activeSource {
         case .console:
-            return "Console Log"
+            return NSLocalizedString("Console Log", comment: "")
         case .widget:
-            return "Widget Log"
+            return NSLocalizedString("Widget Log", comment: "")
         case .imported(let url):
             return url.lastPathComponent
         }
@@ -150,7 +150,7 @@ class ConsoleLogViewModel: ObservableObject {
                         let content = String(decoding: data, as: UTF8.self)
                         let lines = content.split(whereSeparator: \.isNewline).map { String($0) }
                         let formattedLimit = ByteCountFormatter.string(fromByteCount: Int64(safeSizeLimit), countStyle: .file)
-                        var formattedLines = ["--- [File truncated: showing last \(formattedLimit) of log] ---"]
+                        var formattedLines = [String(format: NSLocalizedString("The file is long: here are its last %@.", comment: ""), formattedLimit)]
                         formattedLines.append(contentsOf: lines)
                         return (formattedLines, currentSize, true)
                     }
@@ -288,7 +288,7 @@ public struct ConsoleLogView: View {
                     showShareSheet = true
                     #else
                     if let topVC = UIApplication.shared.topViewController() {
-                        TVWebFileTransferManager.shared.startExport(fileURL: viewModel.activeLogURL, title: "Export Log", presentingVC: topVC)
+                        TVWebFileTransferManager.shared.startExport(fileURL: viewModel.activeLogURL, title: NSLocalizedString("Export Log", comment: ""), presentingVC: topVC)
                     }
                     #endif
                 }) {
@@ -509,7 +509,7 @@ public struct ConsoleLogView: View {
             if viewModel.importedURL == nil {
                 SwiftUI.Button("Import Log...") {
                     if let topVC = UIApplication.shared.topViewController() {
-                        TVWebFileTransferManager.shared.startImport(acceptedExtensions: ["log", "txt"], title: "Import Log File", presentingVC: topVC) { fileURL in
+                        TVWebFileTransferManager.shared.startImport(acceptedExtensions: ["log", "txt"], title: NSLocalizedString("Import Log...", comment: ""), presentingVC: topVC) { fileURL in
                             guard let fileURL = fileURL else { return }
                             viewModel.importLog(from: fileURL)
                         }

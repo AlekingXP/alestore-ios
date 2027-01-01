@@ -26,11 +26,11 @@ enum SideJITConnectionStatus: Equatable {
     
     var title: String {
         switch self {
-        case .disabled: return "Disabled"
-        case .ready(let latency, _): return "Ready (\(latency) ms)"
-        case .discovering: return "Discovering Bonjour…"
-        case .checking: return "Checking Connection…"
-        case .disconnected: return "Unreachable"
+        case .disabled: return NSLocalizedString("Disabled", comment: "")
+        case .ready(let latency, _): return String(format: NSLocalizedString("Ready (%lld ms)", comment: ""), latency)
+        case .discovering: return NSLocalizedString("Looking on the network…", comment: "")
+        case .checking: return NSLocalizedString("Checking the connection…", comment: "")
+        case .disconnected: return NSLocalizedString("It isn't answering", comment: "")
         }
     }
 }
@@ -163,7 +163,7 @@ struct SideJITServerConfigView: View {
                 Text("Resolved Address")
                     .layoutPriority(1)
                 Spacer()
-                Text(!isServerEnabled ? "Disabled" : (resolvedAddress.isEmpty ? "Resolving…" : resolvedAddress))
+                Text(!isServerEnabled ? NSLocalizedString("Disabled", comment: "") : (resolvedAddress.isEmpty ? NSLocalizedString("Looking for it…", comment: "") : resolvedAddress))
                     .font(.system(size: 13, design: .monospaced))
                     .foregroundColor((!isServerEnabled || resolvedAddress.isEmpty) ? .secondary : .primary)
                     .lineLimit(1)
@@ -446,7 +446,7 @@ struct SideJITServerConfigView: View {
                     httpMethod: "GET",
                     statusCode: 0,
                     latencyMs: latency,
-                    rawPayload: "Error: \(error.localizedDescription)"
+                    rawPayload: error.localizedDescription
                 )
             }
         }
@@ -511,7 +511,7 @@ struct SideJITServerConfigView: View {
                         httpMethod: "GET",
                         statusCode: 0,
                         latencyMs: latency,
-                        rawPayload: "Error: \(error.localizedDescription)"
+                        rawPayload: error.localizedDescription
                     )
                     self.activeAction = nil
                 }
@@ -563,7 +563,7 @@ struct SideJITServerConfigView: View {
                         httpMethod: "GET",
                         statusCode: 0,
                         latencyMs: latency,
-                        rawPayload: "Error: \(error.localizedDescription)"
+                        rawPayload: error.localizedDescription
                     )
                     self.activeAction = nil
                 }

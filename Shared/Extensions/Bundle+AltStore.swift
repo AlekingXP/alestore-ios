@@ -30,7 +30,7 @@ public extension Bundle
             let version = (info?["CFBundleShortVersionString"] as? String) ?? "?.?.?"
             let build = (info?["CFBundleVersion"] as? String).map { " (\($0))" } ?? "(????)"
             let beta = Self.beta.map { " beta \($0)" } ?? ""
-            return NSLocalizedString(String(format: "Version %@%@", version, beta + build), comment: "SideStore Version")
+            return String(format: NSLocalizedString("Version %@", comment: ""), version + beta + build)
         }()
         public static let activeBundleIdentifier: String = activeBundle.bundleIdentifier!
         public static let storeAppBundleIdentifier = Bundle.storeAppBundleIdentifier

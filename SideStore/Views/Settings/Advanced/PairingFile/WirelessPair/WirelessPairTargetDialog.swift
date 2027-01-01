@@ -335,7 +335,7 @@ struct WirelessPairTargetDialog: View {
                         .foregroundColor(isSelected ? .accentColor : .secondary)
                         .frame(width: 20)
                     
-                    interfaceTypeTag(name: "Manual", color: .secondary)
+                    interfaceTypeTag(name: NSLocalizedString("By hand", comment: ""), color: .secondary)
                     
                     Spacer()
                     

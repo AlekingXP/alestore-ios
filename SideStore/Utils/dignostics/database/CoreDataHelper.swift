@@ -25,7 +25,7 @@ class CoreDataHelper{
 
         // Locate the bundle containing the Core Data model
         guard let bundle = Bundle(identifier: COREDATA_BUNDLE_ID) else {
-            let errorDescription = "AltStoreCore bundle not found"
+            let errorDescription = NSLocalizedString("This copy of AleStore is incomplete. Reinstall it with the same account, without deleting it first.", comment: "")
             throw getCoreDataError(code: 1, localizedDescription: errorDescription)
         }
         
@@ -33,7 +33,7 @@ class CoreDataHelper{
         guard let modelURL = bundle.url(forResource: STORE_XCMODELD_NAME, withExtension: "momd"),
               let _ = NSManagedObjectModel(contentsOf: modelURL) else {
             
-            let errorDescription = "Failed to load model \(STORE_XCMODELD_NAME) from AltStoreCore bundle"
+            let errorDescription = NSLocalizedString("This copy of AleStore is incomplete. Reinstall it with the same account, without deleting it first.", comment: "")
             throw getCoreDataError(code: 2, localizedDescription: errorDescription)
         }
         
@@ -78,12 +78,12 @@ class CoreDataHelper{
         
         // Check for load errors
         if let error = loadError {
-            let errorDescription = "Failed to load persistent store: \(error.localizedDescription)"
+            let errorDescription = String(format: NSLocalizedString("The database couldn't be opened: %@", comment: ""), error.localizedDescription)
             throw getCoreDataError(code: 3, localizedDescription: errorDescription)
         }
                 
         guard let storeURL = container.persistentStoreCoordinator.persistentStores.first?.url else {
-            let errorDescription = "Persistent store URL not found"
+            let errorDescription = NSLocalizedString("The database isn't where it should be. Close AleStore and open it again.", comment: "")
             throw getCoreDataError(code: 4, localizedDescription: errorDescription)
         }
 
@@ -117,7 +117,7 @@ class CoreDataHelper{
             return [base] + otros
             
         } catch {
-            let errorDescription = "Failed to copy Core Data files: \(error.localizedDescription)"
+            let errorDescription = String(format: NSLocalizedString("The database couldn't be copied: %@", comment: ""), error.localizedDescription)
             throw getCoreDataError(code: 6, localizedDescription: errorDescription)
         }
     }

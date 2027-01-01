@@ -7,7 +7,6 @@
 //
 
 import SwiftUI
-import Minimuxer
 
 private extension Color {
     static let settingsRowBackground = Color.white.opacity(0.15)
@@ -15,7 +14,6 @@ private extension Color {
 }
 
 struct UserCustomizationsView: View {
-    @State private var selectedBackend: GatewayBackend = selectedGatewayBackendCache
     @State private var sonidosActivos: Bool = UserDefaults.standard.sonidosAlTocar
     @State private var isBackgroundServiceEnabled: Bool = UserDefaults.standard.isBackgroundServiceEnabled
     @State private var selectedBackgroundServiceMode: BackgroundServiceMode = UserDefaults.standard.backgroundServiceMode
@@ -41,9 +39,6 @@ struct UserCustomizationsView: View {
     @State private var enableEMPforWireguard: Bool = UserDefaults.standard.enableEMPforWireguard
     @State private var pendingEMPOption: Bool = false
     @State private var showEMPRestartConfirmation: Bool = false
-    @State private var pendingBackendOption: GatewayBackend? = nil
-    @State private var showBackendRestartConfirmation: Bool = false
-    @State private var skipNonCopyableFiles: Bool = UserDefaults.standard.skipNonCopyableBackupFiles
     @State private var appVerificationDisabled: Bool = UserDefaults.standard.appVerificationDisabled
     @State private var isBundleIDVerificationEnabled: Bool = UserDefaults.standard.isBundleIDVerificationEnabled
     @State private var isiOSVersionVerificationEnabled: Bool = UserDefaults.standard.isiOSVersionVerificationEnabled
@@ -373,52 +368,7 @@ struct UserCustomizationsView: View {
                 // Section 4: CELLULAR REFRESH
                 cellularRefreshShortcutsSection
 
-                // Section 5: MINIMUXER BACKEND
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("MINIMUXER BACKEND")
-                        .font(.footnote.weight(.semibold))
-                        .foregroundColor(.apoyo)
-                        .padding(.horizontal, 16)
-                    
-                    VStack(spacing: 0) {
-                        ForEach(GatewayBackend.allCases, id: \.self) { backend in
-                            SwiftUI.Button(action: {
-                                if selectedBackend != backend {
-                                    if UserDefaults.standard.isMinimuxerBackendHotswapEnabled {
-                                        applyBackendChange(backend, restartRequired: false)
-                                    } else {
-                                        pendingBackendOption = backend
-                                        showBackendRestartConfirmation = true
-                                    }
-                                }
-                            }) {
-                                HStack {
-                                    Text(backend.rawValue)
-                                        .font(.body.weight(.bold))
-                                        .foregroundColor(.white)
-                                    Spacer()
-                                    if selectedBackend == backend {
-                                        Image(systemName: "checkmark")
-                                            .font(.callout.weight(.bold))
-                                            .foregroundColor(.white)
-                                            .accessibilityHidden(true)
-                                    }
-                                }
-                                .padding(.horizontal, 16)
-                                .padding(.vertical, 14)
-                                .contentShape(Rectangle())
-                            }
-                            .accessibilityAddTraits(selectedBackend == backend ? .isSelected : [])
-                            if backend != GatewayBackend.allCases.last {
-                                divider
-                            }
-                        }
-                    }
-                    .background(Color.settingsRowBackground)
-                    .cornerRadius(14)
-                }
-
-                // Section 6: BACKGROUND SERVICE
+                // Section 5: BACKGROUND SERVICE
                 VStack(alignment: .leading, spacing: 8) {
                     Text("BACKGROUND SERVICE")
                         .font(.footnote.weight(.semibold))
@@ -509,18 +459,6 @@ struct UserCustomizationsView: View {
         } message: {
             Text("Changing the EMProxy setting requires restarting AleStore. If canceled, changes will not be saved.")
         }
-        .alert("Restart Required", isPresented: $showBackendRestartConfirmation) {
-            SwiftUI.Button("Restart Now", role: .destructive) {
-                if let newBackend = pendingBackendOption {
-                    applyBackendChange(newBackend, restartRequired: true)
-                }
-            }
-            SwiftUI.Button("Cancel", role: .cancel) {
-                pendingBackendOption = nil
-            }
-        } message: {
-            Text("Changing the Minimuxer backend requires restarting AleStore. If canceled, changes will not be saved.")
-        }
         .alert(pendingPreferIPAOngoing ? "Prefer Resigned IPA" : "Prefer App Bundle", isPresented: $showPreferIPAToggleAlert) {
             SwiftUI.Button("Switch") {
                 preferResignedIPA = pendingPreferIPAOngoing
@@ -531,7 +469,7 @@ struct UserCustomizationsView: View {
             }
         } message: {
             if pendingPreferIPAOngoing {
-                Text("Switching to Resigned IPA prioritizes install speed (~40% faster) by packaging an uncompressed IPA for fast transfer, but temporarily uses additional disk space during packaging.")
+                Text("Switching to Resigned IPA prioritizes install speed (about 40 percent faster) by packaging an uncompressed IPA for fast transfer, but temporarily uses additional disk space during packaging.")
             } else {
                 Text("Switching to App Bundle prioritizes storage efficiency by transferring the app bundle directly without packaging a temporary IPA, but transfer speeds will be noticeably slower.")
             }
@@ -1008,20 +946,6 @@ struct UserCustomizationsView: View {
                 divider
                 
                 toggleRow(
-                    title: "Skip Uncopyable Backup Files",
-                    subtitle: "On: if iOS doesn't let a file be read, the backup goes on without it and tells you which. Off: the backup stops, and the app is not removed.",
-                    isOn: Binding(
-                        get: { skipNonCopyableFiles },
-                        set: { newValue in
-                            skipNonCopyableFiles = newValue
-                            UserDefaults.standard.skipNonCopyableBackupFiles = newValue
-                        }
-                    )
-                )
-                
-                divider
-                
-                toggleRow(
                     title: "Prefer Sheet for Info.plist",
                     subtitle: "Use sheet instead of dialog",
                     isOn: Binding(
@@ -1107,17 +1031,5 @@ struct UserCustomizationsView: View {
         alertController.addAction(cancelAction)
         alertController.addAction(resetAction)
         top.present(alertController, animated: true, completion: nil)
-    }
-
-    private func applyBackendChange(_ newBackend: GatewayBackend, restartRequired: Bool) {
-        selectedBackend = newBackend
-        selectedGatewayBackendCache = newBackend
-        UserDefaults.standard.minimuxerGatewayBackend = newBackend.rawValue
-        UserDefaults.standard.synchronize()
-        if restartRequired {
-            exit(0)
-        } else {
-            syncMinimuxerBackendFromUserDefaults()
-        }
     }
 }

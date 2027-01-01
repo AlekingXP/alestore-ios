@@ -1239,7 +1239,7 @@ private extension MyAppsViewController
     {
         TVWebFileTransferManager.shared.startImport(
             acceptedExtensions: ["ipa"],
-            title: "Sideload IPA",
+            title: NSLocalizedString("Install IPA", comment: ""),
             presentingVC: self
         ) { [weak self] fileURL in
             guard let fileURL = fileURL, let self else { return }
@@ -1931,7 +1931,7 @@ private extension MyAppsViewController
         
         self.present(documentPicker, animated: true, completion: nil)
         #else
-        TVWebFileTransferManager.shared.startExport(fileURL: backupURL, title: "Export App Backup", presentingVC: self)
+        TVWebFileTransferManager.shared.startExport(fileURL: backupURL, title: NSLocalizedString("Export Backup", comment: ""), presentingVC: self)
         #endif
     }
     

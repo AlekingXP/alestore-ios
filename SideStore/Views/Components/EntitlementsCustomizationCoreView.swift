@@ -412,7 +412,7 @@ public struct EntitlementsCustomizationCoreView: View {
                         }
 
                         if !isAllowed {
-                            Text("Unsupported on \(viewModel.teamType.displayName)")
+                            Text("Your account doesn't have it")
                                 .font(.system(size: 9, weight: .bold))
                                 .foregroundColor(.orange)
                                 .padding(.horizontal, 6)
@@ -423,7 +423,7 @@ public struct EntitlementsCustomizationCoreView: View {
                     }
 
                     if let known = Entitlement.allKnown.first(where: { $0.id == entry.key }) {
-                        Text(known.displayName)
+                        Text(LocalizedStringKey(known.displayName))
                             .font(.system(size: 12, weight: .medium))
                             .foregroundColor(.secondary)
                     }
@@ -571,11 +571,11 @@ public struct EntitlementsCustomizationCoreView: View {
         return HStack(alignment: .center, spacing: 12) {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
-                    Text(entitlement.displayName)
+                    Text(LocalizedStringKey(entitlement.displayName))
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundColor(.primary)
 
-                    Text(entitlement.valueType.rawValue)
+                    Text(LocalizedStringKey(entitlement.valueType.rawValue))
                         .font(.system(size: 9, weight: .bold))
                         .foregroundColor(.secondary)
                         .padding(.horizontal, 5)
@@ -589,7 +589,7 @@ public struct EntitlementsCustomizationCoreView: View {
                     .foregroundColor(.secondary)
                     .lineLimit(isEntExpanded ? nil : 1)
 
-                Text(entitlement.summary)
+                Text(LocalizedStringKey(entitlement.summary))
                     .font(.system(size: 11))
                     .foregroundColor(.secondary)
                     .lineLimit(isEntExpanded ? nil : 2)
@@ -656,7 +656,7 @@ public struct EntitlementsCustomizationCoreView: View {
                 Section(header: Text("Type")) {
                     Picker("Value Type", selection: $viewModel.newCustomType) {
                         ForEach(EntitlementValueType.allCases) { type in
-                            Text(type.rawValue).tag(type)
+                            Text(LocalizedStringKey(type.rawValue)).tag(type)
                         }
                     }
                     .pickerStyle(SegmentedPickerStyle())

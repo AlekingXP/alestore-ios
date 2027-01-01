@@ -11,14 +11,12 @@ import Minimuxer
 import MinimuxerCommon
 import Combine
 
-public var selectedGatewayBackendCache: GatewayBackend = .idevice
+// Siempre idevice, aunque alguien tuviera guardado el otro: libimobiledevice abre un puerto y entrega el emparejamiento, con su llave privada, a quien lo pida desde la misma red.
+public let selectedGatewayBackendCache: GatewayBackend = .idevice
 public var remotePairingPortCache: UInt16 = AppConstants.Minimuxer.remotePairingPort
 public var deviceProbeTimeoutCache: Int = AppConstants.Minimuxer.defaultTCPProbeTimeoutMs
 
 public func syncMinimuxerBackendFromUserDefaults() {
-    let raw = UserDefaults.standard.minimuxerGatewayBackend
-    selectedGatewayBackendCache = GatewayBackend(rawValue: raw) ?? .idevice
-
     let overridePort = UserDefaults.standard.remotePairingPortOverride
     if overridePort > 0 && overridePort <= 65535 {
         remotePairingPortCache = UInt16(overridePort)

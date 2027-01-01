@@ -59,7 +59,7 @@ final class PairingViewController: NSObject {
 
     func showPairingWarningAndProceed(on vc: UIViewController) {
         let warningAlert = UIAlertController(
-            title: "⚠️ " + NSLocalizedString("Pairing Required", comment: ""),
+            title: NSLocalizedString("Pairing Required", comment: ""),
             message: nil,
             preferredStyle: .alert
         )
@@ -81,14 +81,14 @@ final class PairingViewController: NSObject {
         let title = NSLocalizedString("Protocol Mismatch", comment: "")
         let message = String(
             format: NSLocalizedString("Your saved preference is **%@**, but the provided pairing file is **%@**.\n\nDo you want to switch and accept **%@** as your current protocol?", comment: ""),
-            savedPreference.rawValue,
-            providedProtocol.rawValue,
-            providedProtocol.rawValue
+            savedPreference.shownName,
+            providedProtocol.shownName,
+            providedProtocol.shownName
         )
         
         let alert = UIAlertController(title: title, message: nil, preferredStyle: .alert)
         alert.setMarkdownMessage(message)
-        alert.addAction(UIAlertAction(title: String(format: NSLocalizedString("Switch to %@", comment: ""), providedProtocol.rawValue), style: .default) { _ in
+        alert.addAction(UIAlertAction(title: String(format: NSLocalizedString("Switch to %@", comment: ""), providedProtocol.shownName), style: .default) { _ in
             onSwitch()
         })
         alert.addAction(UIAlertAction(title: NSLocalizedString("Choose Another File", comment: ""), style: .default) { _ in
