@@ -18,11 +18,11 @@ final class Mundo: @unchecked Sendable
             self.certificado = try ALTCertificate(p12Data: llave.p12)
         }
         
-        func perfil(_ id: String, _ mas: [String: Any], dias: Double = 6) throws -> ALTProvisioningProfile
+        func perfil(_ id: String, _ mas: [String: Any], dias: Double = 6, cabecera: [String: Any] = [:]) throws -> ALTProvisioningProfile
         {
             let t = try Taller()
             defer { t.limpiar() }
-            return try ALTProvisioningProfile(data: t.perfil(id, mas, llave: self.llave, equipo: self.equipo.identifier, dias: dias, gratuito: self.equipo.type == .free).bytes)
+            return try ALTProvisioningProfile(data: t.perfil(id, mas, llave: self.llave, equipo: self.equipo.identifier, dias: dias, gratuito: self.equipo.type == .free, cabecera: cabecera).bytes)
         }
     }
     
@@ -45,8 +45,11 @@ final class Mundo: @unchecked Sendable
     var quita: (ALTApplication) -> Bool = { _ in false }
     /// Y si las firma todas con el perfil de la app, para gastar un solo identificador.
     var unSoloPerfil = false
-    /// Lo que se le pregunta por el camino y lo que contesta: si acepta perder algo de lo que la app pide, y si sigue sin los archivos que no se dejan copiar.
-    var (acepta, sigueSinArchivos) = (true, false)
+    /// Lo que se le va diciendo a la persona mientras dura la última operación.
+    var dichos: [String] = []
+    /// Lo que se le pregunta por el camino y lo que contesta: si acepta perder algo de lo que la app pide (nada, si AleStore trabaja sin nadie delante), y si
+    /// sigue sin los archivos que no se dejan copiar.
+    var (acepta, sigueSinArchivos): (Bool?, Bool) = (true, false)
     private(set) var preguntas: [String] = []
     /// Con qué identificador sigue si el paquete no es el que anunciaba la fuente, y si quita las partes que no se pueden instalar. Nada: no hay a quién preguntar.
     var (decideFuente, quitaLoQueNoSirve): (SourceMismatchDecision?, Bool?) = (.usePackageID, true)
@@ -130,6 +133,8 @@ final class Mundo: @unchecked Sendable
         let c = InstallAppOperationContext(pipelineSteps: pasos, bundleIdentifier: op.bundleIdentifier, dbBackgroundContext: NSManagedObjectContext(), sharedContext: comun,
                                            handler: self.manejador, activeSigningCertificate: self.cuenta.certificado)
         (c.operacion, c.isCellularRefreshGroup) = (op, porLotes)
+        self.dichos = []
+        c.onStep = { [weak self] in self?.dichos.append($0) }
         switch op
         {
         case .install(_, let suyo), .update(_, let suyo), .reinstall(_, let suyo): c.customBundleIdentifier = suyo
@@ -351,7 +356,7 @@ final class Manejador: PipelineExecutionHandler, PreflightChecksHandler, Entitle
     var signingHandler: SigningHandler { self }
     var backupHandler: BackupHandler { self }
     
-    func acceptLosses(_ losses: [String], appName: String) async -> Bool
+    func acceptLosses(_ losses: [String], appName: String) async -> Bool?
     {
         Mundo.actual.pregunta("pierde: " + losses.joined(separator: " | "))
         return Mundo.actual.acepta

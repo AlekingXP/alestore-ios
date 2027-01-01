@@ -10,6 +10,27 @@ import Foundation
 
 protocol OperationStep: Equatable, Hashable {}
 
+extension PipelineStep {
+    /// Qué se está haciendo, dicho para la persona. Nada en los pasos que duran un instante: sigue lo que decía el anterior.
+    var title: String? {
+        switch self {
+        case .downloadApp: return NSLocalizedString("Downloading…", comment: "")
+        case .analizarPaquete: return NSLocalizedString("Checking the app…", comment: "")
+        case .updateAppCertificate, .verifyCertificate, .fetchProvisioningProfiles: return NSLocalizedString("Asking Apple for its permissions…", comment: "")
+        case .resignApp: return NSLocalizedString("Signing…", comment: "")
+        case .sendApp: return NSLocalizedString("Sending it to the device…", comment: "")
+        case .installApp: return NSLocalizedString("Installing…", comment: "")
+        case .refreshApp: return NSLocalizedString("Renewing…", comment: "")
+        case .backupAppData: return NSLocalizedString("Saving its data…", comment: "")
+        case .restoreAppData: return NSLocalizedString("Giving its data back…", comment: "")
+        default: return nil
+        }
+    }
+    
+    /// Firmar y revisar lo firmado son un solo paso, y la segunda mitad es tan larga como la primera.
+    static var checkingTitle: String { NSLocalizedString("Checking the signature…", comment: "") }
+}
+
 enum PipelineStep: OperationStep {
     case analizarPaquete
     case backupAppData

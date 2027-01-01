@@ -83,6 +83,11 @@ private final class Servidor
         let c = try await m.hacer(.install(x))
         #expect(c.appVersion === x && m.instaladas.map(\.bundleIdentifier) == ["com.ejemplo.d"] && m.temporales.isEmpty && s.pedidos == ["/d.ipa"])
         try m.telefono.abrir(m.instaladas[0].resignedBundleIdentifier)
+        // sin huella se instala igual, y su informe lo dice
+        let avisa = { (c: InstallAppOperationContext) in c.informeDeFirma?.hallazgos.contains { $0.codigo == "IPA-017" && $0.detalle.contains("no publica la huella") } }
+        #expect(avisa(c) == false)
+        x.sha256 = nil
+        #expect(try await avisa(m.hacer(.install(x))) == true)
     }
     
     /// La huella se mira antes de abrir nada: aquí el archivo ni siquiera es un ZIP, y el aviso es que no es el publicado.

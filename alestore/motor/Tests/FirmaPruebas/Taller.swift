@@ -53,15 +53,16 @@ struct Taller
         return x
     }
     
-    /// Un perfil. Lleva su mensaje firmado alrededor si openssl sabe hacerlo; el motor de la tienda lo exige.
-    func perfil(_ id: String, _ mas: [String: Any] = [:], llave: Llave = Self.buena, equipo: String = "ABCDE12345", dias: Double = 6, gratuito: Bool = true) throws -> Firma.Perfil
+    /// Un perfil. Lleva su mensaje firmado alrededor si openssl sabe hacerlo; el motor de la tienda lo exige. `cabecera`: lo que cambia fuera de sus permisos.
+    func perfil(_ id: String, _ mas: [String: Any] = [:], llave: Llave = Self.buena, equipo: String = "ABCDE12345", dias: Double = 6, gratuito: Bool = true, cabecera: [String: Any] = [:]) throws -> Firma.Perfil
     {
         var derechos: [String: Any] = ["application-identifier": "\(equipo).\(id)", "com.apple.developer.team-identifier": equipo, "get-task-allow": true, "keychain-access-groups": ["\(equipo).*"]]
         derechos.merge(mas) { $1 }
-        let xml = try PropertyListSerialization.data(fromPropertyList: [
+        let lista: [String: Any] = [
             "Name": "Prueba \(id)", "UUID": UUID().uuidString, "TeamName": "Prueba", "TeamIdentifier": [equipo], "CreationDate": Date(), "ExpirationDate": Date(timeIntervalSinceNow: dias * 86400),
             "LocalProvision": gratuito, "DeveloperCertificates": [llave.der], "ProvisionedDevices": ["00008110-000A"], "Entitlements": derechos
-        ] as [String: Any], format: .xml, options: 0)
+        ]
+        let xml = try PropertyListSerialization.data(fromPropertyList: lista.merging(cabecera) { $1 }, format: .xml, options: 0)
         let cms = try Self.corre(["openssl", "cms", "-sign", "-binary", "-nodetach", "-outform", "DER", "-signer", llave.cert.path, "-inkey", llave.clave.path], entrada: xml)
         return Firma.Perfil(cms.bien && !cms.salida.isEmpty ? cms.salida : xml)!
     }
@@ -69,14 +70,14 @@ struct Taller
 
 extension Taller.Llave
 {
-    /// `vencida`: con un certificado que ya no vale.
-    static func nueva(_ equipo: String, vencida: Bool = false) throws -> Self
+    /// `vencida`: con un certificado que ya no vale. `usos`: para qué dice que sirve.
+    static func nueva(_ equipo: String, vencida: Bool = false, usos: String = "critical,codeSigning") throws -> Self
     {
         let d = FileManager.default.temporaryDirectory.appendingPathComponent("llave-" + UUID().uuidString)
         try FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
         let (cert, clave) = (d.appendingPathComponent("c.pem"), d.appendingPathComponent("k.pem"))
         // con los usos que lleva uno de Apple: sin ellos, codesign no lo acepta ni para probar
-        let pide = "[req]\ndistinguished_name=n\nx509_extensions=x\nprompt=no\n[n]\nCN=Apple Development: Prueba (XXXXX)\nOU=\(equipo)\nO=Prueba\n[x]\nbasicConstraints=critical,CA:false\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=critical,codeSigning\n"
+        let pide = "[req]\ndistinguished_name=n\nx509_extensions=x\nprompt=no\n[n]\nCN=Apple Development: Prueba (XXXXX)\nOU=\(equipo)\nO=Prueba\n[x]\nbasicConstraints=critical,CA:false\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=\(usos)\n"
             // solo `openssl ca` deja elegir las dos fechas en todas las versiones
             + "[ca]\ndefault_ca=a\n[a]\ndatabase=\(d.path)/hechos\nnew_certs_dir=\(d.path)\nserial=\(d.path)/serie\ndefault_md=sha256\npolicy=p\nx509_extensions=x\n[p]\ncommonName=supplied\norganizationalUnitName=supplied\norganizationName=supplied\n"
         let ajustes = d.appendingPathComponent("pide.cnf")

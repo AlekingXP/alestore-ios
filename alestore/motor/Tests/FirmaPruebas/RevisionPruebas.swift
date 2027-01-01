@@ -299,6 +299,38 @@ private func ponBiblioteca(_ app: URL, _ nombre: String, _ programa: Data?) thro
         return (r.hallazgos.first { $0.parte == "App" }?.codigo, r.bien)
     }
     
+    /// El que Apple da para mandar avisos también trae su llave y su equipo, y con él saldría una firma que ningún iPhone acepta.
+    @Test func unCertificadoQueNoEsParaFirmar() throws
+    {
+        func porQue(_ usos: String) throws -> String? { Firma.Certificado(der: try Taller.Llave.nueva("ABCDE12345", usos: usos).der)?.noFirma }
+        #expect(try porQue("critical,codeSigning") == nil && porQue("clientAuth,codeSigning") == nil && porQue("anyExtendedKeyUsage") == nil)
+        #expect(try porQue("serverAuth,clientAuth")?.contains("servidor") == true)
+        let curva = try Taller.corre(["openssl", "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes", "-keyout", "/dev/null", "-outform", "DER", "-subj", "/CN=x/OU=ABCDE12345", "-days", "2"]).salida
+        #expect(Firma.Certificado(der: curva)?.noFirma?.contains("RSA") == true)
+        
+        let t = try Taller(); defer { t.limpiar() }
+        let avisos = try Taller.Llave.nueva("ABCDE12345", usos: "clientAuth"), app = try t.app("capacidades")
+        #expect { try Firma.sellar(app, p12: avisos.p12, permisos: [:]) } throws: { ($0 as? Firma.NoSePudo)?.codigo == "CERT-006" }
+    }
+    
+    /// Con una cuenta de pago el certificado puede vencer antes que el perfil, y la app deja de abrir ese día.
+    @Test func venceConLoPrimeroQueSeAcabe()
+    {
+        let (hoy, luego) = (Date(), Date(timeIntervalSinceNow: 86400))
+        #expect(Firma.vence([luego, hoy], certificado: nil) == hoy && Firma.vence([luego], certificado: hoy) == hoy && Firma.vence([hoy], certificado: luego) == hoy && Firma.vence([nil], certificado: nil) == nil)
+    }
+    
+    @Test func sinSitioSeDiceAntesDeCopiar() throws
+    {
+        try Firma.Paquete.exigirSitio(100, libre: 200)
+        #expect { try Firma.Paquete.exigirSitio(100, libre: 199) } throws: { ($0 as? Firma.NoSePudo)?.codigo == "SIGN-002" }
+        let t = try Taller(); defer { t.limpiar() }
+        let app = try t.app("capacidades"), antes = Firma.Paquete.mide(app)
+        try escribe(app, "Datos/uno.bin", Data(count: 1000))
+        let ahora = Firma.Paquete.mide(app)
+        #expect(ahora.bytes == antes.bytes + 1000 && ahora.entradas == antes.entradas + 2)
+    }
+    
     /// Un perfil con lo que se le ponga encima, firmado de verdad.
     static func perfil(_ t: Taller, _ mas: [String: Any], llave: Taller.Llave = Taller.buena) throws -> Firma.Perfil
     {
@@ -312,7 +344,7 @@ private func ponBiblioteca(_ app: URL, _ nombre: String, _ programa: Data?) thro
     {
         #expect(try conPerfil { try $0.perfil("com.prueba.app") }.bien)
         #expect(try conPerfil { try Self.perfil($0, ["ProvisionsAllDevices": true]) }.codigo == "PROFILE-004", "de empresa")
-        #expect(try conPerfil { try Self.perfil($0, ["ExpirationDate": Date(timeIntervalSinceNow: -60)]) }.codigo == "VERIFY-005", "vencido")
+        #expect(try conPerfil { try Self.perfil($0, ["ExpirationDate": Date(timeIntervalSinceNow: -60)]) }.codigo == "PROFILE-003", "vencido")
         #expect(try conPerfil { t in
             var b = try t.perfil("com.prueba.app").bytes
             b[b.range(of: Data("<string>Prueba</string>".utf8))!.lowerBound + 8] = UInt8(ascii: "X")

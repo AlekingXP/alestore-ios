@@ -11,6 +11,19 @@ import Foundation
 import CoreData
 import SideSign
 
+extension Progress {
+    private static let stepKey = ProgressUserInfoKey("ALEStep")
+    
+    /// Qué se está haciendo, si alguien lo dijo. Avisa de que cambió con `localizedAdditionalDescription`, que por su cuenta solo cuenta unidades.
+    var step: String? {
+        get { self.userInfo[Self.stepKey] as? String }
+        set {
+            self.setUserInfoObject(newValue, forKey: Self.stepKey)
+            self.localizedAdditionalDescription = newValue
+        }
+    }
+}
+
 final class PipelineExecutor: @unchecked Sendable {
     static let shared = PipelineExecutor()
     private init() {}
@@ -28,6 +41,11 @@ final class PipelineExecutor: @unchecked Sendable {
         permissionsMode: PermissionReviewMode,
         operationProgress: Progress?
     ) async throws -> InstalledApp {
+        let groupProgress = context.groupOperationsCount == 1 ? group.progress : nil
+        context.onStep = { title in
+            operationProgress?.step = title
+            groupProgress?.step = title
+        }
         let finalApp = try await Recorrido<InstalledApp>(context) { step, isTracked in
             try await self.executeStep(
                 step,

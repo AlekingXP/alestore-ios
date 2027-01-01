@@ -25,6 +25,8 @@ public final class TVWebFileTransferManager: @unchecked Sendable {
         case export(fileURL: URL, title: String, completion: (() -> Void)?)
     }
     private var currentMode: Mode?
+    /// Uno nuevo cada vez, y vale para un solo archivo.
+    private var pass = PaseDeRed()
 
     private init() {}
 
@@ -116,6 +118,7 @@ public final class TVWebFileTransferManager: @unchecked Sendable {
     }
 
     private func startListener(port: UInt16 = AppConstants.WebTransferServer.defaultPort) -> String? {
+        self.pass = PaseDeRed()
         do {
             let params = NWParameters.tcp
             let nwPort = NWEndpoint.Port(rawValue: port) ?? .any
@@ -139,10 +142,7 @@ public final class TVWebFileTransferManager: @unchecked Sendable {
             listener.start(queue: self.queue)
             self.listener = listener
 
-            if let ip = self.getLocalIPAddress() {
-                return "http://\(ip):\(port)"
-            }
-            return "http://localhost:\(port)"
+            return "http://\(self.getLocalIPAddress() ?? "localhost"):\(port)/\(self.pass.codigo)"
         } catch {
             debugLog("[TVWebFileTransferManager] Failed to start NWListener: \(error)")
             return nil
@@ -193,7 +193,12 @@ public final class TVWebFileTransferManager: @unchecked Sendable {
             }
 
             if let requestString = String(data: currentData, encoding: .utf8) ?? String(data: currentData, encoding: .isoLatin1) {
-                if requestString.hasPrefix("GET ") {
+                // con la primera línea entera ya se sabe si trae el código
+                if requestString.contains(where: \.isNewline), !self.pass.vale(requestString) {
+                    self.sendHTMLResponse(connection: connection, body: self.makeErrorHTMLPage("Nothing here. Check the address on your TV."), statusCode: 404)
+                    return
+                }
+                if requestString.hasPrefix("GET "), requestString.contains(where: \.isNewline) {
                     self.handleGETRequest(connection: connection)
                     return
                 } else if requestString.hasPrefix("POST ") {
@@ -233,8 +238,11 @@ public final class TVWebFileTransferManager: @unchecked Sendable {
                 let header = "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Disposition: attachment; filename=\"\(filename)\"\r\nContent-Length: \(fileData.count)\r\nConnection: close\r\n\r\n"
                 var responseData = Data(header.utf8)
                 responseData.append(fileData)
-                connection.send(content: responseData, completion: .contentProcessed({ _ in
+                connection.send(content: responseData, completion: .contentProcessed({ [weak self] _ in
                     connection.cancel()
+                    // ya se entregó: quien llegue después no encuentra nada
+                    self?.listener?.cancel()
+                    self?.listener = nil
                 }))
             } catch {
                 self.sendHTMLResponse(connection: connection, body: self.makeErrorHTMLPage("Failed to read export file: \(error.localizedDescription)"), statusCode: 500)
@@ -269,7 +277,7 @@ public final class TVWebFileTransferManager: @unchecked Sendable {
         if let filenameRange = rawString.range(of: "filename=\"") {
             let rest = rawString[filenameRange.upperBound...]
             if let quoteEnd = rest.range(of: "\"") {
-                filename = String(rest[..<quoteEnd.lowerBound])
+                filename = PaseDeRed.nombre(String(rest[..<quoteEnd.lowerBound]))
             }
         }
 
@@ -316,7 +324,7 @@ public final class TVWebFileTransferManager: @unchecked Sendable {
         <head>
             <meta charset="utf-8">
             <meta name="viewport" content="width=device-width, initial-scale=1.0">
-            <title>\(title) - SideStore Apple TV</title>
+            <title>\(title) - AleStore</title>
             <style>
                 body {
                     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
@@ -386,7 +394,7 @@ public final class TVWebFileTransferManager: @unchecked Sendable {
             <div class="card">
                 <h1>\(title)</h1>
                 <p>Select and upload your file to Apple TV.</p>
-                <form action="/upload" method="post" enctype="multipart/form-data">
+                <form action="/\(self.pass.codigo)/upload" method="post" enctype="multipart/form-data">
                     <div class="upload-box">
                         <input type="file" name="file" accept="\(acceptAttr)" required>
                     </div>

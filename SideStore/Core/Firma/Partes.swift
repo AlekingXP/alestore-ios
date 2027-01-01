@@ -318,7 +318,7 @@ extension Firma
                 let que = Set(fallas.map(\.que))
                 // un certificado vencido lo es para todas las partes: se dice una vez, en la app
                 if que == ["certificado"], p.tipo != "app", app?.certificado?.vencido == true { return conRevisiones(p, revisiones, "falla") }
-                let suPerfil = p.perfil?.tipo == "empresa" ? "PROFILE-004" : p.perfil?.alterado != nil ? "PROFILE-005" : "VERIFY-005"
+                let suPerfil = p.perfil?.tipo == "empresa" ? "PROFILE-004" : p.perfil?.alterado != nil ? "PROFILE-005" : p.perfil?.vencido == true ? "PROFILE-003" : "VERIFY-005"
                 let codigo = que == ["certificado"] ? "CERT-001" : que == ["perfil"] ? suPerfil : !que.isDisjoint(with: ["perfil", "identidad", "prefijo_de_la_app"]) ? "VERIFY-005"
                     : que == ["autorizados"] ? "ENT-003" : "VERIFY-004"
                 hallazgos.append(Hallazgo(codigo, parte: p.ruta, detalle: fallas.map(\.detalle).joined(separator: " ")))

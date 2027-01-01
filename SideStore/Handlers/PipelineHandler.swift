@@ -170,7 +170,7 @@ final class PipelineHandler: PipelineExecutionHandler,
                 firstSentence = NSLocalizedString("Non-developer Apple IDs are limited to creating 10 App IDs per week.", comment: "")
             }
             
-            let message = firstSentence + " " + String(format: NSLocalizedString("%@ has %@ extension(s), such as widgets. Remove them so they don't count towards your limit? Without them the app opens the same, but you lose its widgets and the rest of what they do.", comment: ""), appBundle.name, String(appBundle.appExtensions.count))
+            let message = firstSentence + " " + String(format: NSLocalizedString("%@ has %@ extension(s), such as widgets. Remove them so they don't count towards your limit? You would lose its widgets and the rest of what they do.", comment: ""), appBundle.name, String(appBundle.appExtensions.count))
             
             let alertController = UIAlertController(title: NSLocalizedString("App Contains Extensions", comment: ""), message: message, preferredStyle: .alert)
             alertController.addAction(UIAlertAction(title: UIAlertAction.cancel.title, style: UIAlertAction.cancel.style, handler: { _ in
@@ -256,11 +256,11 @@ final class PipelineHandler: PipelineExecutionHandler,
         }
     }
 
-    /// Sin pantalla sigue: lo que se pierde queda en el informe, y si la app instalada tenía algo de eso, ya se detuvo antes.
-    func acceptLosses(_ losses: [String], appName: String) async -> Bool {
+    func acceptLosses(_ losses: [String], appName: String) async -> Bool? {
+        guard await self.isPresenterAvailable else { return nil }
         let title = String(format: NSLocalizedString("“%@” would work without some features", comment: ""), appName)
         let message = losses.joined(separator: "\n\n") + "\n\n" + NSLocalizedString("The rest of the app is signed and checked. Nothing has been installed yet.", comment: "")
-        return await self.ask(title: title, message: message, yes: NSLocalizedString("Install Anyway", comment: ""), unattended: true)
+        return await self.ask(title: title, message: message, yes: NSLocalizedString("Install Anyway", comment: ""), unattended: false)
     }
 
     func continueWithoutFiles(_ files: String, appName: String, isRestoring: Bool) async -> Bool {

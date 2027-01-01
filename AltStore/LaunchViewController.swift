@@ -229,7 +229,7 @@ final class LaunchViewController: UIViewController {
                     await AppBootManager.shared.promptForPairing(on: self)
                 }
 
-                if let aviso = MaintenanceManager.shared.avisoDeApps() {
+                for aviso in [MaintenanceManager.shared.avisoDeApps(), MaintenanceManager.shared.avisoDeLlaves()].compactMap({ $0 }) {
                     await self.presentAlert(title: aviso.titulo, message: aviso.mensaje)
                 }
 

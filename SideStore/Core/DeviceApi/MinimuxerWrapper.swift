@@ -381,6 +381,15 @@ func fetchUDID(forceLive: Bool = false) async throws -> String {
     #endif
 }
 
+/// El identificador del iPhone si ya se sabe, sin preguntárselo.
+func knownUDID() -> String? {
+    #if targetEnvironment(simulator)
+    return nil
+    #else
+    return Keychain.shared.deviceUDID.flatMap { $0.isEmpty ? nil : $0 }
+    #endif
+}
+
 @discardableResult
 func safeFetchUDID(forceLive: Bool = false) async throws -> String {
     try await ensureMinimuxerReady()

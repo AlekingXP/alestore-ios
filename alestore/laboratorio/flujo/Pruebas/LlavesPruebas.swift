@@ -154,6 +154,8 @@ extension Flujo
             let p12 = try Data(contentsOf: m.telefono.carpetas[id]!.appendingPathComponent("ALTCertificate.p12")), suyo = Mundo.otra.certificado
             let abierto = try Firma.P12.abrir(p12, clave: "MAQUINA-" + suyo.serialNumber)
             #expect(abierto.certificado == suyo.data && abierto.llave == suyo.privateKey)
+            // con este número busca su llave al entrar: el del certificado que la firmó, sea o no el de la cuenta que está dentro
+            #expect(m.telefono.apps[id]?[0].info["ALTCertificateID"] as? String == suyo.serialNumber)
             // el número de serie va a la vista en la firma: hasta la 0.1.7 era la clave
             for mala in ["", suyo.serialNumber] { #expect(throws: Firma.P12.Falla.claveMala) { try Firma.P12.abrir(p12, clave: mala) } }
             // en la carpeta compartida no queda ni cifrada
@@ -164,6 +166,19 @@ extension Flujo
         (m.cuenta, m.sinMaquina) = (Mundo.otra, true)
         try await m.hacer(.resign(app))
         #expect(self.dentro(m, deAleStore + ".QQQQQ77777").isEmpty)
+    }
+    
+    /// La app se firma con el certificado que la persona le puso, que puede no ser el de la cuenta.
+    @Test func aleStoreSeApuntaElCertificadoConQueSeFirma() async throws
+    {
+        let m = try Mundo(), app = try m.ponerAleStore(con: Mundo.gratuita), id = app.resignedBundleIdentifier
+        let otro = try Mundo.Cuenta("ABCDE12345", .free, .nueva("ABCDE12345"))
+        let c = try await m.hacer(.resign(app)) {
+            $0.overrideSigningCertificate = otro.certificado
+            $0.overrideProvisioningProfile = try? otro.perfil(id, [Firma.grupos: [m.grupoDeAleStore]])
+        }
+        #expect(c.informeDeFirma?.bien == true && otro.certificado.serialNumber != m.cuenta.certificado.serialNumber)
+        #expect(m.telefono.apps[id]?[0].info["ALTCertificateID"] as? String == otro.certificado.serialNumber)
     }
     
     /// Una IPA con el identificador de AleStore que no viene de donde se publica: iOS la tomaría por una actualización, con su llavero.

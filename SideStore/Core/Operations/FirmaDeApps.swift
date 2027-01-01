@@ -56,13 +56,13 @@ extension Firma
         }
     }
     
-    /// La app se renovó: sigue firmada como estaba, con perfiles nuevos. El informe tiene que decir hasta cuándo.
-    static func renovado(app: String, perfiles: [Data])
+    /// La app se renovó: sigue firmada como estaba, con perfiles nuevos. El informe tiene que decir hasta cuándo. `certificado`: cuándo vence el suyo, que no cambia.
+    static func renovado(app: String, perfiles: [Data], certificado: Date?)
     {
         let nuevos = perfiles.compactMap { Perfil($0) }
         Self.anotar(en: app) { x in
             x.renovada = Date()
-            x.expira = nuevos.compactMap(\.expira).min() ?? x.expira
+            if !nuevos.isEmpty { x.expira = Self.vence(nuevos.map(\.expira), certificado: certificado) }
             for i in x.partes.indices
             {
                 guard x.partes[i].perfil != nil, let id = x.partes[i].identificador, let q = nuevos.first(where: { Self.cubre($0.idApp, id) }) else { continue }
@@ -298,7 +298,7 @@ extension InstallAppOperationContext
             try? Firma.informes.guardar(x)
             Firma.avisar(x.id)
         }
-        Firma.renovado(app: app, perfiles: perfiles)
+        Firma.renovado(app: app, perfiles: perfiles, certificado: self.certificadoInstalado(app: app).flatMap { Firma.Certificado(der: $0) }?.vence)
     }
     
     /// Lo que se sabe de una app que ni siquiera llegó a firmarse.
@@ -339,11 +339,30 @@ extension InstallAppOperationContext
         return x
     }
     
+    /// Lo que este iPhone mira de un perfil, dicho antes de firmar con él y de mandar la app entera. El identificador guardado puede ser de otro (una copia de
+    /// seguridad puesta en un iPhone nuevo): si no está en el perfil, se le pregunta al que está conectado. Si no contesta, lo dirá él al instalar.
+    func exigirQueSirvan(_ perfiles: [ALTProvisioningProfile]) async throws
+    {
+        var conectado: String?
+        for q in perfiles.compactMap({ Firma.Perfil($0.data) })
+        {
+            if ["empresa", "app-store"].contains(q.tipo)
+            {
+                throw Firma.NoSePudo(codigo: "PROFILE-004", detalle: "«\(q.nombre)» es de \(q.deEmpresa ? "empresa" : "la App Store: no trae ningún iPhone").")
+            }
+            guard let guardado = knownUDID(), !q.incluye(iPhone: guardado) else { continue }
+            if conectado == nil { conectado = try? await fetchUDID(forceLive: true) }
+            guard let conectado, !q.incluye(iPhone: conectado) else { continue }
+            throw Firma.NoSePudo(codigo: "PROFILE-006", detalle: "«\(q.nombre)» sirve para \(q.dispositivos.count == 1 ? "otro aparato" : "otros \(q.dispositivos.count) aparatos").")
+        }
+    }
+    
     /// El perfil que la persona puso a mano no pasa por el portal. Antes de renovar con él, lo mismo que con los de Apple: que sirva para lo instalado.
     func revisarRenovacion(conElPuesto perfil: ALTProvisioningProfile) async throws
     {
         guard self.soloRenueva, let partes = await self.instalada()?.partes else { return }
         guard perfil.expirationDate > Date() else { throw Firma.NoSePudo(codigo: "PROFILE-003", detalle: "Es el que se eligió para esta app: «\(perfil.name)».") }
+        try await self.exigirQueSirvan([perfil])
         for parte in partes
         {
             guard let instalado = self.permisosInstalados(app: partes[0], parte: parte) else { continue }
@@ -360,7 +379,8 @@ extension InstallAppOperationContext
     
     /// Al renovar solo cambia el perfil. Si el nuevo no autoriza algo que la app instalada ya lleva, o no trae el certificado con que está firmada, dejaría de
     /// abrir cuando venza el viejo: antes que dar por buena esa renovación, se detiene y se dice. El perfil viejo sigue puesto, así que hay tiempo de volver a
-    /// firmarla. De las apps sin informe, puestas por una versión vieja, no se sabe con certeza qué llevan: esas se renuevan, y queda dicho.
+    /// firmarla. De las apps sin informe, puestas por una versión vieja, no se sabe con certeza qué permisos llevan: por eso solo no se detiene, y queda dicho. Su
+    /// identificador y su certificado sí se saben.
     func revisarRenovacion(app: String, parte: String, instalado: [String: Firma.Valor], perfil: ALTProvisioningProfile) throws
     {
         let trae = Firma.Valor.diccionario(perfil.entitlements)
@@ -394,7 +414,7 @@ extension InstallAppOperationContext
             x.hallazgos.removeAll { codigos.contains($0.codigo) && $0.parte == parte }
         }
         guard let falla else { return }
-        if hayInforme || app.isAltStoreAppID { throw falla }
+        if hayInforme || app.isAltStoreAppID || ["PROFILE-001", "PROFILE-002"].contains(falla.codigo) { throw falla }
         self.registroDeFirma.anotar(Firma.Hallazgo("ENT-002", parte: parte, detalle: "\(falla.detalle) Si deja de abrir, vuelve a firmarla."))
     }
     
@@ -458,12 +478,14 @@ extension InstallAppOperationContext
     }
     
     /// Si la app se quedaría sin algo de lo que pide, se le dice a la persona qué y por qué antes de que llegue al teléfono. Una sola vez: lo que ya aceptó no se
-    /// vuelve a preguntar. En un respaldo no se pregunta: es la misma app que ya tenía.
+    /// vuelve a preguntar. En un respaldo no se pregunta: es la misma app que ya tenía. Sin nadie delante se sigue y queda en el informe, salvo que la app
+    /// instalada tenga algo de eso: quitárselo sin decirlo no lo decide AleStore.
     func aceptarPerdidas(_ x: Firma.Informe, cambios: [String], appName: String) async throws
     {
         guard !self.llevaAyudante else { return }
         let nuevas = x.hallazgos.filter { h in
-            guard Firma.clase(de: h.codigo, parte: h.parte, clave: h.clave) == .parcial else { return false }
+            // quitarle una parte ya lo decidió la persona, al preguntárselo o en sus ajustes
+            guard h.codigo != "IPA-004", Firma.clase(de: h.codigo, parte: h.parte, clave: h.clave) == .parcial else { return false }
             return !(self.decisiones?.aceptadas ?? []).contains(Self.marca(h))
         }
         guard !nuevas.isEmpty || !cambios.isEmpty else { return }
@@ -472,7 +494,19 @@ extension InstallAppOperationContext
             let donde = h.parte.isEmpty ? "" : " (\((h.parte as NSString).lastPathComponent))"
             return [que.map { "\($0.nombre)\(donde): \($0.sinElla)" } ?? "\(h.usuario)\(donde)", que == nil ? h.detalle : h.usuario].filter { !$0.isEmpty }.joined(separator: " ")
         }
-        guard await self.handler.signingHandler.acceptLosses(frases.reduce(into: []) { if !$0.contains($1) { $0.append($1) } }, appName: appName) else { throw OperationError.cancelled }
+        if let acepta = await self.handler.signingHandler.acceptLosses(frases.reduce(into: []) { if !$0.contains($1) { $0.append($1) } }, appName: appName)
+        {
+            guard acepta else { throw OperationError.cancelled }
+        }
+        else if let app = await self.instalada()?.partes[0], let falta = nuevas.first(where: { h in
+            let parte = x.partes.first { $0.paquete == h.parte && ["app", "extension"].contains($0.tipo) }?.identificador
+            return !h.clave.isEmpty && parte.flatMap { self.permisosInstalados(app: app, parte: $0)?[h.clave] } != nil
+        })
+        {
+            throw Firma.NoSePudo(codigo: falta.codigo, detalle: "La app instalada lo tiene y lo perdería. Vuelve a firmarla con AleStore abierta para decidirlo. \(falta.detalle)".trimmingCharacters(in: .whitespaces))
+        }
+        // lo que nadie vio no queda aceptado: la próxima vez, con la persona delante, se pregunta
+        else { return }
         var d = self.decisiones ?? Firma.Decisiones()
         d.aceptadas = Set((d.aceptadas ?? []) + nuevas.map(Self.marca)).sorted()
         self.decisiones = d
@@ -603,6 +637,8 @@ extension Firma
             guard let q = Perfil(x.data) else { throw NoSePudo(codigo: "PROFILE-005", detalle: "Es «\(x.name)».") }
             return q
         }
+        let suyo = certificado.data.flatMap(Certificado.init(der:))
+        if let porque = suyo?.noFirma { throw NoSePudo(codigo: "CERT-006", detalle: "Es «\(certificado.name)»: \(porque).") }
         let unoParaTodo = context.useMainProfile || context.overrideProvisioningProfile != nil
         let app = ALTApplication(fileURL: carpeta)?.bundleIdentifier ?? ""
         // firme el motor que firme: con el anterior no se aplican, y así se ve lo que se perdería
@@ -618,7 +654,7 @@ extension Firma
             let perfil = leidos.filter { Self.cubre($0.idApp, id) }.min { !$0.idApp.hasSuffix("*") && $1.idApp.hasSuffix("*") } ?? (unoParaTodo ? leidos.first { !$0.idApp.hasSuffix("*") } : nil)
             guard let perfil else { throw NoSePudo(codigo: "PROFILE-001", detalle: "Ningún perfil sirve para \(id).") }
             guard !perfil.vencido() else { throw NoSePudo(codigo: "PROFILE-003", detalle: "Es «\(perfil.nombre)».") }
-            if let suyo = certificado.data.flatMap(Certificado.init(der:))?.der, !perfil.certificados.contains(suyo)
+            if let suyo, !perfil.certificados.contains(suyo.der)
             {
                 throw NoSePudo(codigo: "PROFILE-002", detalle: "Es «\(perfil.nombre)», y se iba a firmar con «\(certificado.name)».")
             }
@@ -680,7 +716,7 @@ extension Firma
         x.hallazgos = context.registroDeFirma.hallazgos + r.hallazgos
         if equipo.type == .free { x.hallazgos.append(Hallazgo("PROFILE-007")) }
         for p in r.partes where p.tipo == "app_anidada" { x.hallazgos.append(Hallazgo("IPA-005", parte: p.paquete)) }
-        x.expira = e.perfiles.values.compactMap(\.expira).min()
+        x.expira = Self.vence(e.perfiles.values.map(\.expira), certificado: Self.programa(de: e.carpeta)?.certificado?.vence)
         x.grupos = Self.caminos(e, r, context.registroDeFirma)
         
         if !context.firmaElRespaldo

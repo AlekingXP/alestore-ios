@@ -223,10 +223,11 @@ private extension MaintenanceManager {
         }
     }
 
-    /// AleStore 0.1.8. Lo que dejaron las versiones de antes: los registros a la vista en Archivos, con llaves y emparejamientos enteros, y los ajustes con que
-    /// se dejaba de contar el tope de apps de la cuenta. No toca ninguna app instalada.
+    /// AleStore 0.1.8. Lo que dejaron las versiones de antes: los registros a la vista en Archivos, con llaves y emparejamientos enteros, las copias de la base
+    /// de datos que se exportaban ahí, con el correo de la cuenta, y los ajustes con que se dejaba de contar el tope de apps. No toca ninguna app instalada.
     func quitarLoDeAntes() {
         try? FileManager.default.removeItem(at: ConsoleLog.directorioDeAntes)
+        try? FileManager.default.removeItem(at: FileManager.default.documentsDirectory.appendingPathComponent("ExportedCoreDataStores"))
         for clave in ["isAppLimitDisabled", "isCowExploitSupported", "patchedApps"] { UserDefaults.standard.removeObject(forKey: clave) }
     }
 }
@@ -247,5 +248,24 @@ extension MaintenanceManager {
             String(format: NSLocalizedString("You have %1$d active apps, and your account allows %2$d", comment: ""), ocupan, tope),
             NSLocalizedString("AleStore 0.1.7 did not always count them. iOS may refuse to install or refresh the ones over the limit. In My Apps you can choose which ones to deactivate: AleStore backs them up first, and they come back with their data when you activate them again. Nothing is deactivated on its own.", comment: "")
         )
+    }
+    /// Lo que quien viene de la 0.1.7 tiene repartido y solo puede quitar él: su llave de firma dentro de las apps y los emparejamientos a la vista en Archivos.
+    /// Se dice una vez, y otra solo si hay más.
+    @MainActor
+    func avisoDeLlaves() -> (titulo: String, mensaje: String)? {
+        let clave = "avisadasConLlave"
+        let activas = InstalledApp.fetchActiveApps(in: DatabaseManager.shared.viewContext).map(\.resignedBundleIdentifier)
+        let (apps, emparejamientos) = (Firma.conLlaveDeAntes(activas).count, PairingFileManager.shared.forgottenWirelessFiles.count)
+        let hay = apps + emparejamientos, dicho = UserDefaults.standard.integer(forKey: clave)
+        UserDefaults.standard.set(hay, forKey: clave)
+        guard hay > dicho else { return nil }
+        var mensajes: [String] = []
+        if apps > 0 {
+            mensajes.append(String(format: NSLocalizedString("Apps with a copy of your signing key inside: %d. To take it out, sign them again from Settings, in Certificates. They keep their data.", comment: ""), apps))
+        }
+        if emparejamientos > 0 {
+            mensajes.append(String(format: NSLocalizedString("Pairing files in the Files app: %d. Whoever gets one can control this device over the network. You can delete them from Settings, in Pairing File.", comment: ""), emparejamientos))
+        }
+        return (NSLocalizedString("AleStore 0.1.7 left copies of your keys", comment: ""), mensajes.joined(separator: "\n\n"))
     }
 }

@@ -107,8 +107,30 @@ class AppBannerView: NibView
         
         self.stackView.isLayoutMarginsRelativeArrangement = true
         self.stackView.preservesSuperviewLayoutMargins = true
+
+        self.button.stepHandler = { [weak self] in self?.show(step: $0) }
     }
-    
+
+    /// El paso que se está diciendo debajo del nombre, y lo que había ahí antes.
+    private var shownStep: (text: String, before: String?)?
+
+    /// Mientras se instala o se renueva, debajo del nombre va qué se está haciendo. Si entre tanto la tarjeta pasó a ser de otra app, su texto no se toca.
+    private func show(step: String?)
+    {
+        let isShowing = self.shownStep != nil && self.shownStep?.text == self.subtitleLabel.text
+        let before = isShowing ? self.shownStep?.before : self.subtitleLabel.text
+        if let step
+        {
+            self.subtitleLabel.text = step
+            self.shownStep = (step, before)
+        }
+        else
+        {
+            if isShowing { self.subtitleLabel.text = before }
+            self.shownStep = nil
+        }
+    }
+
     override func tintColorDidChange()
     {
         super.tintColorDidChange()

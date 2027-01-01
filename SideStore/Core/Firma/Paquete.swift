@@ -143,11 +143,15 @@ extension Firma.Paquete
             r.enlaces.append(ruta)
         }
         
-        if let hay = libre ?? Firma.espacioLibre(en: FileManager.default.temporaryDirectory), hay < r.descomprimido * limites.vecesLibre
-        {
-            throw Firma.NoSePudo(codigo: "SIGN-002", detalle: "Hacen falta \(Firma.megas(r.descomprimido * limites.vecesLibre)) y quedan \(Firma.megas(hay)).")
-        }
+        try Self.exigirSitio(r.descomprimido, limites: limites, libre: libre)
         return r
+    }
+    
+    /// Que quepan las copias que se van a hacer de algo que ocupa `ocupa`. Sin mirarlo, la falta de sitio se descubre a la mitad.
+    static func exigirSitio(_ ocupa: Int64, limites: Firma.Limites = .init(), libre: Int64? = nil) throws
+    {
+        guard let hay = libre ?? Firma.espacioLibre(en: FileManager.default.temporaryDirectory), hay < ocupa * limites.vecesLibre else { return }
+        throw Firma.NoSePudo(codigo: "SIGN-002", detalle: "Hacen falta \(Firma.megas(ocupa * limites.vecesLibre)) y quedan \(Firma.megas(hay)).")
     }
     
     private static func roto(_ x: String) -> Firma.NoSePudo { Firma.NoSePudo(codigo: "IPA-010", detalle: x + ".") }
@@ -193,14 +197,19 @@ extension Firma.Paquete
     /// ¿Cabe esta app en un IPA?
     static func cabe(_ carpeta: URL) -> Bool
     {
+        let suya = Self.mide(carpeta)
+        return suya.entradas + 2 <= Self.maxParaMandar.entradas && suya.bytes <= Self.maxParaMandar.bytes
+    }
+    
+    /// Lo que ocupa una app abierta, y cuántos archivos y carpetas tiene.
+    static func mide(_ carpeta: URL) -> (bytes: Int64, entradas: Int)
+    {
         let (archivos, carpetas) = Firma.contenido(de: carpeta)
-        var suma: Int64 = 0
-        for x in archivos
-        {
+        let suma = archivos.reduce(into: Int64(0)) { suma, x in
             var s = stat()
             if lstat(carpeta.path + "/" + x, &s) == 0 { suma += Int64(s.st_size) }
         }
-        return archivos.count + carpetas.count + 2 <= Self.maxParaMandar.entradas && suma <= Self.maxParaMandar.bytes
+        return (suma, archivos.count + carpetas.count)
     }
     
     /// Lo que se manda tiene que ser lo que se revisó: los mismos archivos que hay en la carpeta, byte por byte, y ninguno más ni ninguno menos. El IPA va

@@ -72,7 +72,7 @@ extension Firma
         
         /// Lo que se podía esperar de la app antes de firmarla.
         var clasificacion: Clasificacion?
-        /// Hasta cuándo abre: el vencimiento del perfil que caduca primero.
+        /// Hasta cuándo abre: cuando venza lo primero, uno de sus perfiles o el certificado.
         var expira: Date?
         /// La última vez que se renovó sin volver a firmarla.
         var renovada: Date?

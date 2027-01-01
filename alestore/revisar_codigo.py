@@ -6,6 +6,8 @@
 - Al registro no va entero un UDID, un correo, un código, una clave ni el enlace con que otra app abre AleStore.
 - Las pantallas con secretos no los copian al portapapeles que comparten todos los aparatos de la persona.
 - En los textos en español no hay claves repetidas.
+- Lo que está escrito en el motor de firma y en los respaldos lo usa la app, y no solo sus pruebas.
+- El que contesta las preguntas de la app las contesta todas. Las pruebas en Linux llevan el suyo, y si al de verdad le falta una no se enteran.
 Uso: revisar_codigo.py [carpeta del repositorio]"""
 import os, re, sys, xml.etree.ElementTree as ET
 
@@ -21,6 +23,8 @@ COPIAR_SECRETO = r"UIPasteboard\.general\.(?:string|strings|url)\s*=[^=\n]*(?i:p
 # este no lo abre nadie: su clase se hace a sí misma con código
 SIN_USO = ("InstalledAppsCollectionHeaderView.xib",)
 # outlets de UIKit que no están en ninguna clase nuestra
+MOTOR = ("SideStore/Core/Firma/", "Shared/Respaldo/", "SideStore/Core/Operations/AbrirPaquete.swift", "SideStore/Core/Operations/FirmaDeApps.swift", "SideStore/Core/Operations/Recorrido.swift")
+PREGUNTAS, CONTESTA = "SideStore/Core/Operations/PipelineExecutionHandler.swift", "PipelineHandler"
 DE_UIKIT = {"view", "delegate", "dataSource", "tableView", "collectionView", "contentView", "backgroundView", "selectedBackgroundView", "accessoryView", "searchController", "navigationController", "prefetchDataSource"}
 
 
@@ -158,12 +162,52 @@ def textos_repetidos(raiz):
     return males
 
 
+def sin_llamar(raiz):
+    textos = {x: sin_comentarios(leer(raiz, x)) for x in archivos(raiz, ".swift") if not x.startswith("alestore/")}
+    nombres = re.findall(r"(?<![\w\"])(\w+)(?=\s*[(),}\]])", "\n".join(textos.values()))
+    hay, hechas = {}, {}
+    for n in nombres:
+        hay[n] = hay.get(n, 0) + 1
+    for n in re.findall(r"\bfunc\s+(\w+)\s*\(", "\n".join(textos.values())):
+        hechas[n] = hechas.get(n, 0) + 1
+    return [f"{x}:{s[:m.start()].count(chr(10)) + 1}: la app no llama nunca a {m.group(1)}" for x, s in textos.items() if x.startswith(MOTOR)
+            for m in re.finditer(r"\bfunc\s+(\w+)\s*[(<]", s) if hay.get(m.group(1), 0) <= hechas.get(m.group(1), 0)]
+
+
+def funciones(s):
+    """Cada función de un trozo de Swift: su nombre con las etiquetas y los tipos de lo que recibe, y lo que devuelve."""
+    for m in re.finditer(r"\bfunc\s+(\w+)\s*\(", s):
+        i, hondo, trozos, desde = m.end(), 1, [], m.end()
+        while i < len(s) and hondo:
+            hondo += {"(": 1, "[": 1, "<": 1, ")": -1, "]": -1}.get(s[i], -1 if s[i] == ">" and s[i - 1] != "-" else 0)
+            if (hondo == 1 and s[i] == ",") or hondo == 0:
+                trozos.append(s[desde:i])
+                desde = i + 1
+            i += 1
+        recibe = [(t.split(":", 1)[0].split()[0], re.sub(r"\s+", "", t.split(":", 1)[1].split("=")[0])) for t in trozos if ":" in t]
+        resto = re.match(r"[^{\n]*", s[i:]).group()
+        yield f"{m.group(1)}({', '.join(': '.join(x) for x in recibe)})" + (" -> " + re.sub(r"\s+", "", resto.split("->", 1)[1]) if "->" in resto else "")
+
+
+def preguntas(raiz):
+    if not os.path.exists(os.path.join(raiz, PREGUNTAS)):
+        return []
+    pide = sin_comentarios(leer(raiz, PREGUNTAS))
+    suyo = "\n".join(s for s in (sin_comentarios(leer(raiz, x)) for x in archivos(raiz, ".swift") if not x.startswith("alestore/")) if re.search(r"\b(?:class|extension)\s+" + CONTESTA + r"\b", s))
+    tiene_ya = set(funciones(suyo))
+    faltan = [f for f in funciones(pide) if f not in tiene_ya]
+    faltan += [v for v in re.findall(r"\bvar\s+(\w+)\s*:[^{\n]*\{\s*get", pide) if not re.search(r"\b(?:var|let)\s+" + v + r"\b", suyo)]
+    return [f"{CONTESTA} no tiene {x}, y la app no compila" for x in faltan]
+
+
 REVISIONES = {
     "las acciones y los outlets de las pantallas existen": storyboards,
     "no queda nada para saltarse el tope de apps ni fuentes de jailbreak": prohibido,
     "al registro no va ningún secreto entero": registros,
     "los secretos no van al portapapeles compartido": portapapeles,
     "no hay textos repetidos": textos_repetidos,
+    "lo que tiene el motor lo usa la app": sin_llamar,
+    "la app contesta todas sus preguntas": preguntas,
 }
 
 

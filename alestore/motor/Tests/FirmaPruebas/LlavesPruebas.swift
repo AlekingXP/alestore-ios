@@ -330,4 +330,14 @@ private final class Caja: CajaDeSecretos
         #expect(try FileManager.default.contentsOfDirectory(atPath: t.sitio.path).sorted() == ["ayer.log", "hoy.log", "notas.txt"])
         #expect(RegistrosViejos.podar(t.sitio.appendingPathComponent("no existe")).isEmpty)
     }
+    
+    /// El Apple TV ofrecía lo exportado en una dirección fija, a cualquiera de la red, y guardaba lo que llegaba con el nombre que dijera quien lo mandaba.
+    @Test func elPaseDeRedPideSuCodigo()
+    {
+        let (x, otro) = (PaseDeRed(), PaseDeRed())
+        #expect(x.codigo.count == 8 && x.codigo != otro.codigo)
+        for bien in ["GET /\(x.codigo) HTTP/1.1\r\nHost: a\r\n", "POST /\(x.codigo)/upload HTTP/1.1\r\n", "GET /\(x.codigo)/ HTTP/1.1"] { #expect(x.vale(bien), "\(bien)") }
+        for mal in ["GET / HTTP/1.1\r\n", "GET /\(otro.codigo) HTTP/1.1\r\n", "GET /\(x.codigo)x HTTP/1.1", "GET / HTTP/1.1\r\nReferer: /\(x.codigo) \r\n", "", "GET"] { #expect(!x.vale(mal), "\(mal)") }
+        for (llega, queda) in [("a.ipa", "a.ipa"), ("../../Library/x.plist", "x.plist"), ("C:\\fakepath\\b.zip", "b.zip"), ("..", "archivo"), ("", "archivo"), ("carpeta/", "carpeta"), ("a\u{0}b", "ab")] { #expect(PaseDeRed.nombre(llega) == queda, "\(llega)") }
+    }
 }

@@ -34,6 +34,10 @@ final class Telefono: @unchecked Sendable
     func carpeta(delGrupo g: String) -> URL { Self.raiz.appendingPathComponent("grupos").appendingPathComponent(g) }
     private func datos(_ id: String) -> URL { Self.raiz.appendingPathComponent("datos").appendingPathComponent(id) }
     
+    /// El que Apple tiene apuntado en los perfiles de estas pruebas, el que AleStore guardó, y si contesta cuando se le pregunta.
+    var identificador = "00008110-000A"
+    var guardado: String? = "00008110-000A"
+    var contesta = true
     /// Un error con que el iPhone rechaza lo siguiente que se le mande.
     var rechaza: String?
     /// Cuántas veces se le pidió instalar algo.
@@ -97,6 +101,7 @@ final class Telefono: @unchecked Sendable
         {
             guard p.id == partes[0].id || p.id.hasPrefix(partes[0].id + ".") else { throw Rechazo("AppexBundleIDNotPrefixed: \(p.id)") }
             guard p.perfil.expirationDate > Date() else { throw Rechazo("0xe8008011 \(p.id)") }
+            guard p.perfil.deviceIDs.contains(self.identificador) else { throw Rechazo("0xe8008012 \(p.id)") }
             // con un solo perfil para todo, la extensión lleva el identificador de la app. Que un iPhone la acepte está sin comprobar: aquí se supone que sí
             let suyos = [p.id] + (Mundo.actual.unSoloPerfil ? [partes[0].id] : [])
             guard suyos.contains(where: { p.permisos["application-identifier"] as? String == "\(p.perfil.teamIdentifier).\($0)" }) else { throw Rechazo("0xe8008015 \(p.id): \(p.permisos["application-identifier"] ?? "sin identificador")") }

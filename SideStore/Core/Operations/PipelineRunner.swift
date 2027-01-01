@@ -24,6 +24,12 @@ protocol PipelineErrorLogger: AnyObject, Sendable {
 }
 
 
+/// Por qué se detuvo una operación, y el informe de firma que lo cuenta entero si se apuntó uno.
+private struct Detenida: Error {
+    let error: Error
+    let informe: String?
+}
+
 // Pipeline based App Operations
 final class PipelineRunner: Sendable
 {
@@ -282,7 +288,8 @@ final class PipelineRunner: Sendable
                 try await scheduleNotifOp.execute()
             }
             await CellularRefreshManager.shared.turnOnDataIfNeeded()
-        } catch {
+        } catch let detenida {
+            let error = (detenida as? Detenida)?.error ?? detenida
             await CellularRefreshManager.shared.turnOnDataIfNeeded()
             progress.set(nil, for: operation)
             
@@ -307,7 +314,9 @@ final class PipelineRunner: Sendable
             
             logger.log(error, operation: operation.loggedErrorOperation, app: operation.app)
             
-            group.set(.failure(mappedError), forAppWithBundleIdentifier: operation.bundleIdentifier)
+            // el aviso lleva al informe: ahí está qué parte falla y qué hacer
+            let suyo = (detenida as? Detenida)?.informe.map { Firma.con(informe: $0, mappedError) }
+            group.set(.failure(suyo ?? mappedError), forAppWithBundleIdentifier: operation.bundleIdentifier)
         }
     }
     
@@ -368,15 +377,19 @@ final class PipelineRunner: Sendable
         
         let permissionsMode = UserDefaults.standard.permissionCheckingDisabled ? .none : permissionReviewMode
         let operationProgress = progress.progress(for: operation)
-        return try await PipelineExecutor.shared.executePipeline(
-            steps: pipelineSteps,
-            context: context,
-            operation: operation,
-            group: group,
-            downloadingApp: downloadingApp,
-            permissionsMode: permissionsMode,
-            operationProgress: operationProgress
-        )
+        do {
+            return try await PipelineExecutor.shared.executePipeline(
+                steps: pipelineSteps,
+                context: context,
+                operation: operation,
+                group: group,
+                downloadingApp: downloadingApp,
+                permissionsMode: permissionsMode,
+                operationProgress: operationProgress
+            )
+        } catch {
+            throw Detenida(error: error, informe: context.informeDeFirma?.id)
+        }
     }
 }
 

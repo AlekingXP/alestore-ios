@@ -72,6 +72,8 @@ private func lista(_ x: [String: Any]) -> Data { try! PropertyListSerialization.
         // el de una extensión se dice, y no impide nada: en un iPhone más viejo solo falta esa parte
         let a = try mira(iOS: "15.0") { try self.extension_($0, widget, .init(clase: 2, minimo: (18, 0))) }
         #expect(a.impide == nil && a.partes.first { $0.ruta == widget }?.minimo == "18.0")
+        #expect(a.hallazgos.map(\.codigo) == ["IPA-017"] && a.hallazgos[0].parte == widget && a.hallazgos[0].detalle.contains("pide iOS 18.0 y este tiene iOS 15.0") && a.clasificacion == .compatible)
+        #expect(try mira(iOS: "18.0") { try self.extension_($0, widget, .init(clase: 2, minimo: (18, 0))) }.hallazgos.isEmpty)
     }
     
     /// Una extensión que estorba se puede quitar, y el resto de la app sirve.
@@ -94,7 +96,7 @@ private func lista(_ x: [String: Any]) -> Data { try! PropertyListSerialization.
         }
     }
     
-    /// Una app de reloj no lleva código de iPhone, y no tiene por qué. Cifrada, estorba.
+    /// Una app de reloj no lleva código de iPhone, y no tiene por qué. Necesitaría un perfil suyo: se instala sin ella, igual que dice la tienda.
     @Test func otraAppDentro() throws
     {
         func reloj(_ a: URL, _ x: ProgramaInventado) throws
@@ -104,7 +106,7 @@ private func lista(_ x: [String: Any]) -> Data { try! PropertyListSerialization.
             try extension_(a, "Watch/R.app/PlugIns/C.appex", id: "com.prueba.app.reloj.c", x)
         }
         var a = try mira { try reloj($0, .init(cpu: (0x0200_000c, 1), clase: 2, plataforma: 4)) }
-        #expect(a.hallazgos.map(\.codigo) == ["IPA-005"] && a.sobrantes.isEmpty && a.impide == nil && a.clasificacion == .parcial)
+        #expect(a.hallazgos.map(\.codigo) == ["ENT-008"] && a.sobrantes.map(\.parte.ruta) == ["Watch/R.app"] && a.impide == nil && a.clasificacion == .parcial)
         a = try mira { try reloj($0, .init(cpu: (0x0200_000c, 1), clase: 2, plataforma: 4, cifrado: true)) }
         #expect(a.sobrantes.map(\.parte.ruta) == ["Watch/R.app"] && a.impide == nil)
         #expect(Firma.parteQuitable("Watch/R.app/PlugIns/C.appex/C") == "Watch/R.app" && Firma.parteQuitable("Frameworks/F.framework") == nil && Firma.parteQuitable("") == nil)

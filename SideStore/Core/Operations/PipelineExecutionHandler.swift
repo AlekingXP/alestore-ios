@@ -22,8 +22,8 @@ protocol PipelineExecutionHandler: AnyObject, Sendable {
 
 /// Lo que solo puede decidir la persona sobre una app ya firmada, antes de que llegue al teléfono.
 protocol SigningHandler: AnyObject, Sendable {
-    /// La app funcionaría sin algo de lo que pide. `losses`: qué es y por qué, una frase por cosa.
-    func acceptLosses(_ losses: [String], appName: String) async -> Bool
+    /// La app funcionaría sin algo de lo que pide. `losses`: qué es y por qué, una frase por cosa. Nada si no hay a quién preguntarle.
+    func acceptLosses(_ losses: [String], appName: String) async -> Bool?
 }
 
 protocol BackupHandler: AnyObject, Sendable {

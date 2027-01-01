@@ -81,6 +81,8 @@ extension Firma
         let nombre: String
         let equipo: String?
         let vence: Date?
+        /// Por qué con él no se firman apps. Nada si sirve.
+        let noFirma: String?
         fileprivate let titular: [UInt8]
         fileprivate let emisor: [UInt8]
         fileprivate let serie: [UInt8]
@@ -115,6 +117,7 @@ extension Firma
             self.algoritmo = Der.hijos(b, tres[1].dentro)?.first.map { Array(b[$0.dentro]) } ?? []
             self.clave = Array(b[campos[5].entero])
             self.vence = Self.fecha(b, fechas[1])
+            self.noFirma = Self.porQueNoFirma(b, llave: campos[5], extensiones: campos.last!)
             
             var quien: [[UInt8]: String] = [:]
             for grupo in Der.hijos(b, campos[4].dentro) ?? []
@@ -127,6 +130,18 @@ extension Firma
             }
             self.equipo = quien[[0x55, 4, 11]]
             self.nombre = quien[[0x55, 4, 3]] ?? self.equipo ?? ""
+        }
+        
+        /// El que dice para qué sirve y no nombra firmar código es de un servidor. Y las apps de iPhone solo se firman con llaves RSA.
+        private static func porQueNoFirma(_ b: [UInt8], llave: Der, extensiones: Der) -> String?
+        {
+            let hijos = { (x: Der?) -> [Der] in x.flatMap { Der.hijos(b, $0.dentro) } ?? [] }
+            let numero = { (x: Der?) -> [UInt8] in x.map { Array(b[$0.dentro]) } ?? [] }
+            guard numero(hijos(hijos(llave).first).first) == [0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 1, 1, 1] else { return "su llave no es RSA, que es la que usa Apple para firmar apps" }
+            let todas = extensiones.marca == 0xa3 ? hijos(hijos(extensiones).first) : []
+            guard let usos = todas.map(hijos).first(where: { numero($0.first) == [0x55, 0x1d, 0x25] })?.last.flatMap({ Der.leer(b, $0.dentro) }) else { return nil }
+            let firmar: [[UInt8]] = [[0x2b, 6, 1, 5, 5, 7, 3, 3], [0x55, 0x1d, 0x25, 0]] // firmar código, o cualquier cosa
+            return hijos(usos).contains { firmar.contains(numero($0)) } ? nil : "es de los que usa un servidor, por ejemplo para mandar avisos"
         }
         
         private static func fecha(_ b: [UInt8], _ x: Der) -> Date?

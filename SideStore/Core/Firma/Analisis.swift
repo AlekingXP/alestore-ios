@@ -101,6 +101,16 @@ extension Firma
         }
         if let iOS, let pide = deLaApp["MinimumOSVersion"]?.comoTexto, Self.esMenor(iOS, que: pide) { a.hallazgos.append(Hallazgo("IPA-003", detalle: "Pide iOS \(pide) y este tiene iOS \(iOS).")) }
 
+        // la app entra, y esa parte no aparece
+        if let iOS
+        {
+            for p in a.partes where p.tipo == "extension" && !p.ruta.contains(".app/")
+            {
+                guard let pide = p.minimo, Self.esMenor(iOS, que: pide) else { continue }
+                a.hallazgos.append(Hallazgo("IPA-017", parte: p.ruta, detalle: "\(p.nombre) pide iOS \(pide) y este tiene iOS \(iOS): esa parte no va a aparecer."))
+            }
+        }
+
         a.hallazgos += Self.bibliotecasQueFaltan(a.partes, archivos)
         a.aparato = Self.exige(deLaApp["UIRequiredDeviceCapabilities"]).filter { !Self.enTodos.contains($0) }
         if !a.aparato.isEmpty { a.hallazgos.append(Hallazgo("IPA-014", detalle: a.aparato.joined(separator: ", "))) }
@@ -131,7 +141,8 @@ extension Firma
         // lo de dentro de otra app es de esa app: el código de una de reloj no es para un iPhone, y no tiene por qué serlo
         let deOtra = p.ruta.contains(".app/") || p.tipo == "app_anidada"
 
-        if p.tipo == "app_anidada", !p.ruta.contains(".app/") { salen.append(Hallazgo("IPA-005", parte: p.ruta)) }
+        // necesitaría su propio perfil, y Apple no se lo da a esta cuenta desde aquí: se instala sin ella, como en la tienda
+        if p.tipo == "app_anidada", !p.ruta.contains(".app/") { salen.append(Hallazgo("ENT-008", parte: p.ruta, detalle: "Es \(p.nombre).")) }
         if ["app", "extension"].contains(p.tipo), !deOtra
         {
             let id = p.identificador ?? ""

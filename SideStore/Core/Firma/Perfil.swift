@@ -7,6 +7,9 @@ import Foundation
 
 extension Firma
 {
+    /// Hasta cuándo abre una app: hasta que venza lo primero, uno de sus perfiles o el certificado con que se firmó.
+    static func vence(_ perfiles: [Date?], certificado: Date?) -> Date? { (perfiles + [certificado]).compactMap { $0 }.min() }
+    
     /// Lo que un perfil de Apple autoriza: a quién, para qué identificador, con qué permisos y hasta cuándo.
     struct Perfil: Sendable
     {
@@ -57,6 +60,9 @@ extension Firma
         }
         
         func vencido(en momento: Date = Date()) -> Bool { self.expira.map { $0 < momento } ?? true }
+        
+        /// ¿Sirve en este iPhone? En la cuenta puede estar con otras mayúsculas.
+        func incluye(iPhone: String) -> Bool { self.dispositivos.contains { $0.caseInsensitiveCompare(iPhone) == .orderedSame } }
         
         /// Por qué no es el que se firmó: su mensaje no cuadra, o lo firmado no es la lista que se leyó. Nada si lo es. Que lo firmara Apple solo lo mira el
         /// iPhone.

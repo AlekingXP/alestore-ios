@@ -287,14 +287,21 @@ public extension InstalledApp
         
         if let provisioningProfile = resignedAppBundle.provisioningProfile
         {
-            self.update(provisioningProfile: provisioningProfile)
+            self.update(provisioningProfile: provisioningProfile, certificate: Firma.programa(de: resignedAppBundle.fileURL)?.certificado)
         }
     }
     
+    /// Al renovar cambia el perfil y no la firma: el certificado es el que se guardó al instalarla.
     func update(provisioningProfile: ALTProvisioningProfile)
     {
+        self.update(provisioningProfile: provisioningProfile, certificate: (try? Data(contentsOf: self.signingCertificateURL)).flatMap { Firma.Certificado(der: $0) })
+    }
+    
+    /// Deja de abrir con lo primero que venza, el perfil o el certificado. Con una cuenta de pago puede ser el certificado.
+    private func update(provisioningProfile: ALTProvisioningProfile, certificate: Firma.Certificado?)
+    {
         self.refreshedDate = provisioningProfile.creationDate
-        self.expirationDate = provisioningProfile.expirationDate
+        self.expirationDate = Firma.vence([provisioningProfile.expirationDate], certificado: certificate?.vence) ?? provisioningProfile.expirationDate
     }
     
     func loadIcon() async throws -> UIImage?

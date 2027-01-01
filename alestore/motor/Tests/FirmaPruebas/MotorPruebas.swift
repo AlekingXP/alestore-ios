@@ -333,7 +333,7 @@ private func fallas(_ r: Firma.Resultado, _ ruta: String) -> [String] { r.partes
     
     @Test func unPerfilQueNoSirve() throws
     {
-        for (que, revision) in [("vencido", "perfil"), ("otro certificado", "perfil"), ("otro identificador", "identidad"), ("falta", "perfil")]
+        for (que, revision, codigo) in [("vencido", "perfil", "PROFILE-003"), ("otro certificado", "perfil", "VERIFY-005"), ("otro identificador", "identidad", "VERIFY-005"), ("falta", "perfil", "VERIFY-005")]
         {
             let t = try Taller(); defer { t.limpiar() }
             var e = try encargo(t)
@@ -345,7 +345,7 @@ private func fallas(_ r: Firma.Resultado, _ ruta: String) -> [String] { r.partes
             default: e.perfiles[""] = nil
             }
             let r = try Firma.firmar(e)
-            #expect(!r.bien && fallas(r, "App").contains(revision) && r.hallazgos.contains { $0.codigo == "VERIFY-005" && $0.parte == "App" }, "\(que): \(fallas(r, "App"))")
+            #expect(!r.bien && fallas(r, "App").contains(revision) && r.hallazgos.contains { $0.codigo == codigo && $0.parte == "App" }, "\(que): \(fallas(r, "App"))")
         }
     }
     

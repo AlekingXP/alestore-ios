@@ -34,8 +34,8 @@ private func cada(_ que: String, en raiz: [String: Firma.Valor] = casos) -> [Fir
     #expect(casos["contrato"] == .entero(Int64(Firma.Contrato.version)))
 }
 
-/// Un código que la app usa y la tabla no le da sale en pantalla con las palabras del panel de la tienda, o sin ninguna.
-@Test func losCodigosQueUsaLaAppSonSuyos() throws
+/// Los códigos del contrato que nombra el código de la app.
+private func losQueUsaLaApp() throws -> Set<String>
 {
     let raiz = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../../SideStore").standardizedFileURL
     var usa = Set<String>()
@@ -47,8 +47,23 @@ private func cada(_ que: String, en raiz: [String: Firma.Valor] = casos) -> [Fir
             usa.formUnion(texto.matches(of: #/"((?:ENT|GROUP|PROFILE|ACCOUNT|CERT|IPA|DEVICE|VERIFY|SIGN|BACKUP)-[0-9]{3})"/#).map { String($0.1) })
         }
     }
+    return usa
+}
+
+/// Un código que la app usa y la tabla no le da sale en pantalla con las palabras del panel de la tienda, o sin ninguna.
+@Test func losCodigosQueUsaLaAppSonSuyos() throws
+{
+    let usa = try losQueUsaLaApp()
     #expect(usa.count > 20)
     for codigo in usa.sorted() { #expect(["aparato", "ambos"].contains(Firma.Contrato.errores[codigo]?.motor ?? "no está"), "\(codigo)") }
+}
+
+/// Y al revés: lo que la tabla dice que la app detecta, lo detecta. O lo dice su código, o es lo que significa un mensaje del iPhone, o lo arma Respaldo.Falla
+/// con el número de su motivo.
+@Test func laAppDiceTodosLosCodigosQueSonSuyos() throws
+{
+    let dice = try losQueUsaLaApp().union(Firma.Contrato.mensajesDeIOS.map(\.codigo)).union((1 ... 3).map { "BACKUP-00\($0)" })
+    for (codigo, x) in Firma.Contrato.errores.sorted(by: { $0.key < $1.key }) where ["aparato", "ambos"].contains(x.motor) { #expect(dice.contains(codigo), "\(codigo): \(x.usuario)") }
 }
 
 @Test func queQuedaDeCadaPermiso()

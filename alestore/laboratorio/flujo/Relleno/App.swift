@@ -166,6 +166,14 @@ final class CellularRefreshManager: @unchecked Sendable
 }
 
 func installProvisioningProfiles(_ datos: Data) async throws { try Mundo.actual.telefono.instalarPerfil(ALTProvisioningProfile(data: datos)) }
+func knownUDID() -> String? { Mundo.actual.telefono.guardado }
+func fetchUDID(forceLive: Bool = false) async throws -> String
+{
+    let suyo = Mundo.actual.telefono
+    if !forceLive, let guardado = suyo.guardado { return guardado }
+    guard suyo.contesta else { throw Telefono.Rechazo("NoConnection") }
+    return suyo.identificador
+}
 func removeApp(_ id: String) async throws { try Mundo.actual.telefono.quitar(id) }
 func sendAppBundleAfc(_ id: String, at carpeta: URL) async throws { try Mundo.actual.telefono.recibir(carpeta, de: id) }
 func sendIpaAfc(_ id: String, _ ipa: Data) async throws { try Mundo.actual.telefono.recibir(ipa: ipa, de: id) }

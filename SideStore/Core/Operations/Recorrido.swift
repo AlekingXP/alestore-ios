@@ -55,7 +55,7 @@ struct Recorrido<Resultado>: @unchecked Sendable
             for x in pasos[..<entraElAyudante]
             {
                 try Task.checkCancellation()
-                ultimo = try await self.paso(x.step, true) ?? ultimo
+                ultimo = try await self.dar(x.step) ?? ultimo
             }
             guard entraElAyudante < pasos.endIndex else { return ultimo }
             try Task.checkCancellation()
@@ -63,7 +63,7 @@ struct Recorrido<Resultado>: @unchecked Sendable
             let resto = Array(pasos[entraElAyudante...]), hasta = ultimo
             return try await Task.detached {
                 var ultimo = hasta
-                for x in resto { ultimo = try await self.paso(x.step, true) ?? ultimo }
+                for x in resto { ultimo = try await self.dar(x.step) ?? ultimo }
                 return ultimo
             }.value
         }
@@ -73,6 +73,12 @@ struct Recorrido<Resultado>: @unchecked Sendable
             await self.context.anotarIntento(final)
             throw final is Firma.NoSePudo ? final : Firma.explicar(final)
         }
+    }
+    
+    private func dar(_ x: PipelineStep) async throws -> Resultado?
+    {
+        if let dice = x.title { self.context.onStep(dice) }
+        return try await self.paso(x, true)
     }
     
     /// Deja el teléfono como estaba antes de empezar, si el ayudante ya había entrado. Devuelve con qué error hay que quedarse.

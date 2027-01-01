@@ -175,7 +175,7 @@ extension Firma
             filas += c.filas
             hallazgos += c.hallazgos
         }
-        hallazgos += Self.gruposRotos(filas, permisos)
+        hallazgos += Self.gruposRotos(filas, permisos, sinSaber: e.sinDeclarar)
         if let g = e.imprescindible, !(permisos[""]?[Self.grupos]?.textos ?? []).contains(where: { $0.hasPrefix(g) })
         {
             throw NoSePudo(codigo: "GROUP-002", detalle: "Sin «\(g)» en su firma, la app no abriría.")
@@ -202,17 +202,17 @@ extension Firma
         try Self.preparar(e, plan)
         avance(0.1)
         
-        try Self.sellar(e.carpeta, p12: e.p12, permisos: plan.permisos) { avance(0.1 + $0 * 0.6) }
-        let r = Self.comprobar(e, plan: plan)
-        avance(1)
-        return r
+        // revisar tarda tanto como firmar: cada mitad de la barra es una cosa
+        try Self.sellar(e.carpeta, p12: e.p12, permisos: plan.permisos) { avance(0.1 + $0 * 0.4) }
+        return Self.comprobar(e, plan: plan) { avance(0.5 + $0 * 0.5) }
     }
     
     /// Mira una app ya firmada, la haya firmado quien la haya firmado: cada parte por separado, si quedó lo que se había planeado y, si está la original, qué
     /// cambió. `exacto`: firmó este motor, que no añade nada por su cuenta. El anterior copia de más del perfil.
-    static func comprobar(_ e: Encargo, plan: Plan? = nil, exacto: Bool = true) -> Resultado
+    static func comprobar(_ e: Encargo, plan: Plan? = nil, exacto: Bool = true, avance: (Double) -> Void = { _ in }) -> Resultado
     {
-        let revision = Self.revisar(Self.fichas(de: e.carpeta, comprobar: true), conPerfilDeLaApp: e.conPerfilDeLaApp)
+        let hastaAqui = e.original == nil ? 1 : 0.5
+        let revision = Self.revisar(Self.fichas(de: e.carpeta, comprobar: true) { avance($0 * hastaAqui) }, conPerfilDeLaApp: e.conPerfilDeLaApp)
         var bien = revision.bien
         var hallazgos = (plan?.hallazgos ?? []) + revision.hallazgos + Self.gruposMalAnotados(e, revision.partes) + Self.ajenos(e, revision.partes)
         var filas = plan?.filas ?? []
@@ -227,7 +227,7 @@ extension Firma
         if let original = e.original
         {
             let c = Self.comparar(Self.fichas(de: original, comprobar: false), revision.partes)
-            let a = Self.archivos(antes: original, despues: e.carpeta, quitadas: e.quitadas, libres: e.libres, propios: e.propios)
+            let a = Self.archivos(antes: original, despues: e.carpeta, quitadas: e.quitadas, libres: e.libres, propios: e.propios) { avance(0.5 + $0 * 0.5) }
             let raros = a.inesperados.map { "\($0.ruta) (\($0.que))" } + c.partes.filter { $0.codigoIntacto == false }.map { "\($0.ruta) (su código cambió)" }
             if !raros.isEmpty
             {
@@ -297,8 +297,8 @@ extension Firma
         try PropertyListSerialization.data(fromPropertyList: d, format: formato, options: 0).write(to: info, options: .atomic)
     }
     
-    /// Un grupo solo sirve si la app y la extensión que lo pedían quedan las dos con el mismo.
-    static func gruposRotos(_ filas: [Fila], _ permisos: [String: [String: Valor]]) -> [Hallazgo]
+    /// Un grupo solo sirve si la app y la extensión que lo pedían quedan las dos con el mismo. `sinSaber`: las partes que llegaron sin permisos en su firma.
+    static func gruposRotos(_ filas: [Fila], _ permisos: [String: [String: Valor]], sinSaber: Set<String> = []) -> [Hallazgo]
     {
         func quedo(_ g: String, en ruta: String) -> String?
         {
@@ -312,11 +312,12 @@ extension Firma
             let (deLaApp, suyos) = (pide(""), pide(ruta))
             let rotos = deLaApp.intersection(suyos).filter { quedo($0, en: "") != quedo($0, en: ruta) }.sorted()
             if !rotos.isEmpty { return Hallazgo("GROUP-003", parte: ruta, clave: Self.grupos, detalle: rotos.joined(separator: ", ")) }
-            // ya venían así: ningún nombre se cambia, pero quien la use tiene que saber que esa parte no verá lo de la app
-            guard !suyos.isEmpty, !deLaApp.isEmpty, deLaApp.isDisjoint(with: suyos) else { return nil }
+            // ya venían así: ningún nombre se cambia, pero quien la use tiene que saber que esa parte no verá lo de la app. De una app que llegó sin firma no
+            // se sabe qué grupos pide, y no se dice que no pida ninguno
+            guard !suyos.isEmpty, deLaApp.isDisjoint(with: suyos), !(deLaApp.isEmpty && sinSaber.contains("")) else { return nil }
             let lista = { (x: Set<String>) in x.sorted().joined(separator: ", ") }
             let mayusculas = Set(deLaApp.map { $0.lowercased() }).isDisjoint(with: Set(suyos.map { $0.lowercased() })) ? "" : " Solo se distinguen en las mayúsculas, y para el iPhone son otros."
-            return Hallazgo("GROUP-016", parte: ruta, clave: Self.grupos, detalle: "La app pide \(lista(deLaApp)) y esta parte, \(lista(suyos)).\(mayusculas)")
+            return Hallazgo("GROUP-016", parte: ruta, clave: Self.grupos, detalle: "La app \(deLaApp.isEmpty ? "no pide ninguno" : "pide \(lista(deLaApp))") y esta parte pide \(lista(suyos)).\(mayusculas)")
         }
     }
 }
@@ -386,6 +387,7 @@ extension Firma
         let firmante = CMSSigner(p12Data: p12)
         guard let hoja = firmante.leafCertificate, let equipo = hoja.organizationalUnit else { throw NoSePudo(codigo: "CERT-002", detalle: "") }
         if let vence = hoja.notAfter, vence < Date() { throw NoSePudo(codigo: "CERT-001", detalle: "Venció el \(ISO8601DateFormatter().string(from: vence).prefix(10)).") }
+        if let porque = Certificado(der: hoja.rawDER)?.noFirma { throw NoSePudo(codigo: "CERT-006", detalle: "Es «\(hoja.commonName ?? equipo)»: \(porque).") }
         let (piezas, rotas) = Self.piezas(de: carpeta)
         if let x = Self.danada(rotas) { throw x }
         

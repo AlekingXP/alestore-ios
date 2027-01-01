@@ -56,6 +56,7 @@ final class StageAppOperation: BasePipelineOperation<InstallAppOperationContext,
         let destinationURL = tempDir.appendingPathComponent(fileURL.lastPathComponent)
         debugLog("[StageAppOperation] Copying cached app from \(fileURL) to \(destinationURL)")
         
+        try Firma.Paquete.exigirSitio(Firma.Paquete.mide(fileURL).bytes)
         self.setProgress(60)
         if FileManager.default.fileExists(atPath: destinationURL.path) {
             debugLog("[StageAppOperation] Removing pre-existing app bundle at destination: \(destinationURL)")

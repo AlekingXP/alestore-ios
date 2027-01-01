@@ -174,11 +174,15 @@ final class DownloadAppOperation: BasePipelineOperation<InstallAppOperationConte
             let tiene = Int64(try archivo.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0)
             guard tiene == mide else { throw VerificationError.mismatchedSize(tiene, expectedSize: mide, app: version) }
         }
-        if ajustes.isChecksumVerificationEnabled, let suya {
-            guard let huella = Firma.sha256(archivo.path)?.hex else { throw CocoaError(.fileReadUnknown) }
-            verboseLog("[DownloadAppOperation] Comparing file hash (\(huella)) against expected hash (\(suya))...")
-            guard huella == suya else { throw VerificationError.mismatchedHash(huella, expectedHash: suya, app: version) }
+        guard ajustes.isChecksumVerificationEnabled else { return }
+        guard let suya, !suya.isEmpty else {
+            // se instala igual, y queda dicho en su informe
+            self.context.registroDeFirma.anotar(Firma.Hallazgo("IPA-017", detalle: "La fuente no publica la huella de este archivo: AleStore no puede saber si llegó cambiado."))
+            return
         }
+        guard let huella = Firma.sha256(archivo.path)?.hex else { throw CocoaError(.fileReadUnknown) }
+        verboseLog("[DownloadAppOperation] Comparing file hash (\(huella)) against expected hash (\(suya))...")
+        guard huella == suya else { throw VerificationError.mismatchedHash(huella, expectedHash: suya, app: version) }
     }
     
     private func downloadFile(from downloadURL: URL, to destination: URL) async throws {

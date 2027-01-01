@@ -6,6 +6,7 @@
 //  Copyright © 2019 Riley Testut. All rights reserved.
 //
 
+import Combine
 @preconcurrency import UIKit
 
 extension PillButton
@@ -35,17 +36,25 @@ class PillButton: UIButton
 {
     override var accessibilityValue: String? {
         get {
-            guard self.progress != nil else { return super.accessibilityValue }
-            return self.progressView.accessibilityValue
+            guard let progress = self.progress else { return super.accessibilityValue }
+            return [progress.step, self.progressView.accessibilityValue].compactMap { $0 }.joined(separator: ", ")
         }
         set { super.accessibilityValue = newValue }
     }
-    
+
+    /// Qué se está haciendo con la app, cada vez que cambia. Nada cuando termina.
+    var stepHandler: ((String?) -> Void)?
+    private var stepObservation: AnyCancellable?
+
     var progress: Progress? {
         didSet {
             self.progressView.progress = Float(self.progress?.fractionCompleted ?? 0)
             self.progressView.observedProgress = self.progress
-            
+            self.stepObservation = self.progress?.publisher(for: \.localizedAdditionalDescription)
+                .receive(on: DispatchQueue.main)
+                .sink { [weak self] _ in self?.stepHandler?(self?.progress?.step) }
+            if self.progress == nil { self.stepHandler?(nil) }
+
             let isUserInteractionEnabled = self.isUserInteractionEnabled
             self.isIndicatingActivity = (self.progress != nil)
             if self.progress != nil

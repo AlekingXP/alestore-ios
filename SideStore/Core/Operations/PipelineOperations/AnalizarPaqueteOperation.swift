@@ -37,8 +37,8 @@ final class AnalizarPaqueteOperation: BasePipelineOperation<InstallAppOperationC
             if let impide = analisis.impide ?? analisis.sobrantes.first.map({ Self.noSirve($0) }) { throw impide }
         }
 
-        // la app de dentro la cuenta el informe cuando revisa lo firmado, y la llave, quien la quita
-        for x in analisis.hallazgos where !["IPA-005", "CERT-004"].contains(x.codigo) { self.context.registroDeFirma.anotar(x) }
+        // la llave la cuenta quien la quita
+        for x in analisis.hallazgos where x.codigo != "CERT-004" { self.context.registroDeFirma.anotar(x) }
         self.setProgress(100)
         return analisis
     }

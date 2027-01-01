@@ -345,6 +345,26 @@ class ElCodigo(Carpeta):
         self.pon("es.lproj/L.strings", '"a" = "1";\n/* otro */\n"b" = "2";\n"a" = "3";')
         self.assertEqual(revisar_codigo.textos_repetidos(self.sitio), ['es.lproj/L.strings: "a" está dos veces'])
 
+    def test_lo_que_la_app_no_usa(self):
+        self.pon("SideStore/Core/Firma/A.swift", 'func usada() {}\nfunc suelta() {}\nfunc deReferencia(_ x: Int) -> Int { x }\nfunc enUnTexto() -> String { "" }')
+        self.pon("SideStore/Views/B.swift", 'let a = usada()\nlet b = [1].map(deReferencia)\nlet c = "\\(enUnTexto())" // suelta()')
+        self.pon("alestore/motor/Tests/P.swift", "suelta()")
+        self.assertEqual(revisar_codigo.sin_llamar(self.sitio), ["SideStore/Core/Firma/A.swift:2: la app no llama nunca a suelta"])
+
+    def test_las_preguntas_que_nadie_contesta(self):
+        self.assertEqual(revisar_codigo.preguntas(self.sitio), [])
+        pide = "protocol P {\n  var suyo: P { get }\n  /// Nada si no hay nadie.\n  func una(_ a: [String: Int], de b: String) async -> Bool?\n  func dos(\n    x: (Int, Int),\n    y: @escaping (Int) -> Void\n  ) async throws\n}"
+        bien = ["var suyo: P { self }", "func una(_ otro: [String : Int], de b: String) async -> Bool? { nil }", "func dos(x: (Int, Int), y: @escaping (Int) -> Void) {}"]
+        self.pon("SideStore/Core/Operations/PipelineExecutionHandler.swift", pide)
+        def con(*lleva):
+            self.pon("SideStore/Handlers/PipelineHandler.swift", "final class PipelineHandler: P {\n" + "\n".join(lleva) + "\n}")
+            return len(revisar_codigo.preguntas(self.sitio))
+        self.assertEqual(con(*bien), 0)
+        for i in range(3):
+            self.assertEqual(con(*(x for n, x in enumerate(bien) if n != i)), 1, bien[i])
+        # contestar sí o no no es contestar sí, no o nada
+        self.assertEqual(con(bien[0], bien[1].replace("Bool?", "Bool"), bien[2]), 1)
+
     def test_este_repositorio_esta_bien(self):
         sale, dice = self.corre(lambda x: revisar_codigo.main(x[0]), os.path.dirname(AQUI))
         self.assertEqual(sale, 0, dice)

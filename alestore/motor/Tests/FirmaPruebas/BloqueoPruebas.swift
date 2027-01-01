@@ -154,13 +154,21 @@ private let grupo = "group.com.prueba.app", conSufijo = grupo + ".ABCDE12345", w
     /// Los dos grupos están autorizados y la firma está bien, pero el widget no va a ver lo de la app: ya venía así.
     @Test func gruposDistintosDesdeElOrigenSeAvisan() throws
     {
-        for (app, suyo, espera) in [(["group.a"], ["group.b"], true), (["group.a"], ["group.A"], true), (["group.a", "group.b"], ["group.b"], false), ([], ["group.b"], false), (["group.a"], [], false)] as [([String], [String], Bool)]
+        for (app, suyo, espera) in [(["group.a"], ["group.b"], true), (["group.a"], ["group.A"], true), (["group.a", "group.b"], ["group.b"], false), ([], ["group.b"], true), (["group.a"], [], false)] as [([String], [String], Bool)]
         {
             let t = try Taller(); defer { t.limpiar() }
             let r = try Firma.firmar(encargo(t, pideLaApp: app, pideElWidget: suyo, da: ["group.a", "group.b", "group.A"]))
             #expect(r.hallazgos.contains { $0.codigo == "GROUP-016" && $0.parte == widget } == espera && r.bien, "\(app) \(suyo)")
-            if suyo == ["group.A"] { #expect(r.hallazgos.first { $0.codigo == "GROUP-016" }?.detalle.contains("mayúsculas") == true) }
+            let dice = r.hallazgos.first { $0.codigo == "GROUP-016" }?.detalle
+            if suyo == ["group.A"] { #expect(dice?.contains("mayúsculas") == true) }
+            if app.isEmpty { #expect(dice == "La app no pide ninguno y esta parte pide group.b.") }
         }
+        // de una app que llega sin firma no se sabe qué pide: se dice que no se sabe, y no que no pida ninguno
+        let t = try Taller(); defer { t.limpiar() }
+        var e = try encargo(t, pideLaApp: [], pideElWidget: ["group.b"], da: ["group.b"])
+        e.sinDeclarar = [""]
+        let codigos = try Firma.firmar(e).hallazgos.map(\.codigo)
+        #expect(codigos.contains("ENT-001") && !codigos.contains("GROUP-016"))
     }
     
     // MARK: Quién lo dijo

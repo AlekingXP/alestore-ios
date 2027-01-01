@@ -221,7 +221,7 @@ struct PendingProfileBatch {
     let app: InstalledApp?
     let certStatus: CertificateStatus?
     /// Lo que hay que dejar dicho en su informe cuando los perfiles ya estén puestos.
-    var onRenewed: @Sendable (_ app: String, _ profiles: [Data]) async -> Void = { Firma.renovado(app: $0, perfiles: $1) }
+    var onRenewed: @Sendable (_ app: String, _ profiles: [Data]) async -> Void = { Firma.renovado(app: $0, perfiles: $1, certificado: nil) }
 }
 
 final class SharedPipelineContext: @unchecked Sendable
@@ -281,6 +281,8 @@ class InstallAppOperationContext: PipelineOperationContext
     var isFinished = false
     var isCellularRefreshGroup: Bool = false
     var groupOperationsCount: Int = 1
+    /// Qué se está haciendo ahora, para decírselo a la persona.
+    var onStep: @Sendable (String) -> Void = { _ in }
 
     var overrideSigningCertificate: ALTCertificate?
     var overrideProvisioningProfile: ALTProvisioningProfile?

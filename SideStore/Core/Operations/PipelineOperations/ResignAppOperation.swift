@@ -38,6 +38,7 @@ final class ResignAppOperation: BasePipelineOperation<InstallAppOperationContext
         self.setProgress(5)
         
         self.context.aprobada = nil
+        try await self.context.exigirQueSirvan(Array(profiles.values))
         let ids = Firma.identificadores(de: self.context.appOriginal ?? appBundle.fileURL)
         let appBundleURL = try await self.prepareAppBundle(for: appBundle, profiles: profiles, appexBundleIds: context.appexBundleIds ?? [:])
         
@@ -98,11 +99,8 @@ final class ResignAppOperation: BasePipelineOperation<InstallAppOperationContext
         var additionalValues: [String: Any] = [Bundle.Info.urlTypes: allURLSchemes]
 
         if targetAppBundle.isAltStoreApp {
-            if let activeCert = CertificateManager.shared.activeCertificate {
-                additionalValues[Bundle.Info.certificateID] = activeCert.serialNumber
-            } else {
-                self.verboseLog("[ResignAppOperation] No activeCertificate found in CertificateManager. Embedded certificate + certificate identifier in app bundle will not be updated.")
-            }
+            // el que la firma, que puede no ser el de la cuenta: con él busca su llave al entrar
+            additionalValues[Bundle.Info.certificateID] = self.context.targetSigningCertificate?.serialNumber
         }
         
         // Prepare app
@@ -204,13 +202,21 @@ final class ResignAppOperation: BasePipelineOperation<InstallAppOperationContext
             encargo = try Firma.encargo(carpeta, ids: ids, context: self.context, certificado: certificate, perfiles: profiles)
             conElPropio = !UserDefaults.standard.usaMotorAnterior
             if conElPropio {
-                resultado = try Firma.firmar(encargo) { self.setProgress(40 + Int64($0 * 55)) }
+                var revisa = false
+                resultado = try Firma.firmar(encargo) {
+                    if $0 > 0.5, !revisa {
+                        revisa = true
+                        self.context.onStep(PipelineStep.checkingTitle)
+                    }
+                    self.setProgress(40 + Int64($0 * 55))
+                }
             } else {
                 let plan = try Firma.planear(encargo)
                 try Firma.preparar(encargo, plan)
                 try await self.resignAppBundle(at: carpeta, team: team, certificate: certificate, profiles: profiles)
                 self.context.registroDeFirma.anotar(Firma.Hallazgo("VERIFY-007", detalle: "Está elegido en Ajustes."))
-                resultado = Firma.comprobar(encargo, plan: plan, exacto: false)
+                self.context.onStep(PipelineStep.checkingTitle)
+                resultado = Firma.comprobar(encargo, plan: plan, exacto: false) { self.setProgress(70 + Int64($0 * 25)) }
             }
         } catch {
             throw Firma.NoSePudo.alFirmar(error)
