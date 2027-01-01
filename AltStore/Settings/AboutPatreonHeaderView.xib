@@ -60,13 +60,11 @@
                                 <textView clipsSubviews="YES" multipleTouchEnabled="YES" contentMode="scaleToFill" scrollEnabled="NO" editable="NO" textAlignment="natural" selectable="NO" translatesAutoresizingMaskIntoConstraints="NO" id="FeG-e5-LJl">
                                     <rect key="frame" x="0.0" y="65" width="343" height="124"/>
                                     <color key="backgroundColor" white="1" alpha="0.13" colorSpace="custom" customColorSpace="genericGamma22GrayColorSpace"/>
-                                    <string key="text">Thank you for using SideStore!
-        
-Subscribing to the patreon supports us and makes sure we can continue developing SideStore for you.
-    
-Following us on social media allows us to give quick updates and spread the word about sideloading!
-        
--SideTeam</string>
+                                    <string key="text">AleStore está hecha a partir de SideStore.
+
+Con tu apoyo en Patreon, su equipo puede seguir desarrollándola.
+
+En sus redes cuentan las novedades.</string>
                                     <color key="textColor" white="1" alpha="1" colorSpace="custom" customColorSpace="genericGamma22GrayColorSpace"/>
                                     <fontDescription key="fontDescription" type="system" pointSize="16"/>
                                     <textInputTraits key="textInputTraits" autocapitalizationType="sentences"/>
