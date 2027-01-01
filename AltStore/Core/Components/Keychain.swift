@@ -156,6 +156,18 @@ public class Keychain
         }
     }
     
+    /// Los sellos de los respaldos de una app que AleStore confirmó, el último al final. Fuera del respaldo: quien lo cambie no llega hasta aquí.
+    public subscript(sellosDeRespaldo app: String) -> [String]? {
+        get { (try? self.keychain.getData("sellosDeRespaldo_" + app)).flatMap { try? JSONDecoder().decode([String].self, from: $0) } }
+        set {
+            if let data = newValue.flatMap({ try? JSONEncoder().encode($0) }) {
+                try? self.keychain.set(data, key: "sellosDeRespaldo_" + app)
+            } else {
+                try? self.keychain.remove("sellosDeRespaldo_" + app)
+            }
+        }
+    }
+    
     // MARK: - Lo que quedó en iCloud
     
     /// ¿Sigue en iCloud lo que guardaban las versiones de antes? AleStore ya no lo usa, pero está en todos los aparatos de la persona.

@@ -611,6 +611,81 @@ import Testing
         }
     }
     
+    /// Quita la lista del que hay: así los hacían las versiones de antes.
+    private func envejecer(_ x: URL) throws { try FileManager.default.removeItem(at: x.appendingPathComponent(Respaldo.archivoDelManifiesto)) }
+    
+    /// Uno sin lista puede ser lo único que queda de los datos de una app que se reinstaló vacía. Al confirmar otro se guarda, y el que ya estuviera guardado también.
+    @Test func unoSinListaNoSeBorraAlConfirmarOtro() throws
+    {
+        try self.llenar()
+        let notas = { (x: URL) in self.lee("App/Documents/notas.txt", en: x) }
+        let bak = Respaldo.lugarDelDeAntes(self.respaldos, self.app), segundo = self.respaldos.appendingPathComponent(self.app + ".bak.2")
+        for (vez, confirmado) in [("uno", true), ("dos", false)]
+        {
+            try self.pon("Documents/notas.txt", "viejo \(vez)")
+            try self.respalda(vez)
+            try self.confirma(vez)
+            try self.envejecer(self.suyo)
+            try self.pon("Documents/notas.txt", "después de \(vez)")
+            try self.respalda("nuevo")
+            // también si AleStore se cierra antes de confirmarlo y se recoge después
+            if confirmado { try self.confirma("nuevo") } else { Respaldo.recuperar(self.respaldos, app: self.app) }
+            #expect(notas(self.suyo) == "después de \(vez)" && notas(vez == "uno" ? bak : segundo) == "viejo \(vez)", "\(vez)")
+        }
+        #expect(notas(bak) == "viejo uno")
+        // los que traen lista se siguen yendo: el nuevo tiene lo suyo
+        try self.respalda("tres")
+        try self.confirma("tres")
+        #expect(try FileManager.default.contentsOfDirectory(atPath: self.respaldos.path).filter { $0.contains(self.app) }.sorted() == [self.app, self.app + ".bak", self.app + ".bak.2"])
+        #expect(Set(Respaldo.porApp(en: self.respaldos).keys) == [self.app])
+        // cuando el primero se va, el segundo ocupa su sitio, que es el que se puede pedir
+        try FileManager.default.removeItem(at: bak)
+        Respaldo.recuperar(self.respaldos, app: self.app)
+        #expect(notas(bak) == "viejo dos" && !Respaldo.existe(segundo))
+        try Respaldo.marcarSinDevolver(self.respaldos, app: self.app)
+        try FileManager.default.copyItem(at: bak, to: segundo)
+        try Respaldo.quitar(self.respaldos, app: self.app, tambienElDeAntes: true)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: self.respaldos.path) == [".en-curso"])
+    }
+    
+    /// Importar borra el de antes. Si alguno de los dos que hay no se puede comprobar, no se sabe cuál es el bueno: lo dice la persona.
+    @Test func importarNoBorraElDeAntesSinPreguntar() throws
+    {
+        try self.llenar()
+        try self.respalda()
+        let fuera = self.sitio.appendingPathComponent("fuera"), bak = Respaldo.lugarDelDeAntes(self.respaldos, self.app)
+        try FileManager.default.copyItem(at: self.suyo, to: fuera)
+        let viejo = self.sitio.appendingPathComponent("viejo")
+        try FileManager.default.copyItem(at: fuera, to: viejo)
+        try self.envejecer(viejo)
+        
+        // el primero no borra nada. El segundo se llevaría el único que se puede comprobar
+        #expect(try !Respaldo.importar(viejo, app: self.app, en: self.respaldos))
+        try Respaldo.comprobar(bak, app: self.app)
+        let antes = self.foto(self.respaldos)
+        for x in [viejo, fuera]
+        {
+            let e = #expect(throws: Respaldo.Falla.self) { try Respaldo.importar(x, app: self.app, en: self.respaldos) }
+            #expect(e?.conTolera == true && self.foto(self.respaldos) == antes)
+        }
+        #expect(try Respaldo.importar(fuera, app: self.app, en: self.respaldos, reemplaza: true))
+        #expect(throws: (any Error).self) { try Respaldo.comprobar(bak, app: self.app) }
+        // el de antes sin lista tampoco se borra callado
+        #expect(throws: Respaldo.Falla.self) { try Respaldo.importar(fuera, app: self.app, en: self.respaldos) }
+        #expect(try Respaldo.importar(fuera, app: self.app, en: self.respaldos, reemplaza: true))
+        // con los dos enteros no hay nada que preguntar
+        #expect(try Respaldo.importar(fuera, app: self.app, en: self.respaldos))
+    }
+    
+    @Test func elSelloDiceDeQuienEs() throws
+    {
+        try self.llenar()
+        let m = try self.respalda()
+        #expect(Respaldo.origen(m, sellos: [m.sello]) == .suyo && Respaldo.origen(m, sellos: ["otro"]) == .deFuera && Respaldo.origen(m, sellos: []) == .deFuera)
+        // de antes de guardar la lista, o el sello
+        #expect(Respaldo.origen(m, sellos: nil) == .viejo && Respaldo.origen(nil, sellos: [m.sello]) == .viejo && Respaldo.origen(nil, sellos: nil) == .viejo)
+    }
+    
     // MARK: Lo que el ayudante deja dicho
     
     @Test func elLatidoDiceSiSigueVivo() async throws
@@ -667,11 +742,11 @@ import Testing
     // MARK: Apagones de verdad: otro proceso que se mata a sí mismo
     
     /// Lanza el programa que se apaga en un movimiento. Devuelve si llegó al final.
-    private func corte(_ que: String, en cual: Int) throws -> (bien: Bool, dice: String)
+    private func corte(_ que: String, en cual: Int, datos: URL? = nil) throws -> (bien: Bool, dice: String)
     {
         let p = Process(), salida = Pipe()
         p.executableURL = URL(fileURLWithPath: CommandLine.arguments[0]).deletingLastPathComponent().appendingPathComponent("corte")
-        p.arguments = [que, self.app, self.datos.path, self.respaldos.path, "\(cual)"]
+        p.arguments = [que, self.app, (datos ?? self.datos).path, self.respaldos.path, "\(cual)"]
         p.standardOutput = salida
         try p.run()
         let dice = String(decoding: salida.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
@@ -699,6 +774,51 @@ import Testing
         }
         #expect(apagones >= 20, "\(apagones)")
         #expect(try FileManager.default.contentsOfDirectory(atPath: self.respaldos.appendingPathComponent(".en-curso").path).isEmpty)
+    }
+    
+    /// Cambiar el que hay por el de antes, o traer uno de fuera, son varios cambios de nombre. Se apague donde se apague, al volver están los dos que había, o los dos
+    /// que tenía que haber.
+    @Test func unApagonAlIntercambiarOImportarNoCuestaNinguno() throws
+    {
+        try self.llenar()
+        let fuera = self.sitio.appendingPathComponent("fuera"), bak = Respaldo.lugarDelDeAntes(self.respaldos, self.app), (inicio, copia) = (self.sitio.appendingPathComponent("inicio"), self.sitio.appendingPathComponent("copia"))
+        for x in ["traído", "de antes", "el que hay"]
+        {
+            try self.pon("Documents/notas.txt", x)
+            try self.respalda(x)
+            try self.confirma(x)
+            if x == "traído" { try FileManager.default.moveItem(at: self.suyo, to: fuera) }
+            if x == "de antes" { try FileManager.default.moveItem(at: self.suyo, to: bak) }
+        }
+        func cambia(_ a: URL, por b: URL) throws
+        {
+            if Respaldo.existe(a) { try FileManager.default.removeItem(at: a) }
+            try FileManager.default.copyItem(at: b, to: a)
+        }
+        try cambia(inicio, por: self.respaldos)
+        let notas = { [self.suyo, bak].map { self.lee("App/Documents/notas.txt", en: $0) ?? "nada" } }
+        for (que, conLista) in [("intercambiar", true), ("intercambiar", false), ("importar", true)]
+        {
+            try cambia(self.respaldos, por: inicio)
+            // uno viejo no se puede comprobar, y antes se tomaba por un cambio a medias y se borraba
+            if !conLista { try self.envejecer(bak) }
+            let (antes, despues) = (["el que hay", "de antes"], que == "importar" ? ["traído", "el que hay"] : ["de antes", "el que hay"])
+            try cambia(copia, por: self.respaldos)
+            var (apagones, vistos) = (0, Set<[String]>())
+            for cual in 1 ... 100
+            {
+                let x = try self.corte(que, en: cual, datos: fuera)
+                Respaldo.recuperar(self.respaldos, app: self.app)
+                vistos.insert(notas())
+                #expect([antes, despues].contains(notas()), "\(que), movimiento \(cual): \(notas())")
+                #expect(Set(try FileManager.default.contentsOfDirectory(atPath: self.respaldos.path)) == [".en-curso", self.app, self.app + ".bak"], "\(que), movimiento \(cual)")
+                for y in [self.suyo, bak] where conLista { #expect(throws: Never.self, "\(que), movimiento \(cual)") { try Respaldo.comprobar(y, app: self.app) } }
+                try cambia(self.respaldos, por: copia)
+                if x.bien { break }
+                apagones += 1
+            }
+            #expect(apagones >= 6 && vistos == [antes, despues], "\(que): \(apagones), \(vistos)")
+        }
     }
     
     @Test func unApagonAlRestaurarNoMezclaLosDatos() throws

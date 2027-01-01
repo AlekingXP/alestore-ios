@@ -37,6 +37,8 @@ final class RemoveBackupDataOperation: BasePipelineOperation<InstallAppOperation
         if afterRestoring {
             // solo si esta misma operación devolvió todo lo que traía. Lo que no volvió no está en ningún otro sitio
             guard var vuelta = self.context.vuelta else {
+                // la app ya está puesta: entró sin sus datos, y en la pantalla no se distingue de un fallo suyo
+                self.context.anotarSinRespaldo(app: app)
                 self.setProgress(100)
                 return false
             }

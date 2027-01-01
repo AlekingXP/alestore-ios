@@ -102,6 +102,15 @@ private let salud = "com.apple.developer.healthkit", casa = "com.apple.developer
         try FileManager.default.removeItem(at: m.respaldo(app.resignedBundleIdentifier))
         try await m.hacer(.activate(app))
         try m.telefono.abrir(app.resignedBundleIdentifier)
+        // entra vacía, y eso queda dicho sin dar por mala su firma
+        let x = try #require(Firma.informes.uno(app.resignedBundleIdentifier))
+        #expect(x.hallazgos.first { $0.codigo == "BACKUP-006" }?.gravedad == "aviso" && x.resumen == .advertencias && x.instalada == true)
+        #expect(x.etapas.first { $0.id == "firmada" }?.si == true && Firma.Lectura(x).avisos.first { $0.codigo == "BACKUP-006" }?.bloquea == false)
+        #expect(TextosDeRespaldo.sinRespaldo("Notas").mensaje.contains("BACKUP-006"))
+        // con su respaldo no se dice nada
+        try await m.hacer(.deactivate(app))
+        try await m.hacer(.activate(app))
+        #expect(Firma.informes.uno(app.resignedBundleIdentifier)?.hallazgos.contains { $0.codigo == "BACKUP-006" } == false)
     }
     
     /// El ayudante se firma con la cuenta que está dentro. Si AleStore es de otra, deja el respaldo donde ella no lo ve, y desactivar borraba la app.

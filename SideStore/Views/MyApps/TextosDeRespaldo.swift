@@ -31,6 +31,25 @@ enum TextosDeRespaldo
         return [que, self.queSeGuarda, self.elAyudante].joined(separator: "\n\n")
     }
 
+    /// Antes de devolver uno que AleStore no confirmó. Uno viejo no es sospechoso: solo se dice que no se puede comprobar del todo.
+    static func noEsSuyo(_ origen: Respaldo.Origen, _ app: String) -> (titulo: String, mensaje: String)
+    {
+        if origen == .deFuera
+        {
+            return (String(format: NSLocalizedString("AleStore doesn't recognize the backup of “%@”", comment: ""), app),
+                    NSLocalizedString("It is not one AleStore made on this iPhone, or it changed afterwards. If you imported it and trust whoever gave it to you, you can use it. If you didn't import anything, cancel: someone may have changed it.", comment: ""))
+        }
+        return (String(format: NSLocalizedString("The backup of “%@” is from before", comment: ""), app),
+                NSLocalizedString("It was made before AleStore kept a record of each backup, so there is nothing to compare it with. You can still use it. If something is missing in the app afterwards, it was not in the backup.", comment: ""))
+    }
+
+    /// La app volvió, pero vacía.
+    static func sinRespaldo(_ app: String) -> (titulo: String, mensaje: String)
+    {
+        return (String(format: NSLocalizedString("“%@” came back without its data", comment: ""), app),
+                NSLocalizedString("AleStore didn't find its backup, so the app starts as if it were new. If you exported the backup, touch and hold the app, import it and choose Restore Backup. (BACKUP-006)", comment: ""))
+    }
+
     /// `incompleto`: falta algo que la app puede necesitar. Eso no se dice de pasada.
     static func alTerminar(_ app: String, _ respaldo: Respaldo.Manifiesto) -> (titulo: String, mensaje: String, incompleto: Bool)
     {

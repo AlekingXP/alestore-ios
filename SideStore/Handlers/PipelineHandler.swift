@@ -273,6 +273,12 @@ final class PipelineHandler: PipelineExecutionHandler,
         return await self.ask(title: title, message: files + "\n\n" + question, yes: NSLocalizedString("Continue Without Them", comment: ""), unattended: false)
     }
 
+    /// Uno de antes vale: sin pantalla, sigue. Uno que no reconoce nunca se devuelve sin que la persona lo diga.
+    func restoreUnknownBackup(_ origin: Respaldo.Origen, appName: String) async -> Bool {
+        let text = TextosDeRespaldo.noEsSuyo(origin, appName)
+        return await self.ask(title: text.titulo, message: text.mensaje, yes: NSLocalizedString("Use This Backup", comment: ""), unattended: origin != .deFuera)
+    }
+
     func requestBackgroundSuspension() async {
         await withCheckedContinuation { continuation in
             Task { @MainActor in

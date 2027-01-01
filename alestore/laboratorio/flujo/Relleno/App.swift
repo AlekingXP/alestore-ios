@@ -120,6 +120,14 @@ final class AppManager: @unchecked Sendable
     func isActivelyManagingApp(withBundleID: String) -> Bool { false }
 }
 
+/// El llavero de AleStore: aquí, en memoria.
+final class Keychain: @unchecked Sendable
+{
+    static let shared = Keychain()
+    var sellos: [String: [String]] = [:]
+    subscript(sellosDeRespaldo app: String) -> [String]? { get { self.sellos[app] } set { self.sellos[app] = newValue } }
+}
+
 final class DataCache { func removeAll() {} }
 struct ImagePipeline { let configuration = (dataCache: DataCache() as Any?, 0); static var shared: Self { .init() } }
 

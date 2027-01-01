@@ -1017,3 +1017,18 @@
 "without its signing key, until %@" = "sin su llave de firma, hasta el %@";
 "Upload Custom App Icon" = "Subir un icono para la app";
 "The question about the app's extensions could not be shown, maybe because you changed screens. Try again and stay in AleStore until it starts installing." = "No se pudo mostrar la pregunta sobre las extensiones de la app, quizá porque cambiaste de pantalla. Inténtalo otra vez y quédate en AleStore hasta que empiece a instalarse.";
+
+/* Respaldos: cabos sueltos */
+"AleStore doesn't recognize the backup of “%@”" = "AleStore no reconoce el respaldo de «%@»";
+"It is not one AleStore made on this iPhone, or it changed afterwards. If you imported it and trust whoever gave it to you, you can use it. If you didn't import anything, cancel: someone may have changed it." = "No es uno que AleStore hiciera en este iPhone, o cambió después. Si lo importaste y te fías de quien te lo dio, puedes usarlo. Si no importaste nada, cancela: puede que alguien lo haya cambiado.";
+"The backup of “%@” is from before" = "El respaldo de «%@» es de antes";
+"It was made before AleStore kept a record of each backup, so there is nothing to compare it with. You can still use it. If something is missing in the app afterwards, it was not in the backup." = "Se hizo antes de que AleStore apuntara cada respaldo, así que no hay con qué compararlo. Puedes usarlo igual. Si después falta algo en la app, no estaba en el respaldo.";
+"Use This Backup" = "Usar este respaldo";
+"“%@” came back without its data" = "«%@» volvió sin sus datos";
+"AleStore didn't find its backup, so the app starts as if it were new. If you exported the backup, touch and hold the app, import it and choose Restore Backup. (BACKUP-006)" = "AleStore no encontró su respaldo, y la app empieza como si fuera nueva. Si exportaste el respaldo, mantén el dedo sobre la app, impórtalo y toca «Restaurar respaldo». (BACKUP-006)";
+"Compressing the backup of “%@”" = "Comprimiendo el respaldo de «%@»";
+"If it is large, it can take several minutes. Keep AleStore open." = "Si es grande, puede tardar varios minutos. No cierres AleStore.";
+"This backup doesn't fit in a ZIP: it is over 4 GB or has too many files. Export it as a folder instead." = "Este respaldo no cabe en un ZIP: pasa de 4 GB o tiene demasiados archivos. Expórtalo como carpeta.";
+"“%@” already has two backups" = "«%@» ya tiene dos respaldos";
+"The current one and the previous one. At least one of them can't be checked, because it is from an older version or is damaged. If you import this one, the current one takes the place of the previous one, and the previous one is deleted." = "El actual y el anterior. Al menos uno de los dos no se puede comprobar, porque es de una versión vieja o está dañado. Si importas este, el actual pasa a ser el anterior, y el anterior se borra.";
+"Import and Delete the Previous One" = "Importar y borrar el anterior";

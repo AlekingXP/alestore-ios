@@ -31,6 +31,9 @@ enum GruposDeRespaldo
         return carpetas.filter { $0 != Self.deLaApp && !$0.hasPrefix(".") && !repartidas.contains($0) }.sorted()
     }
     
+    /// El grupo donde AleStore deja los respaldos: el suyo, con o sin el equipo que la firmó. Que empiece igual no basta: cualquiera puede llamar así al de su app.
+    static func elDeAleStore(_ base: String, entre grupos: [String]) -> String? { grupos.first { Self.sinEquipo($0) == base } }
+    
     /// `group.x.ABCDE12345` → `group.x`. El sufijo de un equipo son diez letras mayúsculas o cifras.
     static func sinEquipo(_ grupo: String) -> String
     {

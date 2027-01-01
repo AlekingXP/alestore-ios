@@ -8,6 +8,7 @@
 
 import CoreData
 import Foundation
+import SideSign
 
 public extension InstalledApp {
     /// Los nombres que puede tener la carpeta de respaldo de las apps apuntadas. Se guarda con el identificador firmado: mirar solo el original daba por
@@ -40,5 +41,94 @@ public extension FileManager {
         let suya = app.resignedBundleIdentifier
         guard !Respaldo.enMarcha(respaldos, app: suya) else { throw Firma.NoSePudo(codigo: "BACKUP-004", detalle: NSLocalizedString("The backup helper is using it right now.", comment: "")) }
         try Respaldo.quitar(respaldos, app: suya, tambienElDeAntes: true)
+    }
+}
+
+// MARK: - Lo que AleStore sabe de cada respaldo
+
+extension Respaldo {
+    /// Se guarda el sello de uno recién confirmado. Los de antes también valen: pueden ser el que la persona tenía antes de importar otro, o uno que exportó.
+    static func apuntarSello(_ m: Manifiesto) {
+        let antes = (Keychain.shared[sellosDeRespaldo: m.app] ?? []).filter { $0 != m.sello }
+        Keychain.shared[sellosDeRespaldo: m.app] = (antes + [m.sello]).suffix(20)
+    }
+}
+
+extension FileManager {
+    /// De dónde viene el respaldo que se le devolvería a esta app.
+    func origenDelRespaldo(_ app: String) throws -> Respaldo.Origen {
+        guard let respaldos = self.appBackupsDirectory else { return .viejo }
+        return Respaldo.origen(try Respaldo.manifiesto(de: Respaldo.lugar(respaldos, app)), sellos: Keychain.shared[sellosDeRespaldo: app])
+    }
+
+    /// Las versiones de antes de la 0.1.8 quitaban la app sin dejar dicho que sus datos solo quedaban en el respaldo. Sin la marca, volver a firmarla la deja vacía y
+    /// el respaldo siguiente se guarda encima. Una que sigue en el teléfono tiene los suyos.
+    func marcarDesactivadas(_ apps: [InstalledApp]) {
+        guard let respaldos = self.appBackupsDirectory else { return }
+        for app in apps where !app.isActive && !app.isOnDevice {
+            let suya = app.resignedBundleIdentifier
+            guard Respaldo.hay(respaldos, app: suya), !Respaldo.sinDevolver(respaldos, app: suya) else { continue }
+            do { try Respaldo.marcarSinDevolver(respaldos, app: suya) } catch { debugLog("[Respaldos] No se pudo marcar \(suya): \(error)") }
+        }
+    }
+}
+
+/// Cómo se termina una operación que se quedó a medias con el ayudante en el lugar de la app.
+enum LoPendiente: Equatable {
+    case restaurar, activar, firmar
+
+    /// `haciendo`: lo que se apuntó al ponerlo. Al desactivar, la marca se escribe justo antes de quitar la app: con ella puede que ya no esté, y volver a firmarla la
+    /// pondría vacía. Sin ella no se llegó a quitar, y sus datos son más nuevos que los del respaldo que haya.
+    init(haciendo: String?, app: String, en respaldos: URL) {
+        switch haciendo {
+        case "restaurar": self = .restaurar
+        case "activar": self = .activar
+        case "desactivar" where Respaldo.sinDevolver(respaldos, app: app): self = .activar
+        default: self = .firmar
+        }
+    }
+}
+
+// MARK: - Sacarlos y traerlos
+
+extension FileManager {
+    /// Hasta dónde se acepta el ZIP de un respaldo. Los datos de una app pueden ocupar más que ella: lo que protege el disco aquí es el sitio libre y cuánto se infla.
+    private static var limitesDeRespaldo: Firma.Limites {
+        var x = Firma.Limites()
+        (x.maxPaquete, x.maxArchivo, x.maxDescomprimido, x.maxEntradas) = (64 << 30, 64 << 30, 64 << 30, 500_000)
+        return x
+    }
+
+    /// Trae un respaldo de fuera, en una carpeta o en un ZIP. Lo prepara y lo comprueba aparte: si no sirve, el que había sigue en su sitio. Devuelve si se pudo
+    /// comprobar entero; uno de antes de la 0.1.8 no trae la lista de lo que guardó. `reemplaza`: la persona acepta perder el de antes.
+    func importarRespaldo(_ sitio: URL, de app: String, reemplaza: Bool = false) throws -> Bool {
+        guard let respaldos = self.appBackupsDirectory else { throw OperationError.missingAppGroup(name: Bundle.baseAltStoreAppGroupID) }
+        // desde ahora hay con qué comparar: uno que llega de fuera no pasa por uno de antes de guardar los sellos
+        defer { if Keychain.shared[sellosDeRespaldo: app] == nil { Keychain.shared[sellosDeRespaldo: app] = [] } }
+
+        if (try? sitio.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true { return try Respaldo.importar(sitio, app: app, en: respaldos, reemplaza: reemplaza) }
+        guard sitio.pathExtension.lowercased() == "zip" else { throw OperationError.invalidParameters("Unsupported backup format: \(sitio.lastPathComponent)") }
+        // antes de abrirlo: que nada se salga de su carpeta, que no sea una bomba y que quepa
+        try Firma.Paquete.revisar(sitio, limites: Self.limitesDeRespaldo, deApp: false)
+        let abierto = self.uniqueTemporaryURL()
+        defer { try? self.removeItem(at: abierto) }
+        try self.createDirectory(at: abierto, withIntermediateDirectories: true)
+        try self.unzipArchive(at: sitio, to: abierto)
+        return try Respaldo.importar(abierto, app: app, en: respaldos, reemplaza: reemplaza)
+    }
+
+    /// Mete en un ZIP el respaldo de una app, con sus enlaces como enlaces. Tarda según lo que ocupe: nunca en el hilo de la pantalla. El de la vez anterior se borra.
+    func comprimirRespaldo(de app: String, nombre: String) throws -> URL {
+        guard let respaldos = self.appBackupsDirectory else { throw OperationError.missingAppGroup(name: Bundle.baseAltStoreAppGroupID) }
+        guard !Respaldo.enMarcha(respaldos, app: app) else { throw Firma.NoSePudo(codigo: "BACKUP-004", detalle: NSLocalizedString("The backup helper is using it right now.", comment: "")) }
+        let carpeta = self.temporaryDirectory.appendingPathComponent("RespaldoExportado", isDirectory: true)
+        try? self.removeItem(at: carpeta)
+        try self.createDirectory(at: carpeta, withIntermediateDirectories: true)
+        let zip = carpeta.appendingPathComponent(nombre.replacingOccurrences(of: "/", with: "-") + " Backup.zip")
+        do { try self.zipDirectory(at: Respaldo.lugar(respaldos, app), to: zip) }
+        catch Archive.Error.tooLarge {
+            throw CocoaError(.fileWriteOutOfSpace, userInfo: [NSLocalizedDescriptionKey: NSLocalizedString("This backup doesn't fit in a ZIP: it is over 4 GB or has too many files. Export it as a folder instead.", comment: "")])
+        }
+        return zip
     }
 }

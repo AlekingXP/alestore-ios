@@ -31,7 +31,7 @@ public enum Ayudante
 extension Bundle
 {
     var appGroups: [String] { Ayudante.abierta.grupos }
-    var altstoreAppGroup: String? { self.appGroups.first { $0.contains("group.net.ale-king-xp.alestore") } }
+    var altstoreAppGroup: String? { GruposDeRespaldo.elDeAleStore("group.net.ale-king-xp.alestore", entre: self.appGroups) }
 }
 
 extension FileManager

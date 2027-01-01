@@ -490,6 +490,14 @@ extension InstallAppOperationContext
         if v.entera != true { Firma.avisar(app) }
     }
     
+    /// Se activó sin respaldo que devolverle. La firma está bien: es un aviso, no lo que la detiene.
+    func anotarSinRespaldo(app: String)
+    {
+        var x = Firma.Hallazgo("BACKUP-006", detalle: "La app se activó sin sus datos, como recién instalada.")
+        x.gravedad = "aviso"
+        Firma.anotar(en: app) { $0.anotar(x) }
+    }
+    
     /// Los archivos que no entraron en un respaldo. Van en el informe de la app que vuelve a su sitio, que ya está hecho y sustituye al de antes.
     func anotarFaltas(_ omitidos: [Respaldo.Omitido])
     {
@@ -552,8 +560,11 @@ extension Firma
     /// De qué AleStore es, si es el grupo compartido de una o el de su llavero, con el equipo que sea delante o detrás. Hay dos: la de siempre y la de pruebas.
     static func esDeAleStore(_ x: String) -> String?
     {
-        let suyo = x.lowercased()
-        return ["net.ale-king-xp.alestore", "net.ale-king-xp.beta.alestore"].first { base in suyo.hasPrefix(base) || [".", ")", "}"].contains { suyo.contains($0 + base) } }
+        // delante, «group.» o el equipo de un llavero, también sin rellenar; detrás, nada o el equipo. «…alestore.contador» es de otra app
+        let hueco = "\\$[({][^)}]*[)}]"
+        return ["net.ale-king-xp.alestore", "net.ale-king-xp.beta.alestore"].first { base in
+            x.range(of: "^([A-Z0-9]{10}\\.|\(hueco)\\.?)?((?i)group\\.)?((?i)\(NSRegularExpression.escapedPattern(for: base)))(\\.([A-Z0-9]{10}|\(hueco)))?\\z", options: .regularExpression) != nil
+        }
     }
     
     /// Los archivos que un respaldo no pudo llevarse, por su nombre y con su porqué. Lo que se vuelve a crear solo no cuenta.

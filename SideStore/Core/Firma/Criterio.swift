@@ -17,6 +17,8 @@ extension Firma
     enum Resumen: String, Codable, Sendable, CaseIterable { case verificado, advertencias, pendiente, bloqueado }
     
     static func bloquea(_ codigo: String) -> Bool { Contrato.errores[codigo]?.bloquea == true }
+    /// El mismo código detiene una restauración y, en el informe de una app que ya está puesta, solo avisa: cuenta la gravedad con que se anotó.
+    static func bloquea(_ h: Hallazgo) -> Bool { h.gravedad != "aviso" && Self.bloquea(h.codigo) }
     
     /// Una parte que se puede quitar sin tocar la app: una extensión, una app de dentro, o algo que va dentro de una de ellas.
     static func sePuedeQuitar(_ parte: String) -> Bool { parte.split(separator: "/").contains { $0.hasSuffix(".appex") || $0.hasSuffix(".app") } }

@@ -38,7 +38,7 @@ final class StageBackupAppOperation: BasePipelineOperation<InstallAppOperationCo
             debugLog("[StageBackupAppOperation] Error: ALTApplication invalid/not found at \(targetApp.fileURL.path)")
             throw OperationError.missingAppBundle(reason: "Could not find application bundle for '\(targetApp.name)' at '\(targetApp.fileURL.lastPathComponent)'")
         }
-        try self.checkBackups(of: targetApp)
+        try await self.checkBackups(of: targetApp)
         self.context.estabaPuesta = targetApp.isActive || targetApp.isOnDevice
 
         self.setProgress(20)
@@ -125,15 +125,23 @@ final class StageBackupAppOperation: BasePipelineOperation<InstallAppOperationCo
     }
     
     /// Lo que ya se sabe que no puede salir bien se dice antes de empezar.
-    private func checkBackups(of targetApp: InstalledApp) throws {
+    private func checkBackups(of targetApp: InstalledApp) async throws {
         guard let backups = FileManager.default.appBackupsDirectory else {
             throw Firma.NoSePudo(codigo: "GROUP-017", detalle: Bundle.main.altstoreAppGroup ?? Bundle.baseAltStoreAppGroupID)
         }
         let app = targetApp.resignedBundleIdentifier
         switch self.context.operacion {
-        case .restore?:
+        case .restore?, .activate?:
             if !Respaldo.enMarcha(backups, app: app) { Respaldo.recuperar(backups, app: app) }
-            if !Respaldo.hay(backups, app: app) { throw Firma.NoSePudo(codigo: "BACKUP-006", detalle: targetApp.name) }
+            guard Respaldo.hay(backups, app: app) else {
+                // la que está desactivada se activa igual, sin sus datos, y se dice al terminar: no tiene otra forma de volver
+                if case .activate? = self.context.operacion { return }
+                throw Firma.NoSePudo(codigo: "BACKUP-006", detalle: targetApp.name)
+            }
+            // con la lista ilegible no hay nada que preguntar: el ayudante se detiene y dice que está dañado
+            if let origin = try? FileManager.default.origenDelRespaldo(app), origin != .suyo {
+                guard await self.context.handler.backupHandler.restoreUnknownBackup(origin, appName: targetApp.name) else { throw OperationError.cancelled }
+            }
         case .backup?, .deactivate?:
             // guardar ahora sería guardar la app vacía encima de lo único que queda de sus datos
             if Respaldo.sinDevolver(backups, app: app) { throw Firma.NoSePudo(codigo: "BACKUP-007", detalle: "Restaura primero el respaldo de \(targetApp.name), o bórralo si ya no lo quieres.") }

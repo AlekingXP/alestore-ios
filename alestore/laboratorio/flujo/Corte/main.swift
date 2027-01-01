@@ -2,7 +2,8 @@ import Foundation
 @testable import SideBackup
 
 // Hace un respaldo o una restauración y se apaga de golpe en el movimiento que se le diga, sin limpiar nada: lo que pasa si el iPhone se queda sin
-// batería o iOS mata al ayudante. Uso: corte respaldar|restaurar <app> <datos> <respaldos> <en qué movimiento se apaga; 0, en ninguno>
+// batería o iOS mata al ayudante. También al importar uno de fuera y al cambiar el que hay por el de antes, que lo hace AleStore.
+// Uso: corte respaldar|restaurar|importar|intercambiar <app> <datos; al importar, la carpeta de fuera> <respaldos> <en qué movimiento se apaga; 0, en ninguno>
 let (que, app, datos, respaldos, cuando) = (CommandLine.arguments[1], CommandLine.arguments[2], URL(fileURLWithPath: CommandLine.arguments[3]), URL(fileURLWithPath: CommandLine.arguments[4]), Int(CommandLine.arguments[5])!)
 
 nonisolated(unsafe) var van = 0
@@ -26,7 +27,13 @@ let raices = [("App/Documents", datos.appendingPathComponent("Documents")), ("Ap
 do
 {
     let e = Respaldo.Encargo(app: app, raices: raices, respaldos: respaldos, taller: datos.appendingPathComponent("Library/\(Respaldo.carpetaDeTrabajo)"), disco: disco)
-    if que == "respaldar" { _ = try Respaldo.respaldar(e) } else { _ = try Respaldo.restaurar(e) }
+    switch que
+    {
+    case "respaldar": _ = try Respaldo.respaldar(e)
+    case "importar": _ = try Respaldo.importar(datos, app: app, en: respaldos, disco: disco)
+    case "intercambiar": try Respaldo.intercambiar(respaldos, app: app, disco: disco)
+    default: _ = try Respaldo.restaurar(e)
+    }
     print(van)
 }
 catch
