@@ -168,15 +168,12 @@ extension Flujo
         #expect(self.dentro(m, deAleStore + ".QQQQQ77777").isEmpty)
     }
     
-    /// La app se firma con el certificado que la persona le puso, que puede no ser el de la cuenta.
+    /// La app se firma con el certificado del perfil que la persona le puso, que puede no ser el que está activo en la cuenta.
     @Test func aleStoreSeApuntaElCertificadoConQueSeFirma() async throws
     {
         let m = try Mundo(), app = try m.ponerAleStore(con: Mundo.gratuita), id = app.resignedBundleIdentifier
-        let otro = try Mundo.Cuenta("ABCDE12345", .free, .nueva("ABCDE12345"))
-        let c = try await m.hacer(.resign(app)) {
-            $0.overrideSigningCertificate = otro.certificado
-            $0.overrideProvisioningProfile = try? otro.perfil(id, [Firma.grupos: [m.grupoDeAleStore]])
-        }
+        let otro = Mundo.segunda, suyo = try otro.perfil(id, [Firma.grupos: [m.grupoDeAleStore]])
+        let c = try await m.hacer(.resign(app)) { ($0.overrideProvisioningProfile, $0.useMainProfile) = (suyo, true) }
         #expect(c.informeDeFirma?.bien == true && otro.certificado.serialNumber != m.cuenta.certificado.serialNumber)
         #expect(m.telefono.apps[id]?[0].info["ALTCertificateID"] as? String == otro.certificado.serialNumber)
     }

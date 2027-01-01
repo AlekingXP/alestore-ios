@@ -340,6 +340,12 @@ class ElCodigo(Carpeta):
         self.pon("a.swift", "let x = UserDefaults.standard.isAppLimitDisabled")
         self.pon("SideStore/MaintenanceManager.swift", '["isAppLimitDisabled"]')
         self.assertEqual(revisar_codigo.prohibido(self.sitio), ["a.swift:1: isAppLimitDisabled"])
+        # volver a la conexión que entrega el emparejamiento por la red se nota; decir por qué se quitó, no
+        for malo in ("let cual: GatewayBackend = .libimobiledevice", "Minimuxer(backend: .libimobiledevice)", "UserDefaults.standard.minimuxerGatewayBackend"):
+            self.pon("a.swift", "let y = 1\n" + malo)
+            self.assertEqual(len(revisar_codigo.prohibido(self.sitio)), 1, malo)
+        self.pon("a.swift", "// libimobiledevice abre un puerto\npublic let cual: GatewayBackend = .idevice")
+        self.assertEqual(revisar_codigo.prohibido(self.sitio), [])
         self.pon("a.swift", "UIPasteboard.general.string = rawContent\nUIPasteboard.general.string = cert.serialNumber")
         self.assertEqual(len(revisar_codigo.portapapeles(self.sitio)), 1)
         self.pon("es.lproj/L.strings", '"a" = "1";\n/* otro */\n"b" = "2";\n"a" = "3";')

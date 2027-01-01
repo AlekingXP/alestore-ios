@@ -17,6 +17,8 @@ PROHIBIDO = {
     r"(?i)mac_?dirty_?cow|sparse_?restore": (),
     r"isAppLimitDisabled|isCowExploitSupported|patchedApps": ("SideStore/MaintenanceManager.swift",),
     r"(?i)theodyssey|taurine|cracked|wuxuslibrary": (),
+    # con libimobiledevice, AleStore entrega el emparejamiento a quien lo pida por la red
+    r"minimuxerGatewayBackend|(?:GatewayBackend|backend)\b[^\n]*\.libimobiledevice": (),
 }
 SECRETOS = r"udid|deviceUDID|cachedUDID|UDID|pin|finalPin|enteredPin|email|\w*Email|appleID|\w*AppleID|password|contraseña|clave|p12Data|privateKey|pairingString|pairingContent|idmsToken|xcodeToken|callbackURL"
 COPIAR_SECRETO = r"UIPasteboard\.general\.(?:string|strings|url)\s*=[^=\n]*(?i:private|p12|password|clave|rawContent|pairing|headers|adi_?pb|token|pinCode)"
@@ -202,7 +204,7 @@ def preguntas(raiz):
 
 REVISIONES = {
     "las acciones y los outlets de las pantallas existen": storyboards,
-    "no queda nada para saltarse el tope de apps ni fuentes de jailbreak": prohibido,
+    "no queda nada para saltarse el tope de apps, ni fuentes de jailbreak, ni el modo que entrega el emparejamiento": prohibido,
     "al registro no va ningún secreto entero": registros,
     "los secretos no van al portapapeles compartido": portapapeles,
     "no hay textos repetidos": textos_repetidos,

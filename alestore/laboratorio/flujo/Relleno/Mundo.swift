@@ -29,7 +29,9 @@ final class Mundo: @unchecked Sendable
     static let gratuita = try! Cuenta("ABCDE12345", .free, Taller.buena)
     static let otra = try! Cuenta("QQQQQ77777", .free, .nueva("QQQQQ77777"))
     static let dePago = try! Cuenta("PPPPP55555", .individual, .nueva("PPPPP55555"))
-    static let cuentas = [gratuita, otra, dePago]
+    /// El mismo equipo que la gratuita, con otro certificado.
+    static let segunda = try! Cuenta("ABCDE12345", .free, .nueva("ABCDE12345"))
+    static let cuentas = [gratuita, otra, dePago, segunda]
     
     nonisolated(unsafe) static var actual: Mundo!
     static let raiz = FileManager.default.temporaryDirectory.appendingPathComponent("flujo-\(ProcessInfo.processInfo.processIdentifier)")
