@@ -71,7 +71,34 @@ import Testing
     {
         #expect(try self.abre(.app(Entrada("Payload/B.app/Info.plist", ZipInventado.info))).error == "missingAppBundle")
         #expect(try self.abre(ZipInventado(Entrada("Payload/"), Entrada("Payload/leeme", "x"))).error == "missingAppBundle")
-        #expect(try self.abre(ZipInventado(Entrada("A.app/Info.plist", ZipInventado.info))).error == "missingAppBundle")
+        #expect(try self.abre(ZipInventado(Entrada("Otra/A.app/Info.plist", ZipInventado.info))).error == "missingAppBundle")
+        #expect(try self.abre(ZipInventado(Entrada("A.app/Info.plist", ZipInventado.info), Entrada("B.app/Info.plist", ZipInventado.info))).error == "missingAppBundle")
+        #expect(try self.abre(ZipInventado(Entrada("A.app", "x"))).error == "missingAppBundle", "un archivo con nombre de app")
+    }
+    
+    @Test func laFichaEsLaDeLaApp() throws
+    {
+        let otra = ZipInventado.info.replacingOccurrences(of: "com.prueba.app", with: "com.otra.app")
+        for en in ["", "Payload/", "./Payload/"]
+        {
+            // la del reloj se llama igual y viene antes
+            let x = ZipInventado(Entrada(en + "A.app/Watch/A.app/Info.plist", otra), Entrada(en + "A.app/Info.plist", ZipInventado.info))
+            let sitio = FileManager.default.temporaryDirectory.appendingPathComponent("ficha-\(UUID().uuidString).ipa")
+            defer { try? FileManager.default.removeItem(at: sitio) }
+            try x.bytes.write(to: sitio)
+            #expect(try Firma.quienEs(sitio).identificador == "com.prueba.app", "\(en)")
+        }
+    }
+    
+    /// Hay quien comprime la app sin su carpeta Payload. Se saca solo ella, y solo si en Payload no hay ninguna.
+    @Test func unaAppSueltaTambienSeAbre() throws
+    {
+        let suya = [Entrada("A.app/Info.plist", ZipInventado.info), Entrada("A.app/F.framework/Versions/A/F", "x"), .enlace("A.app/F.framework/F", a: "Versions/A/F")]
+        let sale = try self.abre(ZipInventado(suya + [Entrada("LEEME.txt", "x"), Entrada("__MACOSX/A.app/._x", "x")]))
+        #expect(sale.error == nil && sale.fuera.isEmpty, "\(sale)")
+        #expect(sale.dentro == ["A.app", "A.app/Info.plist", "A.app/F.framework", "A.app/F.framework/F", "A.app/F.framework/Versions", "A.app/F.framework/Versions/A", "A.app/F.framework/Versions/A/F"])
+        #expect(try self.abre(.app(Entrada("B.app/Info.plist", "x"))).dentro == ["A.app", "A.app/Info.plist", "A.app/A"])
+        for a in ["../LEEME.txt", "..", "../A.app/Info.plist", "/etc/passwd"] { #expect(try self.abre(ZipInventado(suya + [.enlace("A.app/yo", a: a)])).error == "unsafePath", "\(a)") }
     }
     
     @Test func unoRotoNoSeDaPorBueno() throws

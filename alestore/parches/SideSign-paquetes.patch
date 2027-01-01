@@ -516,10 +516,10 @@ index 0746561..89693a1 100644
          var v = value.littleEndian
          Swift.withUnsafeBytes(of: &v) { valBuf in
 diff --git a/Sources/Archiver/FileManagerZip.swift b/Sources/Archiver/FileManagerZip.swift
-index 46c4c89..f1ee2a6 100644
+index 46c4c89..8e3fbf6 100644
 --- a/Sources/Archiver/FileManagerZip.swift
 +++ b/Sources/Archiver/FileManagerZip.swift
-@@ -11,90 +11,142 @@ import Foundation
+@@ -11,90 +11,155 @@ import Foundation
  extension FileManager {
  
      // POSIX file type flags (external attributes in ZIP catalog are shifted by 16 bits)
@@ -532,11 +532,11 @@ index 46c4c89..f1ee2a6 100644
      private static let defaultDirPermissions: UInt32  = 0o755
  
      public func unzipArchive(at archiveURL: URL, to directoryURL: URL, progress: Progress? = nil) throws {
-+        try extractArchive(at: archiveURL, to: directoryURL, onlyApp: false, progress: progress)
++        try extractArchive(at: archiveURL, to: directoryURL, progress: progress)
 +    }
 +
-+    /// `onlyApp`: extracts just the Payload folder, and replaces symbolic links with what they point to.
-+    private func extractArchive(at archiveURL: URL, to directoryURL: URL, onlyApp: Bool, progress: Progress? = nil) throws {
++    /// `app`: extracts just that one, and replaces symbolic links with what they point to.
++    private func extractArchive(at archiveURL: URL, to directoryURL: URL, app: [String]? = nil, progress: Progress? = nil) throws {
          verboseLog("[SideSign] FileManager.unzipArchive started for archive: \(archiveURL.path) to: \(directoryURL.path)")
          let archive = try Archive.Reader.open(at: archiveURL)
          try archive.goToFirstFile()
@@ -560,7 +560,7 @@ index 46c4c89..f1ee2a6 100644
 -                directoryURL.appendingPathComponent(name)
 +            // nada se escribe fuera de la carpeta, diga lo que diga el nombre
 +            guard let components = Archive.safeComponents(of: name) else { throw Archive.Error.unsafePath(archiveURL, name) }
-+            if components.isEmpty || (onlyApp && components[0] != "Payload") { continue }
++            if components.isEmpty || !components.starts(with: app ?? []) { continue }
 +            let path = components.joined(separator: "/")
 +            let outputURL = directoryURL.appendingPathComponent(path, isDirectory: entry.isDirectory)
  
@@ -603,28 +603,28 @@ index 46c4c89..f1ee2a6 100644
 +            try setAttributes([.posixPermissions: NSNumber(value: entry.posixPermissions | 0o600)], ofItemAtPath: outputURL.path)
 +            total += entry.uncompressedSize
 +            progress?.completedUnitCount += entry.uncompressedSize
-+
-+        } while archive.goToNextFile()
  
 -            if permissions != 0 {
 -                try setAttributes([.posixPermissions: NSNumber(value: permissions)], ofItemAtPath: outputURL.path)
++        } while archive.goToNextFile()
++
 +        let paths = Set(links.map(\.components))
 +        for link in links {
 +            // uno puesto dentro de otro llevaría a un sitio distinto del que parece
-+            guard let target = Archive.resolve(link: link.target, at: link.components, depth: onlyApp ? 2 : 0),
++            guard let target = Archive.resolve(link: link.target, at: link.components, depth: app?.count ?? 0),
 +                  !link.components.indices.dropFirst().contains(where: { paths.contains(Array(link.components[..<$0])) }) else {
 +                throw Archive.Error.unsafePath(archiveURL, link.components.joined(separator: "/"))
-             }
++            }
 +            verboseLog("[SideSign] FileManager.unzipArchive: link \(link.components) -> \(target)")
 +        }
-+        if onlyApp {
-+            try copyLinkTargets(links, in: directoryURL, archiveURL: archiveURL, atMost: max(total * 2, 256 << 20))
++        if let app {
++            try copyLinkTargets(links, in: directoryURL, archiveURL: archiveURL, depth: app.count, atMost: max(total * 2, 256 << 20))
 +        } else {
 +            for link in links {
 +                let linkURL = directoryURL.appendingPathComponent(link.components.joined(separator: "/"))
 +                try createDirectory(at: linkURL.deletingLastPathComponent(), withIntermediateDirectories: true)
 +                try createSymbolicLink(atPath: linkURL.path, withDestinationPath: link.target)
-+            }
+             }
 +        }
 +        verboseLog("[SideSign] FileManager.unzipArchive completed successfully")
 +    }
@@ -634,13 +634,13 @@ index 46c4c89..f1ee2a6 100644
 -                progress?.completedUnitCount += size.int64Value
 +    /// Un iPhone no instala una app con enlaces sueltos: en su lugar va una copia de aquello a lo que apuntan. Uno puede pasar por otro (F → Versions/Current/F,
 +    /// Current → A), así que se repite mientras salga algo nuevo. Al que apunta a algo que no está no se le puede poner nada.
-+    private func copyLinkTargets(_ links: [(components: [String], target: String)], in directoryURL: URL, archiveURL: URL, atMost limit: Int64) throws {
++    private func copyLinkTargets(_ links: [(components: [String], target: String)], in directoryURL: URL, archiveURL: URL, depth: Int, atMost limit: Int64) throws {
 +        var pending = links, copied: Int64 = 0
 +        for _ in 0..<8 where !pending.isEmpty {
 +            var left: [(components: [String], target: String)] = []
 +            for link in pending {
 +                let linkURL = directoryURL.appendingPathComponent(link.components.joined(separator: "/"))
-+                guard let target = Archive.resolve(link: link.target, at: link.components, depth: 2),
++                guard let target = Archive.resolve(link: link.target, at: link.components, depth: depth),
 +                      case let targetURL = directoryURL.appendingPathComponent(target.joined(separator: "/")), fileExists(atPath: targetURL.path) else {
 +                    left.append(link)
 +                    continue
@@ -667,45 +667,61 @@ index 46c4c89..f1ee2a6 100644
      public func unzipAppBundle(at ipaURL: URL, to directoryURL: URL) throws -> URL {
          verboseLog("[SideSign] FileManager.unzipAppBundle starting for: \(ipaURL.path) to: \(directoryURL.path)")
 -        try unzipArchive(at: ipaURL, to: directoryURL)
-+        try extractArchive(at: ipaURL, to: directoryURL, onlyApp: true)
- 
-         let payload = directoryURL.appendingPathComponent("Payload")
+-
+-        let payload = directoryURL.appendingPathComponent("Payload")
 -        let contents = try contentsOfDirectory(atPath: payload.path)
-+        let contents = (try? contentsOfDirectory(atPath: payload.path)) ?? []
-         verboseLog("[SideSign] FileManager.unzipAppBundle: checking payload folder contents: \(contents)")
- 
+-        verboseLog("[SideSign] FileManager.unzipAppBundle: checking payload folder contents: \(contents)")
+-
 -        for file in contents where file.lowercased().hasSuffix(".app") {
 -
 -            let appURL = payload.appendingPathComponent(file)
 -            let outputURL = directoryURL.appendingPathComponent(file)
 +        // con dos no se sabe cuál es la que se pidió, y quedarse con una sería elegirla al azar
-+        let apps = contents.filter { $0.hasSuffix(".app") }
-+        guard apps.count == 1 else {
-+            verboseLog("[SideSign] FileManager.unzipAppBundle error: \(apps.count) app bundles inside Payload folder of \(ipaURL.path)")
++        let apps = try appBundles(in: ipaURL)
++        guard apps.count == 1, let app = apps.first, let name = app.last else {
++            verboseLog("[SideSign] FileManager.unzipAppBundle error: \(apps.count) app bundles in \(ipaURL.path)")
 +            throw Archive.Error.missingAppBundle(ipaURL)
 +        }
++        try extractArchive(at: ipaURL, to: directoryURL, app: app)
  
 -            verboseLog("[SideSign] FileManager.unzipAppBundle: moving app bundle from \(appURL.path) to \(outputURL.path)")
 -            try moveItem(at: appURL, to: outputURL)
--            try removeItem(at: payload)
-+        let appURL = payload.appendingPathComponent(apps[0])
-+        let outputURL = directoryURL.appendingPathComponent(apps[0])
- 
++        let outputURL = directoryURL.appendingPathComponent(name)
++        if app.count > 1 {
++            let payload = directoryURL.appendingPathComponent(app[0])
++            verboseLog("[SideSign] FileManager.unzipAppBundle: moving app bundle from \(payload.path) to \(outputURL.path)")
++            try moveItem(at: payload.appendingPathComponent(name), to: outputURL)
+             try removeItem(at: payload)
+-
 -            verboseLog("[SideSign] FileManager.unzipAppBundle completed. Return app path: \(outputURL.path)")
 -            return outputURL
--        }
-+        verboseLog("[SideSign] FileManager.unzipAppBundle: moving app bundle from \(appURL.path) to \(outputURL.path)")
-+        try moveItem(at: appURL, to: outputURL)
-+        try removeItem(at: payload)
+         }
  
 -        verboseLog("[SideSign] FileManager.unzipAppBundle error: missing app bundle inside Payload folder of \(ipaURL.path)")
 -        throw Archive.Error.missingAppBundle(ipaURL)
 +        verboseLog("[SideSign] FileManager.unzipAppBundle completed. Return app path: \(outputURL.path)")
 +        return outputURL
++    }
++
++    /// Dónde está cada app. Van en Payload; si ahí no hay ninguna, valen las que estén sueltas: hay quien comprime la app sin esa carpeta.
++    private func appBundles(in ipaURL: URL) throws -> Set<[String]> {
++        let archive = try Archive.Reader.open(at: ipaURL)
++        try archive.goToFirstFile()
++        var placed: Set<[String]> = [], loose: Set<[String]> = []
++        repeat {
++            let entry = try archive.currentEntry()
++            if entry.filename.hasPrefix("__MACOSX") { continue }
++            guard let path = Archive.safeComponents(of: entry.filename) else { throw Archive.Error.unsafePath(ipaURL, entry.filename) }
++            // un archivo que se llama como una app no es una
++            let folders = entry.isDirectory ? path : Array(path.dropLast())
++            if folders.count > 1, folders[0] == "Payload", folders[1].hasSuffix(".app") { placed.insert(Array(folders[..<2])) }
++            if let first = folders.first, first.hasSuffix(".app") { loose.insert([first]) }
++        } while archive.goToNextFile()
++        return placed.isEmpty ? loose : placed
      }
  
      public func unzipAppBundle(at ipaURL: URL, toDirectory directoryURL: URL) throws -> URL {
-@@ -126,88 +178,53 @@ extension FileManager {
+@@ -126,88 +191,53 @@ extension FileManager {
              .deletingLastPathComponent()
              .appendingPathComponent("\(name).ipa")
  

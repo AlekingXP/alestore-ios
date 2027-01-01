@@ -57,6 +57,7 @@ public func verboseLog(_ text: @autoclosure () -> String) {
 }
 
 public func formatLogMessage(_ message: String) -> String {
+    let message = Tapar.udids(en: message)
     guard message.contains("UserInfo=") || 
           message.contains("NSURLErrorDomain") || 
           message.contains("NSErrorFailingURLStringKey=") ||

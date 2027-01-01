@@ -212,10 +212,26 @@ import Testing
         #expect(rechazo(ZipInventado(otra)) == "")
         #expect(rechazo(ZipInventado(Entrada("Payload/A.APP/Info.plist", "x"))) == "IPA-001")
         #expect(rechazo(ZipInventado(Entrada("Payload/A.app/x", "x"))) == "IPA-001", "sin Info.plist")
-        #expect(rechazo(ZipInventado(Entrada("A.app/Info.plist", "x"))) == "IPA-001", "fuera de Payload")
+        #expect(rechazo(ZipInventado(Entrada("Otra/A.app/Info.plist", "x"))) == "IPA-001", "ni en Payload ni suelta")
         #expect(rechazo(ZipInventado(Entrada("Payload/A.app", "x"))) == "IPA-001", "un archivo con nombre de app")
         #expect(rechazo(ZipInventado(Entrada("x", "x")), deApp: false) == "", "un respaldo no es una app")
         #expect(rechazo(ZipInventado(Entrada("../x", "x")), deApp: false) == "IPA-008")
+    }
+    
+    /// Hay quien comprime la app sin su carpeta Payload: vale si es la única, y solo cuando en Payload no hay ninguna.
+    @Test func unaAppSuelta() throws
+    {
+        let suelta = [Entrada("A.app/Info.plist", "x"), Entrada("A.app/F.framework/Versions/A/F", "x")]
+        let r = try mira(ZipInventado(suelta + [Entrada("LEEME.txt", "x"), .enlace("A.app/F.framework/F", a: "Versions/A/F")]))
+        #expect(r.app == "A.app" && r.suelta && r.enlaces == ["A.app/F.framework/F"])
+        #expect(rechazo(ZipInventado(suelta + [Entrada("B.app/Info.plist", "x")])) == "IPA-001", "dos sueltas")
+        #expect(rechazo(ZipInventado(Entrada("A.app", "x"))) == "IPA-001", "un archivo con nombre de app")
+        #expect(rechazo(ZipInventado(Entrada("A.app/x", "x"))) == "IPA-001", "sin Info.plist")
+        let conOtra = try mira(.app(Entrada("B.app/Info.plist", "x")))
+        #expect(conOtra.app == "Payload/A.app" && !conOtra.suelta)
+        // un enlace no sale de la suelta, ni vale en la que no es la app
+        for (n, a) in [("A.app/yo", "../LEEME.txt"), ("A.app/F.framework/yo", "../.."), ("A.app/yo", "../A.app/Info.plist"), ("yo", "A.app")] { #expect(rechazo(ZipInventado(suelta + [Entrada("LEEME.txt", "x"), .enlace(n, a: a)])) == "IPA-008", "\(n) → \(a)") }
+        #expect(rechazo(.app(Entrada("B.app/x", "x"), .enlace("B.app/yo", a: "x"))) == "IPA-008")
     }
     
     @Test func sinSitioNoSeEmpieza() throws

@@ -252,6 +252,48 @@ extension Flujo
         #expect(Firma.conLlaveDeAntes(ids).isEmpty)
     }
     
+    /// Quien se pasó de la 0.1.7 a esta lleva la llave también dentro de AleStore. Va la última: al cambiarla, iOS la cierra.
+    @Test func aleStoreTambienSeSenalaSiLaLlevaALaVista() async throws
+    {
+        let m = try Mundo(), suya = try m.ponerAleStore(con: Mundo.gratuita, conLlave: true), id = suya.resignedBundleIdentifier
+        #expect(Firma.aleStoreTieneLaLlaveALaVista && Firma.conLlaveDeAntes([id, id + ".AltWidget", "com.z.otra"]) == ["com.z.otra", id])
+        try await m.hacer(.resign(suya))
+        #expect(!Firma.aleStoreTieneLaLlaveALaVista && Firma.conLlaveDeAntes([id]).isEmpty)
+        // la que va para otra cuenta la lleva cifrada: no hay nada que avisar en ella
+        let p12 = try Firma.P12.cifrar(certificado: Mundo.otra.certificado.data!, llave: Mundo.otra.certificado.privateKey, clave: "la de la máquina")
+        try p12.write(to: m.telefono.carpetas[id]!.appendingPathComponent("ALTCertificate.p12"))
+        #expect(!Firma.aleStoreTieneLaLlaveALaVista)
+    }
+    
+    /// Un fallo de la red trae la dirección entera, y la de SideJITServer lleva el identificador del iPhone. El registro se comparte al pedir ayuda.
+    @Test func elRegistroTapaElIdentificadorDelIPhone()
+    {
+        let (udid, servidor) = ("00008110-000A1B2C3D4E5F60", "http://192.168.1.20:8080/")
+        let falla = "No se pudo: Error Domain=NSURLErrorDomain Code=-1004 \"Could not connect to the server.\" UserInfo={NSErrorFailingURLStringKey=\(servidor)\(udid)/com.ejemplo.app/, _kCFStreamErrorCodeKey=61}"
+        for x in [falla, "SideJITServer response: 'Could not find device \(udid)'", "{\"udid\": \"\(String(repeating: "0a", count: 20))\"}"]
+        {
+            let sale = formatLogMessage(x)
+            #expect(!sale.contains(udid) && !sale.contains(String(repeating: "0a", count: 20)) && sale.contains("…"), "\(sale)")
+        }
+        #expect(formatLogMessage(falla).contains("\(servidor)…5F60/com.ejemplo.app/"))
+    }
+    
+    /// La identidad del aparato solo sirve con el número con que se registró. Sin él, en el iPhone nuevo se borraba al primer uso.
+    @Test func laCuentaExportadaLlevaElNumeroDeSuIdentidad() throws
+    {
+        let cuenta = ImportedAccount(email: "persona@ejemplo.com", password: nil, certificateData: Data([1, 2]), certificatePassword: "x", anisetteIdentifier: "yo", anisetteAdiBlob: "adi", anisetteSerialNumber: "C02000000000")
+        let vuelve = try JSONDecoder().decode(ImportedAccount.self, from: JSONEncoder().encode(cuenta))
+        #expect(vuelve.anisetteSerialNumber == "C02000000000" && vuelve.anisetteAdiBlob == "adi" && vuelve.anisetteIdentifier == "yo" && vuelve.certificateType == .encrypted)
+        // las de la 0.1.7 no lo llevan, y las de antes tienen otros nombres. Se siguen leyendo
+        let deAntes = [#"{"version":"2.0","email":"a@b.c","certificateData":"AQI=","certType":"unencrypted","anisetteIdentifier":"yo","anisetteAdiBlob":"adi"}"#,
+                       #"{"email":"a@b.c","password":"p","cert":"AQI=","certpass":"","local_user":"yo","adiPB":"adi"}"#]
+        for x in deAntes
+        {
+            let y = try JSONDecoder().decode(ImportedAccount.self, from: Data(x.utf8))
+            #expect(y.anisetteSerialNumber == nil && y.anisetteAdiBlob == "adi" && y.certificateData == Data([1, 2]) && y.certificateType == .unencrypted)
+        }
+    }
+    
     /// Con una cuenta gratuita caben tres. La cuarta se dice antes de bajarla y de gastar un identificador, no cuando el iPhone la rechaza ya firmada.
     @Test func laCuartaAppSeDiceAntesDeFirmar() async throws
     {

@@ -51,7 +51,7 @@
       "parte" : "",
       "pedido" : "production",
       "resultado" : "incompatible",
-      "sin_ella" : "No llegan avisos del servidor. Los que la app programa sola sí funcionan."
+      "sin_ella" : "No llegan avisos del servidor. Los que la app programa sola no dependen de este permiso."
     },
     {
       "autorizada" : "si",
@@ -72,7 +72,7 @@
       "codigo" : "ENT-011",
       "id" : "homekit",
       "nombre" : "HomeKit",
-      "nota" : "Apple no dejó activarla: Apple no deja activar homeKit.",
+      "nota" : "Apple no dejó activarla: Apple no deja activar homeKit. (35)",
       "parte" : "",
       "pedido" : true,
       "resultado" : "incompatible",
@@ -145,22 +145,23 @@
       "sin_ella" : "La app y sus extensiones dejan de compartir datos: un widget sale vacío o la app avisa que le falta el grupo."
     }
   ],
+  "clasificacion" : "parcial",
   "comparacion" : {
     "cuenta" : {
       "agregadas" : 0,
       "con_codigo_cambiado" : 0,
       "firmadas" : 2,
       "partes" : 2,
-      "permisos_agregados" : 0,
+      "permisos_agregados" : 2,
       "permisos_cambiados" : 6,
-      "permisos_iguales" : 3,
+      "permisos_iguales" : 1,
       "permisos_quitados" : 3,
       "quitadas" : 0
     },
     "partes" : [
       {
         "antes" : {
-          "cdhash" : "93f7591f21e439ff6b648c2608c1670b6e8ac902",
+          "cdhash" : "5e352b1e6b18de1329b02c2480839c8fb4f19ef4",
           "certificado" : "Apple Development: Prueba (XXXXX)",
           "equipo" : "ZZZZZ99999",
           "firmado" : true,
@@ -171,7 +172,7 @@
         "clase" : "firmada",
         "codigo_intacto" : true,
         "despues" : {
-          "cdhash" : "e6019249d3b97a83dc9c2d838da270bad52d9523",
+          "cdhash" : "f083fb919afab9a10b49c3a6a2bc13b1a0455af3",
           "certificado" : "Apple Development: Prueba (XXXXX)",
           "equipo" : "ABCDE12345",
           "firmado" : true,
@@ -227,8 +228,7 @@
             ]
           },
           {
-            "antes" : true,
-            "clase" : "igual",
+            "clase" : "agregada",
             "clave" : "get-task-allow",
             "despues" : true
           }
@@ -238,7 +238,7 @@
       },
       {
         "antes" : {
-          "cdhash" : "72131c155e207ab1f86090eabeb0258fbde5ff10",
+          "cdhash" : "77ba4acac5ec10f60eb6655c379f703aa265e813",
           "certificado" : "Apple Development: Prueba (XXXXX)",
           "equipo" : "ZZZZZ99999",
           "firmado" : true,
@@ -249,7 +249,7 @@
         "clase" : "firmada",
         "codigo_intacto" : true,
         "despues" : {
-          "cdhash" : "69b706de70df286e6f8136c236d56d8c90a12aa6",
+          "cdhash" : "fe146ecb3605937cda1a3b2c5dcb844a64be7a49",
           "certificado" : "Apple Development: Prueba (XXXXX)",
           "equipo" : "ABCDE12345",
           "firmado" : true,
@@ -282,8 +282,7 @@
             ]
           },
           {
-            "antes" : true,
-            "clase" : "igual",
+            "clase" : "agregada",
             "clave" : "get-task-allow",
             "despues" : true
           }
@@ -293,11 +292,36 @@
       }
     ]
   },
-  "contrato" : 2,
+  "contrato" : 3,
   "cuando" : "2026-12-31T06:53:20Z",
   "cuenta" : "gratuita",
   "equipo" : "ABCDE12345",
+  "expira" : "2027-01-07T20:26:48Z",
   "firmo_con" : "alestore",
+  "grupos" : [
+    {
+      "asignado" : true,
+      "codigo" : "GROUP-006",
+      "en_el_info" : true,
+      "en_el_perfil" : true,
+      "en_la_cuenta" : true,
+      "en_la_firma" : true,
+      "nombre" : "group.com.ejemplo.rutas.ABCDE12345",
+      "parte" : "",
+      "pedido" : "group.com.ejemplo.rutas"
+    },
+    {
+      "asignado" : true,
+      "codigo" : "GROUP-006",
+      "en_el_info" : true,
+      "en_el_perfil" : true,
+      "en_la_cuenta" : true,
+      "en_la_firma" : true,
+      "nombre" : "group.com.ejemplo.rutas.ABCDE12345",
+      "parte" : "PlugIns/widget.appex",
+      "pedido" : "group.com.ejemplo.rutas"
+    }
+  ],
   "grupos_escritos" : {
 
   },
@@ -310,14 +334,14 @@
       "gravedad" : "aviso",
       "parte" : "",
       "recomendacion" : "Lo que dependa de esa capacidad no funciona con esta cuenta. Con una cuenta de pago de Apple Developer sí se puede activar.",
-      "tecnica" : "El tipo de cuenta no admite esa capacidad en el portal de Apple, así que no entra en el perfil y la firma sale sin ella. Antes se quitaba sin decirlo.",
-      "usuario" : "Tu cuenta de Apple no puede activar una capacidad que la app pide."
+      "tecnica" : "El tipo de cuenta no admite esa capacidad en el portal de Apple, así que no entra en el perfil y la firma sale sin ella.",
+      "usuario" : "El tipo de cuenta de Apple no puede activar una capacidad que la app pide."
     },
     {
       "clave" : "com.apple.developer.homekit",
       "codigo" : "ENT-011",
       "componente" : "perfil",
-      "detalle" : "Apple no dejó activarla: Apple no deja activar homeKit.",
+      "detalle" : "Apple no dejó activarla: Apple no deja activar homeKit. (35)",
       "gravedad" : "grave",
       "parte" : "",
       "recomendacion" : "Volver a intentarlo. Si se repite, esa capacidad no está disponible para esta cuenta o para este identificador.",
@@ -332,8 +356,8 @@
       "gravedad" : "aviso",
       "parte" : "",
       "recomendacion" : "Lo que dependa de esa capacidad no funciona con esta cuenta. Con una cuenta de pago de Apple Developer sí se puede activar.",
-      "tecnica" : "El tipo de cuenta no admite esa capacidad en el portal de Apple, así que no entra en el perfil y la firma sale sin ella. Antes se quitaba sin decirlo.",
-      "usuario" : "Tu cuenta de Apple no puede activar una capacidad que la app pide."
+      "tecnica" : "El tipo de cuenta no admite esa capacidad en el portal de Apple, así que no entra en el perfil y la firma sale sin ella.",
+      "usuario" : "El tipo de cuenta de Apple no puede activar una capacidad que la app pide."
     },
     {
       "clave" : "com.apple.security.application-groups",
@@ -388,7 +412,7 @@
         "casillas_rotas" : [
 
         ],
-        "cdhash" : "e6019249d3b97a83dc9c2d838da270bad52d9523",
+        "cdhash" : "f083fb919afab9a10b49c3a6a2bc13b1a0455af3",
         "der" : true,
         "der_formato" : "anterior",
         "der_igual" : true,
@@ -404,7 +428,7 @@
       "paquete" : "",
       "perfil" : {
         "equipo" : "ABCDE12345",
-        "expira" : 1799214808,
+        "expira" : 1799353608,
         "id_app" : "ABCDE12345.com.ejemplo.rutas.ABCDE12345",
         "no_autoriza" : [
 
@@ -444,6 +468,12 @@
           "detalle" : "",
           "grave" : true,
           "que" : "mismo_firmante"
+        },
+        {
+          "bien" : true,
+          "detalle" : "",
+          "grave" : true,
+          "que" : "certificado"
         },
         {
           "bien" : true,
@@ -500,7 +530,7 @@
         "casillas_rotas" : [
 
         ],
-        "cdhash" : "69b706de70df286e6f8136c236d56d8c90a12aa6",
+        "cdhash" : "fe146ecb3605937cda1a3b2c5dcb844a64be7a49",
         "der" : true,
         "der_formato" : "anterior",
         "der_igual" : true,
@@ -516,7 +546,7 @@
       "paquete" : "PlugIns/widget.appex",
       "perfil" : {
         "equipo" : "ABCDE12345",
-        "expira" : 1799214808,
+        "expira" : 1799353608,
         "id_app" : "ABCDE12345.com.ejemplo.rutas.ABCDE12345.widget",
         "no_autoriza" : [
 
@@ -555,6 +585,12 @@
           "detalle" : "",
           "grave" : true,
           "que" : "mismo_firmante"
+        },
+        {
+          "bien" : true,
+          "detalle" : "",
+          "grave" : true,
+          "que" : "certificado"
         },
         {
           "bien" : true,

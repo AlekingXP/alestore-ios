@@ -42,11 +42,20 @@ extension Firma
     /// La app ya está en el iPhone, firmada sin llave dentro.
     static func apuntar(sinLlave id: String) { UserDefaults.standard.firmadasSinLlave.insert(id) }
     
-    /// De estas apps instaladas, las que todavía pueden llevar dentro la llave de la cuenta. Renovar no la quita: hay que volver a firmarlas.
+    /// De estas apps instaladas, las que todavía pueden llevar dentro la llave de la cuenta. Renovar no la quita: hay que volver a firmarlas. AleStore va la
+    /// última, porque iOS la cierra al cambiarla por la nueva.
     static func conLlaveDeAntes(_ instaladas: [String]) -> [String]
     {
         let limpias = UserDefaults.standard.firmadasSinLlave
-        return instaladas.filter { !limpias.contains($0) && !$0.isAltStoreAppID }.sorted()
+        let yo = instaladas.filter { $0 == Bundle.Info.activeBundleIdentifier && Self.aleStoreTieneLaLlaveALaVista }
+        return instaladas.filter { !limpias.contains($0) && !$0.isAltStoreAppID }.sorted() + yo
+    }
+    
+    /// A AleStore se la ponía también quien la instaló con la 0.1.7. De ella no hay que suponerlo: se mira lo que está corriendo.
+    static var aleStoreTieneLaLlaveALaVista: Bool
+    {
+        guard let p12 = try? Data(contentsOf: Bundle.Info.activeBundleURL.appendingPathComponent("ALTCertificate.p12")) else { return false }
+        return !P12.resiste(p12)
     }
 }
 

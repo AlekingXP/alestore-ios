@@ -24,13 +24,18 @@ hasta 900 xcrun simctl bootstatus "$ID" -b | tail -n 1
 xcrun simctl list devices | grep "$ID"
 hasta 180 xcrun simctl install "$ID" compilado/Build/Products/Debug-iphonesimulator/Pantallas.app
 for idioma in es en; do
-  hasta 600 xcrun simctl launch --console --terminate-running-process "$ID" $APP -AppleLanguages "($idioma)" -AppleLocale "${idioma}_GT" -idioma $idioma 2>&1 | grep -E "FOTO|SE SALE|error" || true
+  hasta 600 xcrun simctl launch --console --terminate-running-process "$ID" $APP -AppleLanguages "($idioma)" -AppleLocale "${idioma}_GT" -idioma $idioma 2>&1 | grep -E "FOTO|EN BLANCO|SE SALE|error" | tee -a salida/fotos.txt || true
 done
 cp "$(xcrun simctl get_app_container "$ID" $APP data)"/Documents/*.png salida/
 xcrun simctl ui "$ID" appearance dark
-for cual in lista 2-grupo-con-otro-nombre 5-la-rechazo-el-iphone; do
+for cual in lista 2-grupo-con-otro-nombre intentos/5-la-rechazo-el-iphone; do
   hasta 120 xcrun simctl launch --terminate-running-process "$ID" $APP -AppleLanguages "(es)" -AppleLocale es_GT -queda "$cual" > /dev/null
   sleep 5
-  xcrun simctl io "$ID" screenshot "salida/telefono-$cual.png" 2>/dev/null
+  xcrun simctl io "$ID" screenshot "salida/telefono-${cual##*/}.png" 2>/dev/null
 done
-ls salida | wc -l
+# dos idiomas, tres formas de verla, y la lista, la vacía y cada informe: si falta una, si salió en blanco o si algo no cabe a lo ancho, no vale
+CADA=$((2 * 3 * (2 + $(ls informes/*.json informes/intentos/*.json | wc -l))))
+HAY=$(grep -cE "^FOTO .*-1 [0-9]+$" salida/fotos.txt || true)
+echo "$HAY de $CADA pantallas, en $(ls salida/*.png | wc -l | tr -d ' ') fotos"
+! grep -E "EN BLANCO|SE SALE|error" salida/fotos.txt || exit 1
+[ "$HAY" -eq "$CADA" ]

@@ -5,12 +5,14 @@
 - No quedan mecanismos para saltarse el tope de apps de una cuenta gratuita, ni fuentes de jailbreak.
 - Al registro no va entero un UDID, un correo, un código, una clave ni el enlace con que otra app abre AleStore.
 - Las pantallas con secretos no los copian al portapapeles que comparten todos los aparatos de la persona.
+- Siguen puestas las guardas de los secretos que ninguna prueba puede ver fallar sin un iPhone: dónde se guardan, cuándo se borran y a quién se pregunta.
 - Lo que entra en el widget no nombra dónde hay una llave. Lo mismo lo mira revisar_ipa.py en el programa ya hecho, pero para eso hace falta un Mac.
 - En los textos en español no hay claves repetidas.
 - Lo que está escrito en el motor de firma y en los respaldos lo usa la app, y no solo sus pruebas.
+- Cada código de diagnóstico que el contrato dice que da la app sale de algún sitio, y la app no usa ninguno que el contrato no explique.
 - El que contesta las preguntas de la app las contesta todas. Las pruebas en Linux llevan el suyo, y si al de verdad le falta una no se enteran.
 Uso: revisar_codigo.py [carpeta del repositorio]"""
-import os, re, sys, xml.etree.ElementTree as ET
+import json, os, re, sys, xml.etree.ElementTree as ET
 
 AJENAS = ("Dependencies", ".git", "build", "DerivedData", "motor/.build")
 # las borra la pasada 8 de mantenimiento, y para eso tiene que nombrarlas
@@ -21,12 +23,24 @@ PROHIBIDO = {
     # con libimobiledevice, AleStore entrega el emparejamiento a quien lo pida por la red
     r"minimuxerGatewayBackend|(?:GatewayBackend|backend)\b[^\n]*\.libimobiledevice": (),
 }
-SECRETOS = r"udid|deviceUDID|cachedUDID|UDID|pin|finalPin|enteredPin|email|\w*Email|appleID|\w*AppleID|password|contraseña|clave|p12Data|privateKey|pairingString|pairingContent|idmsToken|xcodeToken|callbackURL"
+SECRETOS = r"udid|deviceUDID|cachedUDID|UDID|pin|finalPin|enteredPin|email|\w*Email|appleID|\w*AppleID|password|\w*Password|contraseña|clave|p12Data|privateKey|pairingString|pairingContent|idmsToken|xcodeToken|callbackURL"
+# lo que se le saca a un secreto sigue siendo el secreto
+SACADO = r"(?:[?!]?\.(?:absoluteString|uuidString|rawValue|pemRepresentation|derRepresentation|rawRepresentation|base64EncodedString\(\)))*"
 COPIAR_SECRETO = r"UIPasteboard\.general\.(?:string|strings|url)\s*=[^=\n]*(?i:private|p12|password|clave|rawContent|pairing|headers|adi_?pb|token|pinCode)"
+# archivo, lo que tiene que decir su código (todo, y en ese orden) y qué pasa si no lo dice
+GUARDAS = (
+    ("SideStore/Views/Components/SecretosALaVista.swift", (r"func copiar\(", r"setItems\(", r"\.localOnly: true", r"\.expirationDate:", r"func preguntar\("), "un secreto copiado pasa a los demás aparatos de la persona, o no caduca"),
+    ("AltStore/Core/Components/Keychain.swift", (r"let deEsteAparato\b", r"\.accessibility\(\.afterFirstUnlockThisDeviceOnly\)", r"\.synchronizable\(false\)", r"let deICloud\b"), "la clave de Apple y la llave de firma se reparten por iCloud"),
+    ("AltStore/Settings/SettingsViewController.swift", (r"func signOut\(", r"if !keepCert, let serial \{ CertificateManager\.shared\.deleteCertificate\(serialNumber: serial\) \}"), "salir sin guardar el certificado deja su llave en el llavero"),
+    ("SideStore/Core/Firma/Emparejamientos.swift", (r"func carpetaSinCopias\(", r"isExcludedFromBackup = true", r"setResourceValues\(", r"carpetaSinCopias\(self\.carpeta\)", r"completeFileProtectionUntilFirstUserAuthentication"), "los emparejamientos entran en las copias de iCloud y de la computadora"),
+    ("SideStore/DeepLinks/ExportCertificateDialog.swift", (r"DestinoDeEnlace\.rellenar\(callbackTemplate, con: \[:\]\)", r"Secreto\.preguntar\(", r"BASE64_CERT\)\": p12"), "el certificado y su llave se dan a otra app sin preguntar"),
+    ("SideStore/Core/Operations/StandaloneOperations/EnableJITOperation.swift", (r"func enableJITSideJITServer\(", r"URLSession\.shared\.data\(from: fullURL\)", r"\} catch \{", r"throw OperationError\.unableToConnectSideJIT"), "el fallo de la red lleva el identificador del iPhone al registro de errores"),
+)
 # este no lo abre nadie: su clase se hace a sí misma con código
 SIN_USO = ("InstalledAppsCollectionHeaderView.xib",)
 # outlets de UIKit que no están en ninguna clase nuestra
 MOTOR = ("SideStore/Core/Firma/", "Shared/Respaldo/", "SideStore/Core/Operations/AbrirPaquete.swift", "SideStore/Core/Operations/FirmaDeApps.swift", "SideStore/Core/Operations/Recorrido.swift")
+CONTRATO = "alestore/motor/Tests/FirmaPruebas/Contrato/firma.json"
 PREGUNTAS, CONTESTA = "SideStore/Core/Operations/PipelineExecutionHandler.swift", "PipelineHandler"
 DE_UIKIT = {"view", "delegate", "dataSource", "tableView", "collectionView", "contentView", "backgroundView", "selectedBackgroundView", "accessoryView", "searchController", "navigationController", "prefetchDataSource"}
 
@@ -143,7 +157,7 @@ def registros(raiz):
             m = re.search(r"\b(?:debugLog|verboseLog|print|NSLog)\(", r)
             if not m:
                 continue
-            sueltos = re.findall(r"\\\((?:\w+[?!]?\.)*((?:" + SECRETOS + r")(?:\.absoluteString)?)(?: \?\? \"\w*\")?\)", r[m.start():])
+            sueltos = re.findall(r"\\\((?:\w+[?!]?\.)*((?:" + SECRETOS + r")" + SACADO + r")(?: \?\? \"\w*\")?\)", r[m.start():])
             sueltos += re.findall(r"\\\(([\w.?!]*(?:absoluteString|\burl|URL))\)", r[m.start():]) if enlaces else []
             males += [f"{x}:{n}: {t} va entero al registro (Tapar)" for t in sorted(set(sueltos))]
     return males
@@ -152,6 +166,21 @@ def registros(raiz):
 def portapapeles(raiz):
     return [f"{x}:{n}: copia un secreto al portapapeles de todos los aparatos (Secreto.copiar)" for x in archivos(raiz, ".swift")
             for n, r in enumerate(sin_comentarios(leer(raiz, x)).split("\n"), 1) if re.search(COPIAR_SECRETO, r)]
+
+
+def guardas(raiz):
+    males = []
+    for x, dice, si_no in GUARDAS:
+        if not os.path.exists(os.path.join(raiz, x)):
+            continue
+        s, desde = sin_comentarios(leer(raiz, x)), 0
+        for patron in dice:
+            m = re.search(patron, s[desde:])
+            if not m:
+                males.append(f"{x}: no está {patron.replace(chr(92), '')}, y {si_no}")
+                break
+            desde += m.end()
+    return males
 
 
 def widget(raiz):
@@ -181,6 +210,28 @@ def sin_llamar(raiz):
         hechas[n] = hechas.get(n, 0) + 1
     return [f"{x}:{s[:m.start()].count(chr(10)) + 1}: la app no llama nunca a {m.group(1)}" for x, s in textos.items() if x.startswith(MOTOR)
             for m in re.finditer(r"\bfunc\s+(\w+)\s*[(<]", s) if hay.get(m.group(1), 0) <= hechas.get(m.group(1), 0)]
+
+
+def codigos(raiz):
+    if not os.path.exists(os.path.join(raiz, CONTRATO)):
+        return []
+    contrato = json.loads(leer(raiz, CONTRATO))
+    donde = {e["codigo"]: e["motor"] for e in contrato["errores"]}
+    sale = {}
+    for x in archivos(raiz, ".swift"):
+        if x.startswith("alestore/") or x.endswith("/Contrato.swift"):
+            continue
+        s = sin_comentarios(leer(raiz, x))
+        for m in re.finditer(r'"([A-Z]{3,8}-\d{3})"', s):
+            sale.setdefault(m.group(1), x)
+        # un enum cuyo número es el final del código
+        for m in re.finditer(r'"([A-Z]{3,8}-0+)\\\((?:self\.)?motivo\.rawValue\)"', s):
+            casos = re.search(r"enum Motivo\b[^{]*\{\s*case ([^}\n]+)", s).group(1).split(",")
+            sale.update({f"{m.group(1)}{n}": x for n in range(1, len(casos) + 1)})
+    # lo que contesta el iPhone trae su código en el propio contrato
+    del_iphone = {x["codigo"] for x in contrato["mensajes_de_ios"]}
+    return [f"{x}: {c} no está en el contrato, y nadie sabría qué decir" for c, x in sorted(sale.items()) if c not in donde] \
+        + [f"{c} no sale de ningún sitio de la app" for c, m in sorted(donde.items()) if m in ("ambos", "aparato") and c not in sale and c not in del_iphone]
 
 
 def funciones(s):
@@ -214,9 +265,11 @@ REVISIONES = {
     "no queda nada para saltarse el tope de apps, ni fuentes de jailbreak, ni el modo que entrega el emparejamiento": prohibido,
     "al registro no va ningún secreto entero": registros,
     "los secretos no van al portapapeles compartido": portapapeles,
+    "siguen puestas las guardas de los secretos": guardas,
     "el widget no sabe dónde puede haber una llave": widget,
     "no hay textos repetidos": textos_repetidos,
     "lo que tiene el motor lo usa la app": sin_llamar,
+    "los códigos de diagnóstico son los del contrato, y salen todos": codigos,
     "la app contesta todas sus preguntas": preguntas,
 }
 

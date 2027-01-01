@@ -34,6 +34,7 @@
   "capacidades" : [
 
   ],
+  "clasificacion" : "compatible",
   "comparacion" : {
     "cuenta" : {
       "agregadas" : 0,
@@ -49,7 +50,7 @@
     "partes" : [
       {
         "antes" : {
-          "cdhash" : "8514c5a7f95fa6020d1a499085941f82c13f486a",
+          "cdhash" : "e685e9976ec20a3b9a3a170481a1e1f25b94df6d",
           "certificado" : "Apple Development: Prueba (XXXXX)",
           "equipo" : "ZZZZZ99999",
           "firmado" : true,
@@ -60,7 +61,7 @@
         "clase" : "firmada",
         "codigo_intacto" : true,
         "despues" : {
-          "cdhash" : "2071eb468baf5e22dd980cbd0f56a92c996639c9",
+          "cdhash" : "95dcf9da60a7d23e71eee68eaae0cfc4b0d458f7",
           "certificado" : "Apple Development: Prueba (XXXXX)",
           "equipo" : "PPPPP55555",
           "firmado" : true,
@@ -94,10 +95,11 @@
       }
     ]
   },
-  "contrato" : 2,
+  "contrato" : 3,
   "cuando" : "2026-12-31T06:53:20Z",
   "cuenta" : "de_pago",
   "equipo" : "PPPPP55555",
+  "expira" : "2027-01-07T20:26:45Z",
   "firmo_con" : "alestore",
   "grupos_escritos" : {
 
@@ -124,7 +126,7 @@
         "casillas_rotas" : [
 
         ],
-        "cdhash" : "2071eb468baf5e22dd980cbd0f56a92c996639c9",
+        "cdhash" : "95dcf9da60a7d23e71eee68eaae0cfc4b0d458f7",
         "der" : true,
         "der_formato" : "anterior",
         "der_igual" : true,
@@ -140,7 +142,7 @@
       "paquete" : "",
       "perfil" : {
         "equipo" : "PPPPP55555",
-        "expira" : 1799214807,
+        "expira" : 1799353605,
         "id_app" : "PPPPP55555.com.ejemplo.notas.PPPPP55555",
         "no_autoriza" : [
 
@@ -176,6 +178,12 @@
           "detalle" : "",
           "grave" : true,
           "que" : "mismo_firmante"
+        },
+        {
+          "bien" : true,
+          "detalle" : "",
+          "grave" : true,
+          "que" : "certificado"
         },
         {
           "bien" : true,

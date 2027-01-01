@@ -11,8 +11,9 @@ enum DestinoDeEnlace
     /// Llevan lo que reciben fuera del iPhone: una página, un correo, un mensaje, una llamada, un atajo. Los navegadores tienen además esquemas propios que
     /// abren cualquier página, y las tiendas como esta bajan lo que diga su enlace.
     private static let fuera: Set = ["file", "ftp", "ftps", "data", "blob", "javascript", "about", "mailto", "message", "sms", "imessage", "tel", "telprompt", "facetime", "facetime-audio", "webcal", "maps",
-                                     "shortcuts", "workflow", "itms", "itms-apps", "itms-services", "firefox", "firefox-focus", "brave", "ddgquicklink", "ws", "wss"]
-    private static let deFamilia = ["alestore", "sidestore", "altstore", "googlechrome"]
+                                     "shortcuts", "workflow", "itms", "itms-apps", "itms-services", "firefox", "firefox-focus", "brave", "ddgquicklink", "ws", "wss", "x-web-search", "duckduckgo", "vivaldi",
+                                     "ymail", "airmail", "readdle-spark", "protonmail", "tg", "telegram", "sgnl", "signal", "line", "viber", "skype", "discord", "slack", "instagram"]
+    private static let deFamilia = ["alestore", "sidestore", "altstore", "googlechrome", "googlegmail", "ms-outlook", "whatsapp", "fb-messenger", "opera", "microsoft-edge"]
     
     /// El esquema de una app, en minúsculas, si se le puede entregar algo.
     static func esquema(_ x: String) -> String?
@@ -27,11 +28,24 @@ enum DestinoDeEnlace
     /// La dirección que resulta de rellenar una plantilla, y el esquema de quien la va a recibir. Cada valor entra codificado: no puede añadir nada.
     static func rellenar(_ plantilla: String, con valores: [String: String]) -> (quien: String, direccion: URL)?
     {
-        guard let corte = plantilla.range(of: "://"), let quien = Self.esquema(String(plantilla[..<corte.lowerBound])), !Self.llevaAInternet(String(plantilla[corte.upperBound...])) else { return nil }
+        guard let corte = plantilla.range(of: "://"), let quien = Self.esquema(String(plantilla[..<corte.lowerBound])),
+              case let resto = String(plantilla[corte.upperBound...]), Self.soloNombraLosDatos(resto), !Self.llevaAInternet(resto) else { return nil }
         var texto = plantilla
         for (hueco, valor) in valores { texto = texto.replacingOccurrences(of: hueco, with: Self.codificar(valor)) }
         // de fuera llega ya descodificada: lo que no cabe en una dirección se vuelve a codificar
         return (URL(string: texto) ?? texto.addingPercentEncoding(withAllowedCharacters: .urlFragmentAllowed.union(CharacterSet(charactersIn: "%#"))).flatMap(URL.init(string:))).map { (quien, $0) }
+    }
+    
+    /// De la plantilla solo vale cómo se llama cada dato. Un campo ya escrito, como un destinatario o un teléfono, haría de ella un mensaje listo para quien
+    /// puso el enlace, sea cual sea la app que lo manda.
+    private static func soloNombraLosDatos(_ resto: String) -> Bool
+    {
+        let partes = resto.split(separator: "?", omittingEmptySubsequences: false)
+        guard partes.count == 2, !partes[0].contains("$("), !resto.contains("#") else { return false }
+        return partes[1].split(separator: "&", omittingEmptySubsequences: false).allSatisfy { campo in
+            let x = campo.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
+            return x.count == 2 && !x[0].isEmpty && !x[0].contains("$") && x[1].hasPrefix("$(") && x[1].hasSuffix(")") && x[1].dropFirst(2).dropLast().utf8.allSatisfy { (65 ... 90).contains($0) || (48 ... 57).contains($0) || $0 == 95 }
+        }
     }
     
     static func codificar(_ x: String) -> String

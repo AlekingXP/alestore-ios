@@ -14,6 +14,7 @@ final class LlavesRepartidas: ObservableObject {
         let id: String
         let nombre: String
         let app: InstalledApp
+        var esAleStore: Bool { self.id == Bundle.Info.activeBundleIdentifier }
     }
 
     @Published private(set) var apps: [Suya] = []
@@ -27,7 +28,9 @@ final class LlavesRepartidas: ObservableObject {
     func mirar() {
         let activas = InstalledApp.fetchActiveApps(in: DatabaseManager.shared.viewContext)
         let conLlave = Set(Firma.conLlaveDeAntes(activas.map(\.resignedBundleIdentifier)))
-        self.apps = activas.filter { conLlave.contains($0.resignedBundleIdentifier) }.map { Suya(id: $0.resignedBundleIdentifier, nombre: $0.name, app: $0) }.sorted { $0.nombre < $1.nombre }
+        let suyas = activas.filter { conLlave.contains($0.resignedBundleIdentifier) }.map { Suya(id: $0.resignedBundleIdentifier, nombre: $0.name, app: $0) }.sorted { $0.nombre < $1.nombre }
+        // AleStore, la última: iOS la cierra al cambiarla, y las demás se quedarían sin firmar
+        self.apps = suyas.filter { !$0.esAleStore } + suyas.filter(\.esAleStore)
         self.enICloud = Keychain.shared.hayEnICloud
         Task {
             let suyos = await Task.detached(priority: .utility) { Self.exportadosConLlave() }.value
@@ -87,7 +90,7 @@ final class LlavesRepartidas: ObservableObject {
         repeat {
             guard let nombre = try? lector.currentFilename(), Firma.archivosDeLlave.contains((nombre as NSString).lastPathComponent.lowercased()) else { continue }
             // la que lleva AleStore para otra cuenta va cifrada: quien reciba el archivo no la puede usar
-            guard let datos = try? lector.readCurrentFile(), (Firma.P12.vueltas(de: datos) ?? 0) >= 100_000 else { return true }
+            guard let datos = try? lector.readCurrentFile(), Firma.P12.resiste(datos) else { return true }
         } while lector.goToNextFile()
         return false
     }
@@ -116,7 +119,12 @@ struct LlavesRepartidasView: View {
             } header: {
                 Text("Apps with your key inside")
             } footer: {
-                Text("AleStore 0.1.7 and earlier put your private signing key inside every app they signed, and refreshing does not take it out. Signing again does, and the apps keep their data.")
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("AleStore 0.1.7 and earlier put your private signing key inside every app they signed, and refreshing does not take it out. Signing again does, and the apps keep their data.")
+                    if llaves.apps.contains(where: \.esAleStore) {
+                        Text("AleStore has it too. It goes last, and iOS closes it when it replaces it: open it again and you will find it as you left it.")
+                    }
+                }
             }
         } else if llaves.limpias {
             Section {

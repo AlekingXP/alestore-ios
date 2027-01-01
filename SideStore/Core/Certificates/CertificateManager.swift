@@ -309,7 +309,7 @@ public final class CertificateManager: @unchecked Sendable {
         guard let data = try? Data(contentsOf: Bundle.main.bundleURL.appendingPathComponent("ALTCertificate.p12")) else { return nil }
         var claves = [laDeApple]
         // con las vueltas que lleva la de AleStore, probar cuesta a propósito, y las demás claves no la abren
-        if (Firma.P12.vueltas(de: data) ?? 0) < 100_000 {
+        if !Firma.P12.resiste(data) {
             claves += [Bundle.main.object(forInfoDictionaryKey: Bundle.Info.certificateID) as? String, activeCertificate?.serialNumber,
                        activeCertificate.flatMap { self.machineIdentifier(for: $0.certificate) }, Keychain.shared.signingCertificatePassword, ""]
         }

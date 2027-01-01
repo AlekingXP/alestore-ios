@@ -9,7 +9,7 @@ Mira el contenido y el nombre, y abre los paquetes que haya dentro de otros. Nun
 Lo aprobado va en `secretos_permitidos.txt`, al lado de este guion, por su SHA-256. Si cambia un byte hay que volver a aprobarlo.
 Sale con 0 si está limpio, con 1 si encontró algo y con 2 si algo no se pudo mirar. Solo necesita Python 3.8 y, para --git, git.
 """
-import argparse, base64, gzip, hashlib, io, os, plistlib, re, subprocess, sys, tarfile, zipfile, zlib
+import argparse, base64, bz2, gzip, hashlib, io, lzma, os, plistlib, re, subprocess, sys, tarfile, zipfile, zlib
 from urllib.parse import unquote_to_bytes
 
 HONDO = 8        # paquetes dentro de paquetes
@@ -18,9 +18,12 @@ GRANDE = 4 << 30  # bytes de un archivo ya abierto
 NOMBRES = re.compile(r"""(?ix)
       \.(p12|pfx|p8|key|pem|ppk|jks|bks|keystore|kdbx|keychain|keychain-db|sideconf|mobileprovision|provisionprofile|mobiledevicepairing|mobiledevicepair)$
     | ^\.env(\.(?!(example|sample|template|ejemplo|plantilla)$)[^/]+)?$ | ^\.(netrc|pgpass|htpasswd)$ | ^id_(rsa|dsa|ecdsa|ed25519)$
-    | ^ALTCertificate\. | ^PairingFile_.*\.plist$ | _rp\.plist$ | ^(credentials|service[-_]?account[^/]*)\.json$""")
+    | ^llave-(cofre|firma|ficha)\b | ^ALTCertificate\. | ^PairingFile_.*\.plist$ | _rp\.plist$ | ^(credentials|service[-_]?account[^/]*)\.json$""")
 PUBLICO = re.compile(rb"-----BEGIN (?:TRUSTED |X509 )?(?:CERTIFICATE|PUBLIC KEY|RSA PUBLIC KEY)-----")
 SU_PERFIL = re.compile(r"\.(app|appex)/(Contents/)?embedded\.(mobileprovision|provisionprofile)$")
+# comprimidos que Python abre solo, y otros que no: de esos hay que decir que no se miraron
+COMPRIMIDOS = {b"\x1f\x8b": (gzip.open, r"\.t?gz$"), b"BZh": (bz2.open, r"\.t?bz2?$"), b"\xfd7zXZ\x00": (lzma.open, r"\.t?xz$")}
+SIN_ABRIR = {b"7z\xbc\xaf\x27\x1c": "7z", b"Rar!\x1a\x07": "RAR", b"\x28\xb5\x2f\xfd": "zstd", b"\x04\x22\x4d\x18": "lz4", b"LZIP\x01": "lzip", b"xar!": "un instalador de Mac", b"MSCF\x00\x00\x00\x00": "CAB"}
 PROGRAMAS = (b"\xcf\xfa\xed\xfe", b"\xca\xfe\xba\xbe", b"\xca\xfe\xba\xbf", b"\x7fELF")
 
 COMIENZOS = {
@@ -34,6 +37,9 @@ E = rb"(?: |\+|%20)"
 PEM = re.compile(rb"-----BEGIN" + E + rb"(?:[A-Z0-9]+" + E + rb")*PRIVATE" + E + rb"KEY(?:" + E + rb"BLOCK)?-----")
 CORTES = re.compile(rb"\\+[nr]|%0[AaDd]|\s|(?:Proc-Type|DEK-Info|Version|Comment):[^\r\n\\]*")
 B64 = re.compile(rb"(?:[A-Za-z0-9+/]{16,}(?:\\+[nr]|\s){0,64}){4,}")
+# 32 bytes y nada más en todo el archivo: así guarda AleStore la llave del cofre, la de la firma y las que hace `crear-clave`
+SUELTA = re.compile(rb"\s*(?=[^\s]*[a-z])(?=[^\s]*[A-Z])[A-Za-z0-9+/_-]{43}=?\s*\Z")
+HEXADECIMAL = re.compile(rb"(?:[0-9A-Fa-f]{2}[\s:]?){64,}")
 LARGO = rb"(?:[\x00-\x80]|\x81.|\x82..|\x83...|\x84....)"
 P12 = re.compile(rb"\x02\x01\x03\x30" + LARGO + rb"\x06\x09\x2a\x86\x48\x86\xf7\x0d\x01\x07[\x01\x02]", re.S)
 BOLSA = re.compile(rb"\x06\x0b\x2a\x86\x48\x86\xf7\x0d\x01\x0c\x0a\x01[\x01\x02]\xa0" + LARGO + rb"\x30", re.S)
@@ -54,6 +60,8 @@ CLAVES = [(que, re.compile(patron)) for que, patron in {
     "una clave de Stripe": rb"\b[sr]k_(?:live|test)_[0-9A-Za-z]{20,}\b",
     "un token de npm": rb"\bnpm_[A-Za-z0-9]{36}\b",
     "un token de un bot de Telegram": rb"\b[0-9]{8,10}:AA[A-Za-z0-9_-]{33}\b",
+    "una clave puesta en una variable": rb"""(?m)^\s*(?:export\s+|set\s+|-?\s*)?[A-Z][A-Z0-9_]*(?:API_?KEY|SECRET|TOKEN|PASSWORD|CLAVE|LLAVE)[A-Z0-9_]*\s*[=:]\s*["']?(?=[^\s"']*[0-9])(?=[^\s"']*[A-Za-z])[A-Za-z0-9+/=_.-]{24,}["']?\s*$""",
+    "el UDID de un aparato de antes": rb"""(?i)udid\\?["']?(?:\s*[:=]\s*|</key>\s*<string>)\\?["']?[0-9a-f]{40}\b""",
     "una sesión (JWT)": rb"\beyJ[A-Za-z0-9_-]{16,}\.eyJ[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{20,}",
 }.items()]
 UDID = re.compile(rb"\b0000[0-9A-Fa-f]{4}-([0-9A-Fa-f]{16})\b")
@@ -140,15 +148,29 @@ def que_hay(b, capas=2):
     if PERFIL.search(b):
         hay.append("un perfil de aprovisionamiento")
     hay += [que for que, patron in CLAVES if patron.search(b)]
+    if len(b) < 200 and SUELTA.match(b):
+        hay.append("una clave de 32 bytes")
     if any(m.group(1).upper() not in UDID_INVENTADOS for m in UDID.finditer(b)):
         hay.append("el UDID de un aparato")
     if capas:
         for m in B64.finditer(b):
             texto = re.sub(rb"\\+[nr]|\s", b"", m.group())
             hay += que_hay(base64.b64decode(texto[:len(texto) // 4 * 4]), capas - 1)
+        for m in HEXADECIMAL.finditer(b):
+            hay += que_hay(bytes.fromhex(re.sub(rb"[\s:]", b"", m.group()).decode()), capas - 1)
         if re.search(rb"%(?:2[BbFf]|3[CcDdEe])", b):
             hay += que_hay(unquote_to_bytes(b), capas - 1)
     return sorted(set(hay))
+
+
+def huecos(b, z):
+    """Lo que hay en un ZIP fuera de sus archivos y de su lista: quien lo abre no lo ve, y quien lo busca sí."""
+    desde, salen = 0, []
+    for x in sorted(z.infolist(), key=lambda x: x.header_offset):
+        i = x.header_offset
+        salen.append(b[desde:i])
+        desde = i + 30 + int.from_bytes(b[i + 26:i + 28], "little") + int.from_bytes(b[i + 28:i + 30], "little") + x.compress_size
+    return salen + [b[desde:z.start_dir]]
 
 
 class Revision:
@@ -174,16 +196,21 @@ class Revision:
 
     def abrir(self, ruta, b, hondo):
         """Si es un paquete, mira lo que lleva. Devuelve si lo era. Un programa con un ZIP pegado detrás se mira de las dos maneras."""
-        es_zip, es_gz, es_tar = b[:4] in (b"PK\x03\x04", b"PK\x05\x06"), b[:2] == b"\x1f\x8b", b[257:262] == b"ustar"
-        if not (es_zip or es_gz or es_tar or (b"PK\x05\x06" in b[-65600:] and zipfile.is_zipfile(io.BytesIO(b)))):
+        es_zip, es_tar = b[:4] in (b"PK\x03\x04", b"PK\x05\x06"), b[257:262] == b"ustar"
+        comprimido = next((x for marca, x in COMPRIMIDOS.items() if b.startswith(marca)), None)
+        ajeno = next((x for marca, x in SIN_ABRIR.items() if b.startswith(marca)), "una imagen de disco" if b[-512:-508] == b"koly" else None)
+        if ajeno:
+            self.sin_mirar.append((ruta, f"es {ajeno} y no se sabe abrir"))
+            return True
+        if not (es_zip or comprimido or es_tar or (b"PK\x05\x06" in b[-65600:] and zipfile.is_zipfile(io.BytesIO(b)))):
             return False
         if hondo >= HONDO:
             self.sin_mirar.append((ruta, "hay demasiados paquetes unos dentro de otros"))
             return True
         try:
-            if es_gz:
-                with gzip.open(io.BytesIO(b)) as f:
-                    self.leer(ruta + "!" + re.sub(r"\.t?gz$", "", re.split(r"[/!]", ruta)[-1]), f, hondo)
+            if comprimido:
+                with comprimido[0](io.BytesIO(b)) as f:
+                    self.leer(ruta + "!" + re.sub(comprimido[1], "", re.split(r"[/!]", ruta)[-1]), f, hondo)
             elif es_tar:
                 with tarfile.open(fileobj=io.BytesIO(b)) as t:
                     for x in t:
@@ -192,15 +219,17 @@ class Revision:
             else:
                 with zipfile.ZipFile(io.BytesIO(b)) as z:
                     self.hallazgos += [(ruta + " (comentario)", x) for x in que_hay(z.comment)]
+                    if es_zip:
+                        self.hallazgos += [(ruta + " (entre sus archivos)", x) for x in sorted({y for h in huecos(b, z) if len(h) > 24 for y in que_hay(h)})]
                     for x in z.infolist():
                         if x.flag_bits & 1:
                             self.sin_mirar.append((f"{ruta}!{x.filename}", "va cifrado"))
                         elif not x.is_dir():
                             with z.open(x) as f:
                                 self.leer(f"{ruta}!{x.filename}", f, hondo)
-        except (zipfile.BadZipFile, tarfile.TarError, zlib.error, EOFError, OSError, NotImplementedError, RuntimeError, ValueError) as error:
+        except (zipfile.BadZipFile, tarfile.TarError, zlib.error, lzma.LZMAError, EOFError, OSError, NotImplementedError, RuntimeError, ValueError) as error:
             self.sin_mirar.append((ruta, f"no se pudo abrir entero: {error}"))
-        return es_zip or es_gz or es_tar
+        return bool(es_zip or comprimido or es_tar)
 
     def leer(self, ruta, f, hondo):
         b = f.read(GRANDE + 1)

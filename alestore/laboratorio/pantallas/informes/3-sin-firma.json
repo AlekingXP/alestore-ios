@@ -34,6 +34,7 @@
   "capacidades" : [
 
   ],
+  "clasificacion" : "pendiente",
   "comparacion" : {
     "cuenta" : {
       "agregadas" : 0,
@@ -55,7 +56,7 @@
         "clase" : "firmada",
         "codigo_intacto" : true,
         "despues" : {
-          "cdhash" : "c00826f7ce626ceeb883c6a10529932e3dd19342",
+          "cdhash" : "400c3bf2737c17d221edb348dbf4324bb5a33968",
           "certificado" : "Apple Development: Prueba (XXXXX)",
           "equipo" : "ABCDE12345",
           "firmado" : true,
@@ -86,10 +87,11 @@
       }
     ]
   },
-  "contrato" : 2,
+  "contrato" : 3,
   "cuando" : "2026-12-31T06:53:20Z",
   "cuenta" : "gratuita",
   "equipo" : "ABCDE12345",
+  "expira" : "2027-01-07T20:26:48Z",
   "firmo_con" : "alestore",
   "grupos_escritos" : {
     "" : [
@@ -150,7 +152,7 @@
         "casillas_rotas" : [
 
         ],
-        "cdhash" : "c00826f7ce626ceeb883c6a10529932e3dd19342",
+        "cdhash" : "400c3bf2737c17d221edb348dbf4324bb5a33968",
         "der" : true,
         "der_formato" : "anterior",
         "der_igual" : true,
@@ -166,7 +168,7 @@
       "paquete" : "",
       "perfil" : {
         "equipo" : "ABCDE12345",
-        "expira" : 1799214808,
+        "expira" : 1799353608,
         "id_app" : "ABCDE12345.com.prueba.indicios.ABCDE12345",
         "no_autoriza" : [
 
@@ -202,6 +204,12 @@
           "detalle" : "",
           "grave" : true,
           "que" : "mismo_firmante"
+        },
+        {
+          "bien" : true,
+          "detalle" : "",
+          "grave" : true,
+          "que" : "certificado"
         },
         {
           "bien" : true,

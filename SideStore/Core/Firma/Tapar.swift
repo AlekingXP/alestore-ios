@@ -21,6 +21,14 @@ enum Tapar
     /// Los cuatro últimos: bastan para saber si dos son el mismo.
     static func udid(_ x: String?) -> String { x.map { $0.count > 8 ? "…" + $0.suffix(4) : "…" } ?? "ninguno" }
     
+    /// Los de un texto que escribió otro: el fallo de una conexión o lo que contesta un servidor lo traen en cualquier sitio, también dentro de una dirección.
+    static func udids(en x: String) -> String
+    {
+        guard x.contains("0000") || x.range(of: "udid", options: .caseInsensitive) != nil else { return x }
+        return x.replacingOccurrences(of: "\\b0000[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}([0-9A-Fa-f]{4})\\b", with: "…$1", options: .regularExpression)
+            .replacingOccurrences(of: "(?i)(udid\\W{1,6})[0-9a-f]{36}([0-9a-f]{4})\\b", with: "$1…$2", options: .regularExpression)
+    }
+    
     static func correo(_ x: String?) -> String
     {
         guard let x, !x.isEmpty else { return "ninguno" }

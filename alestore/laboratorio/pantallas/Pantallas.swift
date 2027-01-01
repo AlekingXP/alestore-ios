@@ -37,16 +37,19 @@ extension Firma
         }
     }
     
+    /// Lo que no llegó a instalarse va en la carpeta `intentos/`, como en la app.
     static var archivos: [String]
     {
-        ((try? FileManager.default.contentsOfDirectory(atPath: Bundle.main.resourceURL!.appendingPathComponent("informes").path)) ?? []).filter { $0.hasSuffix(".json") }.map { String($0.dropLast(5)) }.sorted()
+        ["", "intentos/"].flatMap { donde in
+            ((try? FileManager.default.contentsOfDirectory(atPath: Bundle.main.resourceURL!.appendingPathComponent("informes/" + donde).path)) ?? []).filter { $0.hasSuffix(".json") }.map { donde + $0.dropLast(5) }.sorted()
+        }
     }
     
     /// Un informe se abre como lo abre la app. La lista vive dentro de los ajustes: aquí va en una barra con los colores de la suya (Settings.storyboard).
     static func pantalla(_ cual: String) -> UIViewController
     {
         let datos = try? Data(contentsOf: Bundle.main.resourceURL!.appendingPathComponent("informes/\(cual).json"))
-        if let informe = datos.flatMap({ try? Firma.Informe.lector.decode(Firma.Informe.self, from: $0) }) { return InformeDeFirmaView.pantalla(informe) { _ in } }
+        if let informe = datos.flatMap({ try? Firma.Informe.lector.decode(Firma.Informe.self, from: $0) }) { return InformeDeFirmaView.pantalla(informe, esIntento: cual.hasPrefix("intentos/")) { _ in } }
         Firma.vacio = cual == "vacia"
         let ajustes = UINavigationController(rootViewController: UIHostingController(rootView: MotorDeFirmaView()))
         ajustes.navigationBar.prefersLargeTitles = true
@@ -69,6 +72,9 @@ private struct Una: UIViewControllerRepresentable
 
 @MainActor enum Fotos
 {
+    /// Un simulador sin tarjeta gráfica, como los de GitHub, deja en negro lo que mida más de 4096 puntos de alto. Lo que no cabe va en otra foto, deslizado.
+    private static let tope: CGFloat = 1900
+    
     static func hacer() async
     {
         guard let escena = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first else { return }
@@ -84,23 +90,43 @@ private struct Una: UIViewControllerRepresentable
                 ventana.frame = CGRect(x: 0, y: 0, width: ancho, height: 800)
                 ventana.isHidden = false
                 await Self.espera(0.6)
-                // se estira hasta que quepa todo lo que hay que deslizar
-                if let lista = Self.lista(en: ventana)
+                let lista = Self.lista(en: ventana)
+                // se estira hasta que quepa lo que hay que deslizar, o hasta donde se puede pintar
+                if let lista
                 {
                     let sobra = lista.contentSize.height + lista.adjustedContentInset.top + lista.adjustedContentInset.bottom - lista.bounds.height
-                    if sobra > 0 { ventana.frame.size.height += sobra }
+                    if sobra > 0 { ventana.frame.size.height = min(ventana.frame.height + sobra, Self.tope) }
                     await Self.espera(0.6)
                     if lista.contentSize.width > lista.bounds.width + 0.5 { print("SE SALE \(cual) a \(Int(ancho)): \(lista.contentSize.width)") }
                 }
-                let forma = UIGraphicsImageRendererFormat()
-                forma.scale = 2
-                let foto = UIGraphicsImageRenderer(size: ventana.bounds.size, format: forma).image { _ in ventana.drawHierarchy(in: ventana.bounds, afterScreenUpdates: true) }
-                let nombre = "\(idioma)-\(cual)-\(Int(ancho))-\(estilo == .dark ? "oscuro" : "claro")"
-                try? foto.pngData()?.write(to: sale.appendingPathComponent(nombre + ".png"))
-                print("FOTO \(nombre) \(Int(ventana.bounds.height))")
+                let nombre = "\(idioma)-\(cual.replacingOccurrences(of: "intentos/", with: ""))-\(Int(ancho))-\(estilo == .dark ? "oscuro" : "claro")"
+                for trozo in 1 ... 9
+                {
+                    let forma = UIGraphicsImageRendererFormat()
+                    forma.scale = 2
+                    let foto = UIGraphicsImageRenderer(size: ventana.bounds.size, format: forma).image { _ in ventana.drawHierarchy(in: ventana.bounds, afterScreenUpdates: true) }
+                    try? foto.pngData()?.write(to: sale.appendingPathComponent("\(nombre)-\(trozo).png"))
+                    print("\(Self.pintada(foto) ? "FOTO" : "EN BLANCO") \(nombre)-\(trozo) \(Int(ventana.bounds.height))")
+                    guard let lista, case let fin = lista.contentSize.height + lista.adjustedContentInset.bottom - lista.bounds.height, lista.contentOffset.y < fin - 1 else { break }
+                    // con un poco de lo anterior, para que se vea que siguen
+                    lista.contentOffset.y = min(lista.contentOffset.y + lista.bounds.height - lista.adjustedContentInset.top - lista.adjustedContentInset.bottom - 60, fin)
+                    await Self.espera(0.5)
+                }
                 ventana.isHidden = true
             }
         }
+    }
+    
+    /// Una foto de un solo color es que no se pintó nada.
+    private static func pintada(_ foto: UIImage) -> Bool
+    {
+        guard let imagen = foto.cgImage else { return false }
+        var puntos = [UInt8](repeating: 0, count: 64 * 64)
+        puntos.withUnsafeMutableBytes { (x: UnsafeMutableRawBufferPointer) -> Void in
+            let lienzo = CGContext(data: x.baseAddress, width: 64, height: 64, bitsPerComponent: 8, bytesPerRow: 64, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue)
+            lienzo?.draw(imagen, in: CGRect(x: 0, y: 0, width: 64, height: 64))
+        }
+        return Int(puntos.max()!) - Int(puntos.min()!) > 20
     }
     
     private static func espera(_ segundos: Double) async { try? await Task.sleep(nanoseconds: UInt64(segundos * 1e9)) }

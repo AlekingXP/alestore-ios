@@ -717,13 +717,14 @@ private extension SettingsViewController
     {
         debugLog("[SettingsVC] signOut() invoked by user action")
         let contentVC = SignOutAlertViewController()
-        
-        let alertController = UIAlertController(
-            title: NSLocalizedString("Sign Out", comment: ""),
-            message: NSLocalizedString("Are you sure you want to sign out? You will no longer be able to install or refresh apps once you sign out.", comment: "") + "\n\n" +
-                     NSLocalizedString("If you do not keep the signing certificate, its private key is erased from this device. The next time you sign in, AleStore will need another certificate, and your apps will have to be signed again.", comment: ""),
-            preferredStyle: .alert
-        )
+
+        var message = NSLocalizedString("Are you sure you want to sign out? You will no longer be able to install or refresh apps once you sign out.", comment: "") + "\n\n" +
+                      NSLocalizedString("If you do not keep the signing certificate, its private key is erased from this device. The next time you sign in, AleStore will need another certificate, and your apps will have to be signed again.", comment: "")
+        // en la carpeta de una app instalada no se puede escribir: esa copia no la borra salir, sino volver a firmar
+        if Firma.aleStoreTieneLaLlaveALaVista {
+            message += "\n\n" + NSLocalizedString("There is one copy that signing out cannot erase: AleStore 0.1.7 left the key inside AleStore itself. Cancel, and sign it again from Certificates.", comment: "")
+        }
+        let alertController = UIAlertController(title: NSLocalizedString("Sign Out", comment: ""), message: message, preferredStyle: .alert)
         
         alertController.setValue(contentVC, forKey: "contentViewController")
         

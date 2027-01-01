@@ -41,11 +41,12 @@ private final class Servidor
     func enlace(_ ruta: String) -> URL { URL(string: "http://127.0.0.1:\(self.puerto)/\(ruta)")! }
     var pedidos: [String] { ((try? String(contentsOf: self.sitio.appendingPathComponent("pedidos.txt"), encoding: .utf8)) ?? "").split(separator: "\n").map(String.init) }
     
-    /// Pone una app a descargar, y devuelve su ficha como la daría una fuente.
-    func publica(_ app: ALTApplication, _ nombre: String) throws -> AppVersion
+    /// Pone una app a descargar, y devuelve su ficha como la daría una fuente. `suelta`: comprimida sin su carpeta Payload.
+    func publica(_ app: ALTApplication, _ nombre: String, suelta: Bool = false) throws -> AppVersion
     {
-        let ipa = try FileManager.default.zipAppBundle(at: app.fileURL, compressionLevel: .none), sitio = self.sitio.appendingPathComponent(nombre)
-        try FileManager.default.moveItem(at: ipa, to: sitio)
+        let sitio = self.sitio.appendingPathComponent(nombre)
+        if suelta { #expect(try Taller.corre(["sh", "-c", "cd \"$1\" && zip -qry \"$2\" \"$3\"", "sh", app.fileURL.deletingLastPathComponent().path, sitio.path, app.fileURL.lastPathComponent]).bien) }
+        else { try FileManager.default.moveItem(at: FileManager.default.zipAppBundle(at: app.fileURL, compressionLevel: .none), to: sitio) }
         let x = AppVersion()
         (x.appBundleID, x.version, x.downloadURL) = (app.bundleIdentifier, app.version, self.enlace(nombre))
         (x.sha256, x.size) = (Firma.sha256(sitio.path)!.hex, Int64(try Data(contentsOf: sitio).count))
@@ -88,6 +89,16 @@ private final class Servidor
         #expect(avisa(c) == false)
         x.sha256 = nil
         #expect(try await avisa(m.hacer(.install(x))) == true)
+    }
+    
+    /// Hay proyectos que publican la app comprimida sin su carpeta Payload. Otros instaladores la rechazan, y no le falta nada.
+    @Test func unaAppSinSuCarpetaPayload() async throws
+    {
+        let m = try Mundo(), s = try Servidor()
+        let c = try await m.hacer(.install(s.publica(m.app("com.ejemplo.d", self.grupo, [".widget": self.grupo]), "d.ipa", suelta: true)))
+        #expect(c.informeDeFirma!.hallazgos.contains { $0.codigo == "IPA-017" && $0.detalle.contains("Payload") } && m.temporales.isEmpty)
+        try m.telefono.abrir(m.instaladas[0].resignedBundleIdentifier)
+        #expect(m.telefono.grupos(m.instaladas[0].resignedBundleIdentifier).count == 2, "con su widget")
     }
     
     /// La huella se mira antes de abrir nada: aquí el archivo ni siquiera es un ZIP, y el aviso es que no es el publicado.

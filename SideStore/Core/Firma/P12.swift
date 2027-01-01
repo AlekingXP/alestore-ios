@@ -130,6 +130,9 @@ extension Firma
         /// Cuánto cuesta probar una clave con este archivo. Nada si no es de este formato.
         static func vueltas(de p12: Data) -> Int? { Self.partes(Array(p12))?.vueltas }
         
+        /// ¿Va cifrado de verdad? Hasta la 0.1.7 la clave era el número de serie, que está a la vista en la propia app, y probar otra no costaba nada.
+        static func resiste(_ p12: Data) -> Bool { (Self.vueltas(de: p12) ?? 0) >= 100_000 }
+        
         // MARK: Por dentro
         
         private enum Trozo { case claro(Range<Int>), cifrado(Der, Range<Int>) }

@@ -59,8 +59,9 @@ extension Firma.Paquete
         var entradas = 0
         var comprimido: Int64 = 0
         var descomprimido: Int64 = 0
-        /// La carpeta de la app (`Payload/Algo.app`). Vacía si no se pidió que fuera el de una app.
+        /// La carpeta de la app (`Payload/Algo.app`, o `Algo.app` si vino suelta). Vacía si no se pidió que fuera el de una app.
         var app = ""
+        var suelta: Bool { !self.app.hasPrefix("Payload/") }
         /// Los enlaces que trae, que al abrirlo se cambian por lo que señalan.
         var enlaces: [String] = []
     }
@@ -75,7 +76,7 @@ extension Firma.Paquete
         
         let (entradas, indice) = try Self.indice(archivo, limites)
         var r = Resumen(entradas: entradas.count)
-        var (archivos, carpetas, apps): (Set<String>, Set<String>, Set<String>) = ([], [], [])
+        var (archivos, carpetas, apps, sueltas): (Set<String>, Set<String>, Set<String>, Set<String>) = ([], [], [], [])
         var rangos: [Range<Int64>] = []
         var enlaces: [(ruta: [String], destino: String?)] = []
         for x in entradas
@@ -102,7 +103,9 @@ extension Firma.Paquete
             var arriba = partes.dropLast()
             while !arriba.isEmpty, carpetas.insert(arriba.joined(separator: "/")).inserted { arriba = arriba.dropLast() }
             
-            if partes[0] == "Payload", partes.count > (esCarpeta ? 1 : 2), partes[1].utf8.suffix(4).elementsEqual(".app".utf8) { apps.insert(partes[1]) }
+            let suyas = esCarpeta ? partes.count : partes.count - 1
+            if suyas > 1, partes[0] == "Payload", partes[1].utf8.suffix(4).elementsEqual(".app".utf8) { apps.insert("Payload/" + partes[1]) }
+            if suyas > 0, partes[0].utf8.suffix(4).elementsEqual(".app".utf8) { sueltas.insert(partes[0]) }
             if x.esEnlace
             {
                 guard !esCarpeta, x.mide <= 1024 else { throw Firma.NoSePudo(codigo: "IPA-008", detalle: "\(ruta) es un enlace que no se puede seguir.") }
@@ -124,17 +127,19 @@ extension Firma.Paquete
         
         if deApp
         {
+            // hay quien comprime la app sin su carpeta Payload. No le falta nada, y al firmarla queda en su sitio
+            if apps.isEmpty { apps = sueltas }
             guard apps.count == 1, let app = apps.first else
             {
                 throw Firma.NoSePudo(codigo: "IPA-001", detalle: apps.isEmpty ? "No trae Payload/Algo.app." : "Trae \(apps.count) apps y tiene que ser una: \(apps.sorted().prefix(5).joined(separator: ", ")).")
             }
-            r.app = "Payload/" + app
+            r.app = app
             guard archivos.contains(r.app + "/Info.plist") else { throw Firma.NoSePudo(codigo: "IPA-001", detalle: "Falta \(r.app)/Info.plist.") }
         }
         for x in enlaces
         {
             // el de una app no sale de ella, y fuera de una app no hay enlaces que valgan
-            let ruta = x.ruta.joined(separator: "/"), hondo = deApp ? 2 : 0
+            let ruta = x.ruta.joined(separator: "/"), hondo = deApp ? (r.suelta ? 1 : 2) : 0
             let vale = !deApp || (ruta + "/").hasPrefix(r.app + "/")
             if !vale || x.destino.map({ Self.destino($0, desde: x.ruta, hondo: hondo) == nil }) == true
             {

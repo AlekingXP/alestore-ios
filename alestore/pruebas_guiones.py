@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Pruebas de los guiones que revisan el código y lo que se entrega: buscar_secretos.py, revisar_ipa.py y revisar_codigo.py.
 Todas las llaves son inventadas y se hacen aquí. Uso: pruebas_guiones.py [-v]"""
-import base64, gzip, hashlib, io, os, plistlib, random, shutil, struct, subprocess, sys, tarfile, tempfile, unittest, zipfile
+import base64, bz2, gzip, hashlib, io, json, lzma, os, plistlib, random, re, shutil, struct, subprocess, sys, tarfile, tempfile, unittest, zipfile
 from contextlib import redirect_stdout
 from urllib.parse import quote
 
@@ -42,6 +42,18 @@ def zip_de(archivos, comentario=b"", metodo=zipfile.ZIP_DEFLATED):
         for nombre, b in archivos.items():
             z.writestr(nombre, b)
         z.comment = comentario
+    return f.getvalue()
+
+
+def con_hueco(llave):
+    """Un ZIP con algo entre sus archivos que su lista no nombra."""
+    f = io.BytesIO()
+    with zipfile.ZipFile(f, "w") as z:
+        z.writestr("a", b"a")
+        z.fp.seek(z.start_dir)
+        z.fp.write(llave)
+        z.start_dir = z.fp.tell()
+        z.writestr("b", b"b")
     return f.getvalue()
 
 
@@ -115,6 +127,13 @@ class Secretos(Carpeta):
             "anisette": ({x + "a": '{"adiPb":"%s"}' % base64.b64encode(bytes_al_azar(300)).decode()}, "anisette", x + "a"),
             "un túnel": ({x + "t.conf": "[Interface]\nPrivateKey = " + base64.b64encode(bytes_al_azar(32)).decode()}, "WireGuard", x + "t.conf"),
             "un .tar.gz": ({"b.tar.gz": self.tar({"dentro/k": PKCS1})}, "DER", "b.tar.gz!b.tar!dentro/k"),
+            "un .tar.bz2": ({"b.tar.bz2": bz2.compress(self.tar({"dentro/k": PKCS1}, gz=False))}, "DER", "b.tar.bz2!b.tar!dentro/k"),
+            "un .tar.xz": ({"b.txz": lzma.compress(self.tar({"dentro/k": PKCS1}, gz=False))}, "DER", "b.txz!b!dentro/k"),
+            "la llave del cofre": ({x + "foto.txt": base64.b64encode(bytes_al_azar(32)) + b"\n"}, "32 bytes", x + "foto.txt"),
+            "una llave en hexadecimal": ({x + "h.txt": "llave: " + PKCS1.hex(":")}, "DER", x + "h.txt"),
+            "el UDID de un iPhone viejo": ({x + "v.json": '{"udid": "' + "".join(azar.choice("0123456789abcdef") for _ in range(40)) + '"}'}, "UDID", x + "v.json"),
+            "una variable con su clave": ({x + "v.sh": "#!/bin/sh\nexport KXP_API_KEY=" + letras(30) + "7\n"}, "variable", x + "v.sh"),
+            "el hueco de un ZIP": ({"b.zip": con_hueco(PKCS1)}, "DER", "b.zip (entre sus archivos)"),
             "el comentario de un ZIP": ({"b.zip": zip_de({"a": b"a"}, b"ghp_" + letras(36).encode())}, "GitHub", "b.zip (comentario)"),
             "un ZIP detrás de un programa": ({x + "B": PROGRAMA + bytes(200) + zip_de({"k": P12})}, "PKCS#12", x + "B!k"),
         }
@@ -132,14 +151,21 @@ class Secretos(Carpeta):
                 # el resto de la app sigue limpio: no se llena de avisos falsos. Un programa con algo pegado detrás sale dos veces
                 self.assertEqual(len(suyos) + 1 + (caso == "un ZIP detrás de un programa"), dice.count("FALLA"), dice)
 
-    def tar(self, archivos):
+    def test_lo_que_se_parece_y_no_es(self):
+        for que, b in {"una huella": hashlib.sha256(b"x").hexdigest().encode(), "una huella en base64 con su nombre": b"sha256-" + base64.b64encode(hashlib.sha256(b"x").digest()), "un commit": b"commit " + b"a1" * 20,
+                       "un hueco de una plantilla": b"API_KEY=${API_KEY}\nTOKEN=pon-aqui-el-tuyo\nexport SECRET=\n", "una frase": b"KXP_API_KEY: la clave de los cobros, que va en el servidor"}.items():
+            with self.subTest(que):
+                sale, dice = self.busca(self.pon("x.zip", zip_de({"notas.txt": b})))
+                self.assertEqual(sale, 0, dice)
+
+    def tar(self, archivos, gz=True):
         f = io.BytesIO()
         with tarfile.open(fileobj=f, mode="w") as t:
             for nombre, b in archivos.items():
                 i = tarfile.TarInfo(nombre)
                 i.size = len(b)
                 t.addfile(i, io.BytesIO(b))
-        return gzip.compress(f.getvalue())
+        return gzip.compress(f.getvalue()) if gz else f.getvalue()
 
     def test_nunca_escribe_lo_que_encuentra(self):
         token = "ghp_" + letras(36)
@@ -154,7 +180,7 @@ class Secretos(Carpeta):
         hondo = zip_de({"a": b"a"})
         for _ in range(12):
             hondo = zip_de({"a.zip": hondo})
-        for caso, b in {"cortado": entero[:len(entero) // 2], "cifrado": bytes(cifrado), "sin fondo": hondo, "gzip roto": gzip.compress(bytes_al_azar(3000))[:900]}.items():
+        for caso, b in {"cortado": entero[:len(entero) // 2], "cifrado": bytes(cifrado), "sin fondo": hondo, "gzip roto": gzip.compress(bytes_al_azar(3000))[:900], "un 7z": b"7z\xbc\xaf\x27\x1c" + bytes(90), "un zstd": b"\x28\xb5\x2f\xfd" + bytes(90), "un RAR": b"Rar!\x1a\x07\x01" + bytes(90), "un DMG": bytes(900) + b"koly" + bytes(508)}.items():
             with self.subTest(caso):
                 sale, dice = self.busca(self.pon("A.zip", b))
                 self.assertEqual(sale, 2, dice)
@@ -329,6 +355,7 @@ class ElCodigo(Carpeta):
 
     def test_los_registros(self):
         for renglon, mal in ((r'debugLog("UDID: \(udid)")', 1), (r'self.debugLog("UDID: \(device.udid)")', 1), (r'''verboseLog("a='\(cert.requesterEmail ?? "nil")'")''', 1), (r'print("pin=\(pin) y \(x.enteredPin)")', 2),
+                             (r'debugLog("\(Keychain.shared.appleIDPassword ?? "")")', 1), (r'debugLog("\(cert.privateKey.base64EncodedString())")', 1), (r'print("\(llave.privateKey?.rawRepresentation.base64EncodedString())")', 1), (r'debugLog("\(cert.privateKey.count) bytes")', 0),
                              (r'debugLog("UDID: \(Tapar.udid(udid))")', 0), (r'debugLog("\(Tapar.correo(appleID))")', 0), (r'// debugLog("\(udid)")', 0), (r'debugLog("Fetching UDID \(count)")', 0)):
             self.pon("a.swift", renglon)
             self.assertEqual(len(revisar_codigo.registros(self.sitio)), mal, renglon)
@@ -351,6 +378,24 @@ class ElCodigo(Carpeta):
         self.pon("es.lproj/L.strings", '"a" = "1";\n/* otro */\n"b" = "2";\n"a" = "3";')
         self.assertEqual(revisar_codigo.textos_repetidos(self.sitio), ['es.lproj/L.strings: "a" está dos veces'])
 
+    def test_las_guardas_de_los_secretos(self):
+        raiz = os.path.dirname(AQUI)
+        for x, dice, _ in revisar_codigo.GUARDAS:
+            with open(os.path.join(raiz, x), encoding="utf-8") as f:
+                bueno = f.read()
+            self.pon(x, bueno)
+            self.assertEqual(revisar_codigo.guardas(self.sitio), [], x)
+            for patron in dice:
+                # quitada del todo, o solo escrita en un comentario
+                for otro in ("", "// " + "quitada\n"):
+                    self.pon(x, re.sub(patron, otro, bueno))
+                    salen = revisar_codigo.guardas(self.sitio)
+                    self.assertTrue(len(salen) == 1 and salen[0].startswith(x), (x, patron, salen))
+            # y en otro orden tampoco: preguntar después de dar no es preguntar
+            self.pon(x, "\n".join(reversed(bueno.split("\n"))))
+            self.assertEqual(len(revisar_codigo.guardas(self.sitio)), 1, x)
+            self.pon(x, bueno)
+
     def test_lo_que_acaba_en_el_widget(self):
         self.pon("SideStore/Core/Certificates/C.swift", 'let clave = "ALTCertificateID", archivo = "ALTCertificate.p12"')
         self.pon("Shared/Extensions/B.swift", 'let otra = "ALTBeta" // ALTCertificateID va en la app')
@@ -364,6 +409,18 @@ class ElCodigo(Carpeta):
         self.pon("SideStore/Views/B.swift", 'let a = usada()\nlet b = [1].map(deReferencia)\nlet c = "\\(enUnTexto())" // suelta()')
         self.pon("alestore/motor/Tests/P.swift", "suelta()")
         self.assertEqual(revisar_codigo.sin_llamar(self.sitio), ["SideStore/Core/Firma/A.swift:2: la app no llama nunca a suelta"])
+
+    def test_los_codigos_del_contrato(self):
+        self.assertEqual(revisar_codigo.codigos(self.sitio), [])
+        errores = [("IPA-001", "ambos"), ("IPA-002", "servidor"), ("CERT-003", "ambos"), ("BACKUP-001", "aparato"), ("BACKUP-002", "aparato")]
+        self.pon(revisar_codigo.CONTRATO, json.dumps({"errores": [{"codigo": c, "motor": m} for c, m in errores], "mensajes_de_ios": [{"codigo": "CERT-003"}]}))
+        self.pon("SideStore/Core/Firma/Contrato.swift", '"IPA-001": Fallo()')
+        self.assertEqual([x.split()[0] for x in revisar_codigo.codigos(self.sitio)], ["BACKUP-001", "BACKUP-002", "IPA-001"])
+        self.pon("Shared/Respaldo/R.swift", 'enum Motivo: Int { case incompleto = 1, danado }\nvar codigo: String { "BACKUP-00\\(self.motivo.rawValue)" }')
+        self.pon("SideStore/A.swift", 'let a = "IPA-001" // "IPA-003"')
+        self.assertEqual(revisar_codigo.codigos(self.sitio), [])
+        self.pon("SideStore/A.swift", 'let a = "IPA-001", b = "IPA-003"')
+        self.assertEqual([x.split()[:2] for x in revisar_codigo.codigos(self.sitio)], [["SideStore/A.swift:", "IPA-003"]])
 
     def test_las_preguntas_que_nadie_contesta(self):
         self.assertEqual(revisar_codigo.preguntas(self.sitio), [])

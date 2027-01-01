@@ -50,12 +50,12 @@ class ImportExport {
             throw BackupEncryptionError.exportPasswordMatchesApplePassword
         }
 
-        let applePasswordToInclude = includeApplePassword ? AuthManager.shared.password : nil
+        let (applePasswordToInclude, serial) = (includeApplePassword ? AuthManager.shared.password : nil, Keychain.shared.adiSerial)
         let account: ImportedAccount
         if let certPass = activeCert.password {
-            account = ImportedAccount(version: ImportedAccount.currentVersion, email: email, password: applePasswordToInclude, certificateData: activeCert.p12Data, certificatePassword: certPass, anisetteIdentifier: identifier, anisetteAdiBlob: adiPB)
+            account = ImportedAccount(version: ImportedAccount.currentVersion, email: email, password: applePasswordToInclude, certificateData: activeCert.p12Data, certificatePassword: certPass, anisetteIdentifier: identifier, anisetteAdiBlob: adiPB, anisetteSerialNumber: serial)
         } else {
-            account = ImportedAccount(version: ImportedAccount.currentVersion, email: email, password: applePasswordToInclude, certificateData: activeCert.p12Data, anisetteIdentifier: identifier, anisetteAdiBlob: adiPB)
+            account = ImportedAccount(version: ImportedAccount.currentVersion, email: email, password: applePasswordToInclude, certificateData: activeCert.p12Data, anisetteIdentifier: identifier, anisetteAdiBlob: adiPB, anisetteSerialNumber: serial)
         }
 
         return try RespaldoDeCuenta.cerrar(try Foundation.JSONEncoder().encode(account), clave: password)
@@ -81,6 +81,8 @@ class ImportExport {
         }
         AnisetteConfigManager.shared.anisetteAdiBlob = account.anisetteAdiBlob
         AnisetteConfigManager.shared.anisetteIdentifier = account.anisetteIdentifier
+        // sin su número, al primer uso se tomaría por una identidad hecha con otro y se borraría
+        if let serial = account.anisetteSerialNumber { Keychain.shared.adiSerial = serial }
         try CertificateManager.shared.setActiveCertificate(altCert)
         return account
     }

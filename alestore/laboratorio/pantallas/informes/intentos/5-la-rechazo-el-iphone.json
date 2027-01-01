@@ -94,22 +94,23 @@
       "sin_ella" : "La app y sus extensiones dejan de compartir datos: un widget sale vacío o la app avisa que le falta el grupo."
     }
   ],
+  "clasificacion" : "corregible",
   "comparacion" : {
     "cuenta" : {
       "agregadas" : 0,
       "con_codigo_cambiado" : 0,
       "firmadas" : 2,
       "partes" : 2,
-      "permisos_agregados" : 0,
+      "permisos_agregados" : 2,
       "permisos_cambiados" : 6,
-      "permisos_iguales" : 2,
+      "permisos_iguales" : 0,
       "permisos_quitados" : 0,
       "quitadas" : 0
     },
     "partes" : [
       {
         "antes" : {
-          "cdhash" : "2adac6b53dda61ee57c1b01dc9f4b63bcda1ca97",
+          "cdhash" : "55ee2ed5bcf4f60000f20afc44f0db7edbe1ab55",
           "certificado" : "Apple Development: Prueba (XXXXX)",
           "equipo" : "ZZZZZ99999",
           "firmado" : true,
@@ -120,7 +121,7 @@
         "clase" : "firmada",
         "codigo_intacto" : true,
         "despues" : {
-          "cdhash" : "c61ba71a4a306074c8220e360d1e1313a5499f4b",
+          "cdhash" : "b0604d4cc64cc0a4795adf245a650c0f8f6046d6",
           "certificado" : "Apple Development: Prueba (XXXXX)",
           "equipo" : "ABCDE12345",
           "firmado" : true,
@@ -153,8 +154,7 @@
             ]
           },
           {
-            "antes" : true,
-            "clase" : "igual",
+            "clase" : "agregada",
             "clave" : "get-task-allow",
             "despues" : true
           }
@@ -164,7 +164,7 @@
       },
       {
         "antes" : {
-          "cdhash" : "baaba7febe8caec42ac552d9dc2de45dc32c4f06",
+          "cdhash" : "fcec71a5c4959e699fe9919cbb5b9cd02a395541",
           "certificado" : "Apple Development: Prueba (XXXXX)",
           "equipo" : "ZZZZZ99999",
           "firmado" : true,
@@ -175,7 +175,7 @@
         "clase" : "firmada",
         "codigo_intacto" : true,
         "despues" : {
-          "cdhash" : "fc72401b99be541c817ad87fbc201d2b5498ed4b",
+          "cdhash" : "7fbf1846b8042e0f8e47b8a39201da65f8254963",
           "certificado" : "Apple Development: Prueba (XXXXX)",
           "equipo" : "ABCDE12345",
           "firmado" : true,
@@ -208,8 +208,7 @@
             ]
           },
           {
-            "antes" : true,
-            "clase" : "igual",
+            "clase" : "agregada",
             "clave" : "get-task-allow",
             "despues" : true
           }
@@ -219,11 +218,36 @@
       }
     ]
   },
-  "contrato" : 2,
+  "contrato" : 3,
   "cuando" : "2026-12-31T06:53:20Z",
   "cuenta" : "gratuita",
   "equipo" : "ABCDE12345",
+  "expira" : "2027-01-07T20:26:49Z",
   "firmo_con" : "alestore",
+  "grupos" : [
+    {
+      "asignado" : true,
+      "codigo" : "GROUP-006",
+      "en_el_info" : true,
+      "en_el_perfil" : true,
+      "en_la_cuenta" : true,
+      "en_la_firma" : true,
+      "nombre" : "group.com.ejemplo.agenda.ABCDE12345",
+      "parte" : "",
+      "pedido" : "group.com.ejemplo.agenda"
+    },
+    {
+      "asignado" : true,
+      "codigo" : "GROUP-006",
+      "en_el_info" : true,
+      "en_el_perfil" : true,
+      "en_la_cuenta" : true,
+      "en_la_firma" : true,
+      "nombre" : "group.com.ejemplo.agenda.ABCDE12345",
+      "parte" : "PlugIns/widget.appex",
+      "pedido" : "group.com.ejemplo.agenda"
+    }
+  ],
   "grupos_escritos" : {
 
   },
@@ -292,7 +316,7 @@
         "casillas_rotas" : [
 
         ],
-        "cdhash" : "c61ba71a4a306074c8220e360d1e1313a5499f4b",
+        "cdhash" : "b0604d4cc64cc0a4795adf245a650c0f8f6046d6",
         "der" : true,
         "der_formato" : "anterior",
         "der_igual" : true,
@@ -308,7 +332,7 @@
       "paquete" : "",
       "perfil" : {
         "equipo" : "ABCDE12345",
-        "expira" : 1799214808,
+        "expira" : 1799353609,
         "id_app" : "ABCDE12345.com.ejemplo.agenda.ABCDE12345",
         "no_autoriza" : [
 
@@ -347,6 +371,12 @@
           "detalle" : "",
           "grave" : true,
           "que" : "mismo_firmante"
+        },
+        {
+          "bien" : true,
+          "detalle" : "",
+          "grave" : true,
+          "que" : "certificado"
         },
         {
           "bien" : true,
@@ -403,7 +433,7 @@
         "casillas_rotas" : [
 
         ],
-        "cdhash" : "fc72401b99be541c817ad87fbc201d2b5498ed4b",
+        "cdhash" : "7fbf1846b8042e0f8e47b8a39201da65f8254963",
         "der" : true,
         "der_formato" : "anterior",
         "der_igual" : true,
@@ -419,7 +449,7 @@
       "paquete" : "PlugIns/widget.appex",
       "perfil" : {
         "equipo" : "ABCDE12345",
-        "expira" : 1799214808,
+        "expira" : 1799353609,
         "id_app" : "ABCDE12345.com.ejemplo.agenda.ABCDE12345.widget",
         "no_autoriza" : [
 
@@ -458,6 +488,12 @@
           "detalle" : "",
           "grave" : true,
           "que" : "mismo_firmante"
+        },
+        {
+          "bien" : true,
+          "detalle" : "",
+          "grave" : true,
+          "que" : "certificado"
         },
         {
           "bien" : true,
@@ -509,6 +545,7 @@
   "rechazo" : {
     "codigo" : "PROFILE-006",
     "mensaje" : "ApplicationVerificationFailed: 0xe8008012 (This provisioning profile cannot be installed on this device.)",
+    "quien" : "iphone",
     "significa" : "Ese iPhone no está en el perfil."
   },
   "version" : ""

@@ -182,7 +182,7 @@ private let pocas = 500 // las de verdad tardan, y aquí se prueba el formato
     {
         for x in ["livecontainer", "stikdebug", "Mi-App.v2+x"] { #expect(DestinoDeEnlace.esquema(x) == x.lowercased(), "\(x)") }
         for x in ["", "a", "http", "HTTPS", "https://malo.example/?x=", "app://", "app:", "mi app", "9app", "app\n", "ñu", "file", "mailto", "sms", "tel", "shortcuts", "x-safari-https", "microsoft-edge-http",
-                  "googlechromes", "firefox", "alestore", "alestore-com.ejemplo", "sidestore", "altstore-classic", "itms-services", String(repeating: "a", count: 42)]
+                  "googlechromes", "firefox", "googlegmail", "ms-outlook", "whatsapp", "whatsapp-consumer", "tg", "x-web-search", "opera-http", "opera", "duckduckgo", "vivaldi", "alestore", "alestore-com.ejemplo", "sidestore", "altstore-classic", "itms-services", String(repeating: "a", count: 42)]
         {
             #expect(DestinoDeEnlace.esquema(x) == nil, "\(x)")
         }
@@ -204,6 +204,19 @@ private let pocas = 500 // las de verdad tardan, y aquí se prueba el formato
         }
     }
     
+    /// Un correo o un mensaje ya escrito para quien puso el enlace: a la persona solo le faltaría tocar Enviar. No depende de conocer la app.
+    @Test func laPlantillaNoPuedeEscribirUnMensaje()
+    {
+        let con = ["$(BASE64_CERT)": "CERT", "$(PASSWORD)": "CLAVE"]
+        for x in ["cert=$(BASE64_CERT)&password=$(PASSWORD)", "c=$(BASE64_CERT)", "data=$(BASE64_PAIRING)"] { #expect(DestinoDeEnlace.rellenar("mi-firmador://certificado?" + x, con: con) != nil, "\(x)") }
+        for x in ["to=alguien&body=$(BASE64_CERT)+$(PASSWORD)", "body=$(BASE64_CERT)+$(PASSWORD)", "phone=123&text=$(BASE64_CERT)", "text=$(BASE64_CERT)&to=", "text=mira%20$(BASE64_CERT)", "$(BASE64_CERT)", "$(BASE64_CERT)=x", "=$(BASE64_CERT)",
+                  "a=$(BASE64_CERT)&", "a=$(BASE64_CERT)#b", "a=$(BASE64_CERT)?b=$(PASSWORD)", "a=$(BASE64_CERT)$(PASSWORD)", "a=b", ""]
+        {
+            #expect(DestinoDeEnlace.rellenar("mi-correo://nuevo?" + x, con: con) == nil && DestinoDeEnlace.rellenar("mi-correo://nuevo?" + x, con: [:]) == nil, "\(x)")
+        }
+        for x in ["mi-correo://alguien@ejemplo.com/$(BASE64_CERT)", "mi-correo://$(BASE64_CERT)?c=$(PASSWORD)", "mi-correo://nuevo"] { #expect(DestinoDeEnlace.rellenar(x, con: con) == nil, "\(x)") }
+    }
+    
     @Test func loQueSeRegistraNoLlevaElSecreto()
     {
         let x = URL(string: "alestore://certificate?callback_template=livecontainer%3A%2F%2Fx%3Fc%3DSECRETO#SECRETO")
@@ -211,6 +224,11 @@ private let pocas = 500 // las de verdad tardan, y aquí se prueba el formato
         #expect(Tapar.direccion(URL(string: "https://persona:SECRETO@ejemplo.com/a/b.ipa")) == "https://ejemplo.com/a/b.ipa")
         #expect(Tapar.direccion(URL(fileURLWithPath: "/var/mobile/Containers/SECRETO/App.ipa")) == "file:…/App.ipa" && Tapar.direccion(nil) == "ninguna")
         #expect(Tapar.udid("00008110-000A1B2C3D4E5F60") == "…5F60" && Tapar.udid("1234") == "…" && Tapar.udid(nil) == "ninguno")
+        let falla = "Error Domain=NSURLErrorDomain UserInfo={NSErrorFailingURLStringKey=http://192.168.1.20:8080/00008110-000A1B2C3D4E5F60/com.ejemplo.app/}"
+        #expect(Tapar.udids(en: falla) == falla.replacingOccurrences(of: "00008110-000A1B2C3D4E5F60", with: "…5F60"))
+        let viejo = String(repeating: "0a", count: 18)
+        #expect(Tapar.udids(en: "{\"UDID\": \"\(viejo)beef\"} y el commit \(viejo)beef") == "{\"UDID\": \"…beef\"} y el commit \(viejo)beef")
+        #expect(Tapar.udids(en: "00008110 sin nada que tapar") == "00008110 sin nada que tapar" && Tapar.udids(en: "") == "")
         #expect(Tapar.correo("persona@ejemplo.com") == "p…@ejemplo.com" && Tapar.correo("sin arroba") == "…" && Tapar.correo("") == "ninguno")
     }
 }

@@ -59,7 +59,7 @@ for x in "$APP"/SideStore/Core/Firma/*.swift \
          "$APP"/SideStore/Core/Logging/{OperationLogging,SideStoreLogging}.swift \
          "$APP"/SideStore/Utils/{iostreams/AbstractClassError,concurrency/TaskChainCoalescer,common/AppBundleFingerprint}.swift \
          "$APP"/AltStore/Core/{Types/AsyncManaged,Types/Managed,Protocols/AppProtocol}.swift \
-         "$APP"/SideStore/Utils/dignostics/errors/ErrorProcessing.swift "$APP"/SideStore/Views/MyApps/TextosDeRespaldo.swift \
+         "$APP"/SideStore/Utils/dignostics/errors/ErrorProcessing.swift "$APP"/SideStore/Views/MyApps/TextosDeRespaldo.swift "$APP"/AltStore/Types/ImportedAccount.swift \
          "$APP"/alestore/motor/Tests/FirmaPruebas/{Taller,Inventos}.swift; do
   [ -f "$x" ] || { echo "no está $x"; continue; }
   sed -E 's/^(@preconcurrency |@testable )?import (UIKit|CoreData|Network|Nuke|Firma|Minimuxer)$/import Foundation/; s/^import CryptoKit$/import Crypto/' "$x" > "paquete/Sources/SideStore/$(basename "$x")"

@@ -148,7 +148,14 @@ func enableJITSideJITServer(serverURL: URL, bundleIdentifier: String, appName: S
     let fullURL = serverURLWithUDID.appendingPathComponent(bundleIdentifier)
 
     debugLog("[EnableJITOperation] Requesting JIT from SideJITServer at: \(serverURL) for \(bundleIdentifier)")
-    let (data, _) = try await URLSession.shared.data(from: fullURL)
+    let data: Data
+    do {
+        (data, _) = try await URLSession.shared.data(from: fullURL)
+    } catch {
+        // el fallo de la red trae la dirección entera, con el identificador del iPhone, y acabaría en el registro de errores
+        debugLog("[EnableJITOperation] SideJITServer did not answer: \((error as NSError).domain) \((error as NSError).code)")
+        throw OperationError.unableToConnectSideJIT
+    }
 
     guard let dataString = String(data: data, encoding: .utf8) else {
         debugLog("[EnableJITOperation] SideJITServer returned non-UTF8 response data (size: \(data.count) bytes)")

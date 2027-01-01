@@ -1512,8 +1512,22 @@
    "origen": "alestore",
    "quien": "app",
    "recomendacion": "Subir el archivo sin ella. Si esa llave es tuya, crear otro certificado: la que iba dentro ya no es secreta.",
-   "tecnica": "Entre sus archivos hay un .p12, una llave privada o un emparejamiento. Quien tenga el archivo puede usarla.",
+   "tecnica": "Entre sus archivos hay un .p12 con su llave o el emparejamiento de un iPhone. Quien tenga el archivo puede usarla.",
    "usuario": "El archivo traía una llave de firma dentro."
+  },
+  {
+   "bloquea": false,
+   "clase": "",
+   "codigo": "CERT-007",
+   "componente": "paquete",
+   "en_parte": "",
+   "gravedad": "aviso",
+   "motor": "servidor",
+   "origen": "paquete",
+   "quien": "app",
+   "recomendacion": "Mirar de quién es antes de publicar la app. Si es de verdad, cambiarla por otra y subir el archivo sin ella.",
+   "tecnica": "Uno de sus archivos es una llave privada, en PEM o en DER. Muchas son de las pruebas de una librería o de un servidor que la app abre en el propio iPhone, pero puede ser una de verdad que se quedó ahí. Quien tenga el archivo la puede leer.",
+   "usuario": "El paquete trae una llave privada suelta."
   },
   {
    "bloquea": true,

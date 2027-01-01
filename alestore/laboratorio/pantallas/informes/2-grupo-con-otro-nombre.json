@@ -94,22 +94,23 @@
       "sin_ella" : "La app y sus extensiones dejan de compartir datos: un widget sale vacío o la app avisa que le falta el grupo."
     }
   ],
+  "clasificacion" : "pendiente",
   "comparacion" : {
     "cuenta" : {
       "agregadas" : 0,
       "con_codigo_cambiado" : 0,
       "firmadas" : 2,
       "partes" : 2,
-      "permisos_agregados" : 0,
+      "permisos_agregados" : 2,
       "permisos_cambiados" : 6,
-      "permisos_iguales" : 2,
+      "permisos_iguales" : 0,
       "permisos_quitados" : 0,
       "quitadas" : 0
     },
     "partes" : [
       {
         "antes" : {
-          "cdhash" : "02f7df3179e4cdfec5e5a2ae17a7a96508f213ad",
+          "cdhash" : "01c6c64692122f431dd28928dac99100cd8b34e8",
           "certificado" : "Apple Development: Prueba (XXXXX)",
           "equipo" : "ZZZZZ99999",
           "firmado" : true,
@@ -120,7 +121,7 @@
         "clase" : "firmada",
         "codigo_intacto" : true,
         "despues" : {
-          "cdhash" : "526edfc726414558a5cf02e81f393d93012cbce8",
+          "cdhash" : "9a5aced938c3dfbd14ef037b9276e0f1521a405b",
           "certificado" : "Apple Development: Prueba (XXXXX)",
           "equipo" : "ABCDE12345",
           "firmado" : true,
@@ -153,8 +154,7 @@
             ]
           },
           {
-            "antes" : true,
-            "clase" : "igual",
+            "clase" : "agregada",
             "clave" : "get-task-allow",
             "despues" : true
           }
@@ -164,7 +164,7 @@
       },
       {
         "antes" : {
-          "cdhash" : "1e10666c6d85284e052520d721a99aa286ae586e",
+          "cdhash" : "ac3384ce36f515b92f1e4328605cf7bc34bc3b00",
           "certificado" : "Apple Development: Prueba (XXXXX)",
           "equipo" : "ZZZZZ99999",
           "firmado" : true,
@@ -175,7 +175,7 @@
         "clase" : "firmada",
         "codigo_intacto" : true,
         "despues" : {
-          "cdhash" : "918ee9127803fa93409917bae25bde84f37c353b",
+          "cdhash" : "909d3d40257818771023a06be9c1c795ad68b2fc",
           "certificado" : "Apple Development: Prueba (XXXXX)",
           "equipo" : "ABCDE12345",
           "firmado" : true,
@@ -208,8 +208,7 @@
             ]
           },
           {
-            "antes" : true,
-            "clase" : "igual",
+            "clase" : "agregada",
             "clave" : "get-task-allow",
             "despues" : true
           }
@@ -219,11 +218,36 @@
       }
     ]
   },
-  "contrato" : 2,
+  "contrato" : 3,
   "cuando" : "2026-12-31T06:53:20Z",
   "cuenta" : "gratuita",
   "equipo" : "ABCDE12345",
+  "expira" : "2027-01-07T20:26:47Z",
   "firmo_con" : "alestore",
+  "grupos" : [
+    {
+      "asignado" : true,
+      "codigo" : "GROUP-006",
+      "en_el_info" : true,
+      "en_el_perfil" : true,
+      "en_la_cuenta" : true,
+      "en_la_firma" : true,
+      "nombre" : "group.com.ejemplo.contador.ABCDE12345",
+      "parte" : "",
+      "pedido" : "group.com.ejemplo.contador"
+    },
+    {
+      "asignado" : true,
+      "codigo" : "GROUP-006",
+      "en_el_info" : true,
+      "en_el_perfil" : true,
+      "en_la_cuenta" : true,
+      "en_la_firma" : true,
+      "nombre" : "group.com.ejemplo.contador.ABCDE12345",
+      "parte" : "PlugIns/widget.appex",
+      "pedido" : "group.com.ejemplo.contador"
+    }
+  ],
   "grupos_escritos" : {
 
   },
@@ -281,7 +305,7 @@
         "casillas_rotas" : [
 
         ],
-        "cdhash" : "526edfc726414558a5cf02e81f393d93012cbce8",
+        "cdhash" : "9a5aced938c3dfbd14ef037b9276e0f1521a405b",
         "der" : true,
         "der_formato" : "anterior",
         "der_igual" : true,
@@ -297,7 +321,7 @@
       "paquete" : "",
       "perfil" : {
         "equipo" : "ABCDE12345",
-        "expira" : 1799214808,
+        "expira" : 1799353607,
         "id_app" : "ABCDE12345.com.ejemplo.contador.ABCDE12345",
         "no_autoriza" : [
 
@@ -336,6 +360,12 @@
           "detalle" : "",
           "grave" : true,
           "que" : "mismo_firmante"
+        },
+        {
+          "bien" : true,
+          "detalle" : "",
+          "grave" : true,
+          "que" : "certificado"
         },
         {
           "bien" : true,
@@ -392,7 +422,7 @@
         "casillas_rotas" : [
 
         ],
-        "cdhash" : "918ee9127803fa93409917bae25bde84f37c353b",
+        "cdhash" : "909d3d40257818771023a06be9c1c795ad68b2fc",
         "der" : true,
         "der_formato" : "anterior",
         "der_igual" : true,
@@ -408,7 +438,7 @@
       "paquete" : "PlugIns/widget.appex",
       "perfil" : {
         "equipo" : "ABCDE12345",
-        "expira" : 1799214808,
+        "expira" : 1799353607,
         "id_app" : "ABCDE12345.com.ejemplo.contador.ABCDE12345.widget",
         "no_autoriza" : [
 
@@ -447,6 +477,12 @@
           "detalle" : "",
           "grave" : true,
           "que" : "mismo_firmante"
+        },
+        {
+          "bien" : true,
+          "detalle" : "",
+          "grave" : true,
+          "que" : "certificado"
         },
         {
           "bien" : true,

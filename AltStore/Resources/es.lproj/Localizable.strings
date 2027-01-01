@@ -1608,6 +1608,7 @@
 /* Certificados: llaves que quedaron repartidas por la 0.1.7 */
 "Apps with your key inside" = "Apps que llevan tu llave dentro";
 "AleStore 0.1.7 and earlier put your private signing key inside every app they signed, and refreshing does not take it out. Signing again does, and the apps keep their data." = "AleStore 0.1.7 y las anteriores ponían tu llave privada dentro de cada app que firmaban, y renovar no la quita. Volver a firmar sí, y las apps conservan sus datos.";
+"AleStore has it too. It goes last, and iOS closes it when it replaces it: open it again and you will find it as you left it." = "AleStore también la lleva. Va la última, y iOS la cierra al cambiarla por la nueva: vuelve a abrirla y estará como la dejaste.";
 "Sign Them Again" = "Volver a firmarlas";
 "Signing %@…" = "Firmando %@…";
 "No installed app has your key inside." = "Ninguna app instalada lleva tu llave dentro.";
@@ -2232,6 +2233,7 @@
 "Comments about AleStore %@" = "Comentarios sobre AleStore %@";
 "Opt in for beta testing to receive regular updates and early previews of upcoming releases.\n\nPlease note that these builds are experimental and may be unstable or break unexpectedly." = "Recibe antes que nadie lo que viene en AleStore.\n\nEstas versiones son de prueba y pueden fallar.";
 "If you do not keep the signing certificate, its private key is erased from this device. The next time you sign in, AleStore will need another certificate, and your apps will have to be signed again." = "Si no guardas el certificado, su llave privada se borra de este aparato. La próxima vez que entres, AleStore necesitará otro certificado y habrá que volver a firmar tus apps.";
+"There is one copy that signing out cannot erase: AleStore 0.1.7 left the key inside AleStore itself. Cancel, and sign it again from Certificates." = "Hay una copia que salir no puede borrar: la 0.1.7 dejó la llave dentro de la propia AleStore. Cancela y vuelve a firmarla desde Certificados.";
 
 /* Ajustes › Cambiar el ícono: los nombres están en AltIcons.plist */
 "Original" = "Original";

@@ -40,7 +40,7 @@ do
     {
         guard let suyo = Firma.Perfil(try Data(contentsOf: URL(fileURLWithPath: perfil))) else { throw Firma.NoSePudo(codigo: "PROFILE-005", detalle: "") }
         var e = Firma.Encargo(carpeta: copia, original: app, p12: try Data(contentsOf: URL(fileURLWithPath: p12)), perfiles: [:], pedidos: [:])
-        let antes = Firma.fichas(de: app, comprobar: false)
+        let antes = Firma.fichas(de: app, comprobar: false).partes
         for ruta in [""] + Firma.archivos(de: copia).filter({ $0.hasSuffix(".appex/Info.plist") && !$0.contains(".app/") }).map({ ($0 as NSString).deletingLastPathComponent })
         {
             let declara = antes.first { $0.paquete == ruta && ["app", "extension"].contains($0.tipo) }?.permisos ?? [:]

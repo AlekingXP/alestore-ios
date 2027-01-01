@@ -11,10 +11,10 @@ import SideSign
 
 extension Firma
 {
-    /// Mira un IPA y lo abre en una carpeta vacía. Devuelve la carpeta de la app.
-    static func abrir(_ ipa: URL, en carpeta: URL) throws -> URL
+    /// Mira un IPA y lo abre en una carpeta vacía. Devuelve la carpeta de la app. `nota`: lo que conviene decir de cómo venía.
+    static func abrir(_ ipa: URL, en carpeta: URL, nota: (Hallazgo) -> Void = { _ in }) throws -> URL
     {
-        try Paquete.revisar(ipa)
+        if try Paquete.revisar(ipa).suelta { nota(Hallazgo("IPA-017", detalle: "La app venía fuera de la carpeta Payload, y así un iPhone no la instala. Al firmarla se pone en su sitio.")) }
         let app: URL
         do { app = try FileManager.default.unzipAppBundle(at: ipa, toDirectory: carpeta) } catch { throw Self.conCodigo(error, ipa) }
         try Self.revisarListas(de: app)
@@ -59,10 +59,11 @@ extension Firma
     
     private static func infoPlist(deIPA ipa: URL) throws -> Data?
     {
-        let sitio = try Paquete.revisar(ipa).app + "/Info.plist"
+        // la ruta entera: por el final también valdría la ficha de una app anidada que se llame igual
+        let sitio = Paquete.partes(try Paquete.revisar(ipa).app + "/Info.plist")
         let lector = try Archive.Reader.open(at: ipa)
         try lector.goToFirstFile()
-        repeat { if try lector.currentFilename().hasSuffix(sitio) { return try lector.readCurrentFile() } } while lector.goToNextFile()
+        repeat { if Paquete.partes(try lector.currentFilename()) == sitio { return try lector.readCurrentFile() } } while lector.goToNextFile()
         return nil
     }
     
@@ -91,7 +92,7 @@ extension InstallAppOperationContext
         else
         {
             self.ipaURL = archivo
-            abierta = try Firma.abrir(archivo, en: temporal)
+            abierta = try Firma.abrir(archivo, en: temporal) { self.registroDeFirma.anotar($0) }
         }
         
         guard ALTApplication(fileURL: abierta) != nil else { throw Firma.NoSePudo(codigo: "IPA-001", detalle: "\(abierta.lastPathComponent) no es una app.") }

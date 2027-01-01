@@ -810,10 +810,11 @@ private let salud = "com.apple.developer.healthkit", casa = "com.apple.developer
     @Test(.enabled(if: ProcessInfo.processInfo.environment["ALESTORE_INFORMES"] != nil)) func informesParaLasPantallas() async throws
     {
         let sitio = URL(fileURLWithPath: ProcessInfo.processInfo.environment["ALESTORE_INFORMES"]!)
-        try FileManager.default.createDirectory(at: sitio, withIntermediateDirectories: true)
+        // igual que en la app: lo que no llegó a instalarse va en su propia carpeta
+        try FileManager.default.createDirectory(at: sitio.appendingPathComponent("intentos"), withIntermediateDirectories: true)
         func guarda(_ archivo: String, _ nombre: String, _ id: String) throws
         {
-            var x = try #require(Firma.informes.uno(id))
+            var x = try #require((archivo.hasPrefix("intentos/") ? Firma.informes.intentos : Firma.informes).uno(id))
             x.app.nombre = nombre
             // la fecha de siempre, para que volver a hacerlos no los cambie
             x.cuando = Date(timeIntervalSince1970: 1_798_700_000)
@@ -835,7 +836,7 @@ private let salud = "com.apple.developer.healthkit", casa = "com.apple.developer
         m = try Mundo()
         m.telefono.rechaza = "ApplicationVerificationFailed: 0xe8008012 (This provisioning profile cannot be installed on this device.)"
         _ = await seDetiene(m, .install(try conWidget(m, "com.ejemplo.agenda", grupo: "group.com.ejemplo.agenda")))
-        try guarda("5-la-rechazo-el-iphone", "Agenda", "com.ejemplo.agenda.ABCDE12345")
+        try guarda("intentos/5-la-rechazo-el-iphone", "Agenda", "com.ejemplo.agenda.ABCDE12345")
     }
     
     /// La última: cada firma de las de antes la revisó también el motor de la tienda. Donde no dijeran lo mismo, esa prueba ya habría fallado.
