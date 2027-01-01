@@ -7,8 +7,6 @@
 //
 
 import Foundation
-import Minimuxer
-import MinimuxerCommon
 
 public extension UserDefaults
 {
@@ -122,10 +120,6 @@ public extension UserDefaults
         get { self.bool(forKey: #function) }
         set { self.set(newValue, forKey: #function) }
     }
-    @objc var minimuxerGatewayBackend: String {
-        get { self.string(forKey: #function) ?? GatewayBackend.idevice.rawValue }
-        set { self.set(newValue, forKey: #function) }
-    }
     @objc var remotePairingPortOverride: Int {
         get { self.integer(forKey: #function) }
         set { self.set(newValue, forKey: #function) }
@@ -158,13 +152,6 @@ public extension UserDefaults
     }
     @objc var deviceProbeTimeoutOverride: Int {
         get { self.integer(forKey: #function) }
-        set { self.set(newValue, forKey: #function) }
-    }
-    @objc var skipNonCopyableBackupFiles: Bool {
-        get {
-            guard self.object(forKey: #function) != nil else { return true }
-            return self.bool(forKey: #function)
-        }
         set { self.set(newValue, forKey: #function) }
     }
     @objc var isIdleTimeoutDisableEnabled: Bool {
@@ -503,7 +490,6 @@ public extension UserDefaults
             #keyPath(UserDefaults._preferredAppSorting): preferredAppSorting.rawValue,
 
             // sidestore actively used
-            #keyPath(UserDefaults.minimuxerGatewayBackend): GatewayBackend.idevice.rawValue,
             #keyPath(UserDefaults.keepSigningCertsAfterLogout): true,
             #keyPath(UserDefaults.keepAnisetteDataAfterLogout): true,
             #keyPath(UserDefaults.keepAnisetteHeadersAfterLogout): true,
@@ -530,7 +516,6 @@ public extension UserDefaults
             #keyPath(UserDefaults.isAutoRetryRemotePairingPortEnabled): true,
             // LocalDevVPN salió de la App Store: el túnel lo pone WireGuard y del otro lado contesta esta app
             #keyPath(UserDefaults.enableEMPforWireguard): true,
-            #keyPath(UserDefaults.skipNonCopyableBackupFiles): true,
             
             #keyPath(UserDefaults.responseCachingDisabled): false,
             #keyPath(UserDefaults.customizeInfoPlist): false,
