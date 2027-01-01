@@ -2,7 +2,8 @@
 # Corre el escenario D en un simulador con el mismo programa y distintas firmas, y comprueba qué nombre del grupo abre en cada una.
 # En un simulador no hay certificados ni perfiles: esto prueba qué hace iOS con el grupo que declara el programa, no la firma.
 # Uso: ./simulador.sh            qué nombre abre con cada firma, sin tocar la pantalla
-#      ./simulador.sh pantalla   pone el widget en la pantalla de inicio y mira si lee lo que escribió la app
+#      ./simulador.sh pantalla   toca la pantalla: que el widget lea lo que escribió la app, lo que D dice de sus datos, y que se pueda leer y tocar
+#      ./simulador.sh datos      cierra la app, reinicia el simulador, y respalda, restaura, quita y pone la app como lo haría AleStore
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -73,28 +74,125 @@ sys.exit(not bien)
 FINPY
 }
 
-pantalla() {  # título carpeta: el widget de verdad, en la pantalla de inicio
-  local r="salida/pantalla-$2.xcresult"
+pantalla() {  # título carpeta prueba: una de las de Fuentes/Pruebas, tocando la pantalla de verdad
+  local nombre="pantalla-$2-${3//\//-}"
+  local r="salida/$nombre.xcresult"
   rm -rf "$r"
   xcrun simctl uninstall "$ID" "$APP" 2>/dev/null || true
-  aviso "Pongo el widget en la pantalla de inicio ($2)"
+  aviso "Corro $3 en la pantalla ($2)"
   # tres intentos: en estos Mac la app a veces tarda más en abrir de lo que espera la prueba
   if hasta 1500 xcodebuild test-without-building -retry-tests-on-failure -test-iterations 3 -project PruebasAleStore.xcodeproj -scheme PruebaD -destination "id=$ID" \
-      -derivedDataPath "compilado/simulador-$2" -resultBundlePath "$r" > "compilado/registros/pantalla-$2.log" 2>&1
-  then echo "bien   $1: el widget leyó lo que escribió la app"
-  else echo "FALLA  $1: míralo en $r"; grep -E "error:" "compilado/registros/pantalla-$2.log" | head -5; FALLAS=1
+      -derivedDataPath "compilado/simulador-$2" -resultBundlePath "$r" "-only-testing:PruebaDEnPantalla/$3" > "compilado/registros/$nombre.log" 2>&1
+  then echo "bien   $1"
+  else echo "FALLA  $1: míralo en $r"; grep -E "error:" "compilado/registros/$nombre.log" | head -5; FALLAS=1
   fi
+}
+
+# ---- los datos de D: lo que AleStore hace con una app, hecho aquí a mano sobre sus carpetas
+
+abre() {  # título lo-que-tiene-que-decir [argumentos]: abre D, la deja mirar sus datos y compara. «cierre=bien datos=bien» o «generacion=2»
+  local titulo="$1" espera="$2" sale
+  shift 2
+  sale="salida/datos-$(echo "$titulo" | tr -d ',.' | tr ' ' '-').json"
+  hasta 180 xcrun simctl launch --console --terminate-running-process "$ID" "$APP" -diagnostico "$@" 2>/dev/null | sed -n 's/^.*DIAGNOSTICO //p' > "$sale" || true
+  python3 - "$titulo" "$sale" "$espera" <<'FINPY' || FALLAS=1
+import json, sys
+titulo, archivo, espera = sys.argv[1:]
+respuestas = open(archivo).read().splitlines()   # iOS puede abrir la app dos veces: vale la primera
+if not respuestas: sys.exit(f"FALLA  {titulo}: la app no contestó")
+x = json.loads(respuestas[0])
+r = x["resultado"]
+dice = {p["id"]: p["estado"] for p in r["pruebas"]}
+dice["generacion"] = str(next((d.get("generacion") for d in r["datos"]), None))
+mal = [f"{k} es {dice.get(k)} y tenía que ser {v}" for k, v in (y.split("=") for y in espera.split()) if dice.get(k) != v]
+if x.get("error"): mal.append(x["error"])
+print(("FALLA  " if mal else "bien   ") + titulo + ": " + ("; ".join(mal) or espera))
+if mal:
+    for d in r["datos"]:
+        if d["faltan"] or d["cambiaron"] or d["sobran"]: print("         ", d["raiz"], {k: d[k] for k in ("faltan", "cambiaron", "sobran") if d[k]})
+    print("          historial:", ", ".join(h["que"] for h in r["historial"][-6:]))
+    if r.get("llavero"): print("          llavero:", r["llavero"])
+sys.exit(bool(mal))
+FINPY
+}
+
+carpetas() {  # dónde están ahora mismo Documents, Library y la carpeta del grupo. Cambian de sitio al instalar
+  DATOS="$(xcrun simctl get_app_container "$ID" "$APP" data)"
+  COMPARTIDA="$(xcrun simctl get_app_container "$ID" "$APP" "$GRUPO")"
+}
+
+respaldar() {  # destino [descuidado]: el descuidado se salta lo oculto del primer nivel
+  local de a
+  carpetas
+  rm -rf "compilado/respaldos/$1"
+  for de in "$DATOS/Documents" "$DATOS/Library" "$COMPARTIDA"; do
+    if [ "$de" = "$COMPARTIDA" ]; then a="compilado/respaldos/$1/Grupo"; else a="compilado/respaldos/$1/$(basename "$de")"; fi
+    mkdir -p "$a"
+    if [ "${2:-}" = descuidado ]; then cp -Rp "$de"/* "$a/"; else cp -Rp "$de/." "$a/"; fi
+  done
+}
+
+restaurar() {  # origen: quita lo que hay dentro de cada carpeta y pone lo del respaldo. La carpeta misma se queda, como hace el ayudante
+  local en
+  carpetas
+  xcrun simctl terminate "$ID" "$APP" 2>/dev/null || true
+  for en in "$DATOS/Documents" "$DATOS/Library" "$COMPARTIDA"; do
+    find "$en" -mindepth 1 -maxdepth 1 ! -name '.com.apple.mobile_container_manager.metadata.plist' -exec rm -rf {} +
+    if [ "$en" = "$COMPARTIDA" ]; then cp -Rp "compilado/respaldos/$1/Grupo/." "$en/"; else cp -Rp "compilado/respaldos/$1/$(basename "$en")/." "$en/"; fi
+  done
+}
+
+datos() {
+  mkdir -p salida
+  xcrun simctl uninstall "$ID" "$APP" 2>/dev/null || true
+  hasta 180 xcrun simctl install "$ID" "$(producto igual)"
+  # el llavero del simulador recuerda la app aunque se quite: se empieza de cero
+  abre "recién instalada" "datos=bien cierre=falta respaldo=falta desactivar=falta generacion=1" -de-nuevo
+  abre "cerrada y abierta" "datos=bien cierre=bien"
+
+  aviso "Reinicio el simulador"
+  xcrun simctl shutdown "$ID"
+  xcrun simctl boot "$ID"
+  hasta 900 xcrun simctl bootstatus "$ID" -b | tail -n 1
+  # la hora de arranque de un simulador es la del Mac: que lo distinga de cerrarla solo se ve en un iPhone
+  abre "simulador reiniciado" "datos=bien"
+
+  respaldar respaldo
+  abre "datos cambiados" "datos=bien generacion=2 respaldo=falta" -cambiar
+  restaurar respaldo
+  abre "respaldo restaurado" "datos=bien respaldo=bien desactivar=falta generacion=1"
+
+  respaldar descuidado descuidado
+  abre "datos cambiados otra vez" "datos=bien generacion=2" -cambiar
+  restaurar descuidado
+  abre "un respaldo sin lo oculto se nota" "datos=mal respaldo=mal"
+
+  abre "de nuevo" "datos=bien generacion=1" -de-nuevo
+  respaldar respaldo
+  xcrun simctl uninstall "$ID" "$APP"
+  hasta 180 xcrun simctl install "$ID" "$(producto igual)"
+  restaurar respaldo
+  abre "desactivada y activada" "datos=bien desactivar=bien respaldo=falta"
+  xcrun simctl uninstall "$ID" "$APP"
+  hasta 180 xcrun simctl install "$ID" "$(producto igual)"
+  abre "activada sin su respaldo" "desactivar=mal"
 }
 
 mkdir -p compilado/registros
 echo "La app busca $GRUPO"
 compilar igual "$GRUPO" "$GRUPO"
+if [ "${1:-}" = datos ]; then
+  datos
+  exit $FALLAS
+fi
 compilar otro "$OTRO" "$OTRO"
 
 if [ "${1:-}" = pantalla ]; then
   avisar "$(producto otro)" info
-  pantalla "el grupo con su nombre, con el widget puesto" igual
-  pantalla "renombrado, con el widget puesto" otro
+  pantalla "el grupo con su nombre: el widget leyó lo que escribió la app" igual WidgetEnInicio
+  pantalla "renombrado: el widget leyó lo que escribió la app" otro WidgetEnInicio
+  pantalla "la pantalla de D dice cómo están sus datos, y comparte el resultado" igual DatosEnPantalla
+  pantalla "la pantalla de D se puede leer y tocar" igual LecturaEnPantalla
   exit $FALLAS
 fi
 

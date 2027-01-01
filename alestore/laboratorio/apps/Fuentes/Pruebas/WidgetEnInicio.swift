@@ -9,7 +9,7 @@ final class WidgetEnInicio: XCTestCase {
     func testElWidgetLeeLoQueEscribioLaApp() throws {
         continueAfterFailure = false
         app.launch()
-        baja(hasta: app.buttons["Sumar uno"])
+        XCTAssertTrue(app.recorre(hasta: app.buttons["Sumar uno"]), "No está el botón de sumar")
         app.buttons["Sumar uno"].tap()
         let contador = app.staticTexts["contador"].label
         foto("1 app")
@@ -21,8 +21,7 @@ final class WidgetEnInicio: XCTestCase {
         var leyo = false
         for _ in 0..<6 where !leyo {
             app.activate()
-            baja(hasta: lectura)
-            leyo = lectura.waitForExistence(timeout: 5)
+            leyo = app.recorre(hasta: lectura, pasadas: 2)
             if !leyo {
                 irAInicio()
                 sleep(5)
@@ -30,11 +29,13 @@ final class WidgetEnInicio: XCTestCase {
         }
         foto("6 app")
         XCTAssertTrue(leyo, "El widget no dejó en la carpeta del grupo que leyó \(contador)")
-    }
 
-    // La lista solo tiene en pantalla lo que cabe.
-    private func baja(hasta elemento: XCUIElement) {
-        for _ in 0..<4 where !(elemento.waitForExistence(timeout: 3) && elemento.isHittable) { app.swipeUp() }
+        // y la app lo cuenta como demostrado, con los archivos compartidos enteros
+        let fila = app.descendants(matching: .any).matching(identifier: "prueba-widget").firstMatch
+        XCTAssertTrue(app.recorre(hasta: fila), "No está la prueba del widget")
+        XCTAssertEqual(fila.value as? String, "Bien", fila.label)
+        XCTAssertTrue(fila.label.contains("los vio enteros"), "El widget no comprobó los archivos compartidos: \(fila.label)")
+        foto("7 demostrado")
     }
 
     private func irAInicio() {
@@ -86,12 +87,5 @@ final class WidgetEnInicio: XCTestCase {
         }
         XCTAssertTrue(esta, "No apareció \(que)")
         elemento.tap()
-    }
-
-    private func foto(_ nombre: String) {
-        let foto = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        foto.name = nombre
-        foto.lifetime = .keepAlways
-        add(foto)
     }
 }

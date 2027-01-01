@@ -6,6 +6,9 @@ struct PerfilInstalado {
     let patron: String
     let permisos: [String]
     let grupos: [String]
+    let vence: Date?
+    /// Los identificadores del equipo que firmó. No se enseñan: sirven para quitarlos de lo que se comparte.
+    let equipos: [String]
 
     var esComodin: Bool { patron.hasSuffix("*") }
 
@@ -30,7 +33,9 @@ struct PerfilInstalado {
             nombre: plist["Name"] as? String ?? "",
             patron: patron,
             permisos: permisos.keys.sorted(),
-            grupos: permisos["com.apple.security.application-groups"] as? [String] ?? []
+            grupos: permisos["com.apple.security.application-groups"] as? [String] ?? [],
+            vence: plist["ExpirationDate"] as? Date,
+            equipos: (plist["TeamIdentifier"] as? [String] ?? []) + (plist["ApplicationIdentifierPrefix"] as? [String] ?? [])
         )
     }
 }

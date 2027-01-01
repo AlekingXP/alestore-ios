@@ -6,4 +6,5 @@ PruebasAleStore.xcodeproj/
 generado/
 compilado/
 salida/
+.build/
 G/app/

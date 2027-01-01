@@ -2,18 +2,20 @@ import SwiftUI
 import WidgetKit
 
 struct SeccionContador: View {
+    var alCambiar: () -> Void = {}
     @State private var contador = GrupoCompartido.leerYAnotar()
     @State private var otros = GrupoCompartido.lecturasDeOtros()
     @Environment(\.scenePhase) private var fase
 
     var body: some View {
         Section {
-            FilaEstado(nombre: titulo, bien: GrupoCompartido.estado == .abreElDelCodigo, detalle: explicacion)
+            // Con una cuenta gratuita el grupo abre con otro nombre, y eso también está bien.
+            FilaEstado(nombre: titulo, bien: GrupoCompartido.abierto != nil, detalle: explicacion)
             ForEach(GrupoCompartido.nombres) { nombre in
-                FilaEstado(nombre: nombre.origen + (nombre.abre ? ": abre" : ": no abre"), bien: nombre.abre, detalle: nombre.grupo)
+                FilaEstado(nombre: nombre.origen + (nombre.abre ? ": abre" : ": no abre"), bien: nombre.abre, detalle: nombre.grupo, daIgual: GrupoCompartido.abierto != nil)
             }
         } header: {
-            Text("App Group")
+            Rotulo("App Group")
         }
         // Una extensión pudo leer o cambiar el contador mientras la app estaba en segundo plano.
         .onChange(of: fase) { _ in
@@ -35,6 +37,7 @@ struct SeccionContador: View {
                     _ = GrupoCompartido.sumarUno()
                     self.contador = GrupoCompartido.leerYAnotar()
                     WidgetCenter.shared.reloadAllTimelines()
+                    alCambiar()
                 }
                 ForEach(otros) { otro in
                     FilaEstado(
@@ -45,10 +48,10 @@ struct SeccionContador: View {
                     )
                 }
             } header: {
-                Text("Lo que comparten")
+                Rotulo("Lo que comparten")
             } footer: {
                 if otros.isEmpty {
-                    Text("Todavía no ha leído nadie más. Si la app trae un widget, añádelo a la pantalla de inicio y vuelve.")
+                    Rotulo("Todavía no ha leído nadie más. Si la app trae un widget, añádelo a la pantalla de inicio y vuelve.")
                 }
             }
         }

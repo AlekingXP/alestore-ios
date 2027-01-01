@@ -105,31 +105,40 @@ targets:
         AleTitulo: "App con App Groups"
         AleNota: "Debe salir «App Group disponible» y el contador debe sumar."
 
-  # D. App y widget que comparten un contador por el mismo App Group.
+  # D. La que se prueba a sí misma: contador y archivos compartidos con su widget, y datos con los que se nota si sobreviven a cerrar, reiniciar, renovar,
+  # respaldar, restaurar, desactivar y activar. Fuentes/Laboratorio no usa UIKit y se prueba en Linux con probar-logica.sh.
   PruebaD:
     templates: [App]
     sources:
+      - Fuentes/Laboratorio
+      - Fuentes/Comun/EsteIPhone.swift
       - Fuentes/Comun/GrupoCompartido.swift
       - generado/Ajustes.swift
       - Fuentes/Comun/SeccionContador.swift
-      - Fuentes/Apps/AppGrupo.swift
+      - Fuentes/Comun/SeccionLaboratorio.swift
+      - Fuentes/Apps/AppLaboratorio.swift
     dependencies:
       - target: PruebaDWidget
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(PREFIJO).d
         CODE_SIGN_ENTITLEMENTS: Permisos/PruebaD.entitlements
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) LABORATORIO
     scheme:
       testTargets: [PruebaDEnPantalla]
     info:
       properties:
+        CFBundleShortVersionString: "1.1"
+        CFBundleVersion: "2"
         AleEscenario: "D"
-        AleTitulo: "App y widget que comparten un contador"
-        AleNota: "Suma en la app y mira el widget «Prueba D». Los dos deben mostrar el mismo número."
+        AleTitulo: "App y widget que se prueban a sí mismos"
+        AleNota: "Haz lo que diga «Falta por probar» y vuelve a abrirla: aquí queda qué demostró cada cosa."
 
   PruebaDWidget:
     templates: [Extension]
     sources:
+      - Fuentes/Laboratorio
+      - Fuentes/Comun/EsteIPhone.swift
       - Fuentes/Comun/PerfilInstalado.swift
       - Fuentes/Comun/GrupoCompartido.swift
       - generado/Ajustes.swift
@@ -138,18 +147,23 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(PREFIJO).d.widget
         CODE_SIGN_ENTITLEMENTS: Permisos/PruebaDWidget.entitlements
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) LABORATORIO
     info:
       properties:
+        CFBundleShortVersionString: "1.1"
+        CFBundleVersion: "2"
         AleEscenario: "D"
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
 
-  # Pone el widget de D en la pantalla de inicio de un simulador y comprueba que lee lo que escribió la app. Lo corre simulador.sh.
+  # Las pruebas de D en la pantalla de un simulador: que su widget lee lo que escribió la app, y que los datos siguen tras cerrarla. Las corre simulador.sh.
   PruebaDEnPantalla:
     type: bundle.ui-testing
     platform: iOS
     sources:
+      - Fuentes/Pruebas/Recorrer.swift
       - Fuentes/Pruebas/WidgetEnInicio.swift
+      - Fuentes/Pruebas/DatosEnPantalla.swift
     dependencies:
       - target: PruebaD
     settings:

@@ -20,6 +20,8 @@ enum GrupoCompartido {
         let contador: Int
         let cuando: Date
         let nombres: [Nombre]
+        /// Si los archivos que la app dejó en la carpeta estaban enteros. Solo lo mira el widget de D.
+        var datos: Bool?
         var id: String { quien }
     }
 
@@ -55,6 +57,8 @@ enum GrupoCompartido {
         FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: grupo)
     }
 
+    static var carpetaAbierta: URL? { abierto.flatMap { carpeta(de: $0.grupo) } }
+
     private static var almacen: UserDefaults? {
         abierto.flatMap { UserDefaults(suiteName: $0.grupo) }
     }
@@ -75,14 +79,14 @@ enum GrupoCompartido {
     }
 
     private static var lugarDeLecturas: URL? {
-        abierto.flatMap { carpeta(de: $0.grupo) }?.appendingPathComponent("lecturas-" + letra, isDirectory: true)
+        carpetaAbierta?.appendingPathComponent("lecturas-" + letra, isDirectory: true)
     }
 
     // Lee el contador y deja dicho, en la carpeta del grupo, qué leyó este proceso.
     @discardableResult
-    static func leerYAnotar() -> Int? {
+    static func leerYAnotar(datos: Bool? = nil) -> Int? {
         guard let contador = leerContador(), let lugar = lugarDeLecturas else { return nil }
-        let lectura = Lectura(quien: yo, contador: contador, cuando: Date(), nombres: nombres)
+        let lectura = Lectura(quien: yo, contador: contador, cuando: Date(), nombres: nombres, datos: datos)
         try? FileManager.default.createDirectory(at: lugar, withIntermediateDirectories: true)
         try? JSONEncoder().encode(lectura).write(to: lugar.appendingPathComponent(yo + ".json"), options: .atomic)
         return contador

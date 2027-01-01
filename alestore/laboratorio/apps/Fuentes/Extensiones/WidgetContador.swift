@@ -5,6 +5,17 @@ struct EntradaContador: TimelineEntry {
     let date: Date
     // nil quiere decir que el widget no tiene acceso al grupo.
     let contador: Int?
+    // Si los archivos que la app dejó en el grupo están enteros. nil si no hay, o si esta app no los usa.
+    var datos: Bool?
+
+    static func leer() -> EntradaContador {
+        #if LABORATORIO
+        let datos = Laboratorio.grupoEntero()
+        #else
+        let datos: Bool? = nil
+        #endif
+        return EntradaContador(date: Date(), contador: GrupoCompartido.leerYAnotar(datos: datos), datos: datos)
+    }
 }
 
 struct ProveedorContador: TimelineProvider {
@@ -13,13 +24,12 @@ struct ProveedorContador: TimelineProvider {
     }
 
     func getSnapshot(in context: Context, completion: @escaping (EntradaContador) -> Void) {
-        completion(EntradaContador(date: Date(), contador: GrupoCompartido.leerYAnotar()))
+        completion(.leer())
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<EntradaContador>) -> Void) {
-        let entrada = EntradaContador(date: Date(), contador: GrupoCompartido.leerYAnotar())
         // La app pide la recarga cada vez que suma, así que no hace falta un horario.
-        completion(Timeline(entries: [entrada], policy: .never))
+        completion(Timeline(entries: [.leer()], policy: .never))
     }
 }
 
@@ -35,6 +45,10 @@ struct VistaContador: View {
                     .font(.largeTitle.monospacedDigit())
                 Text("Contador compartido")
                     .font(.caption)
+                if let datos = entrada.datos {
+                    Label(datos ? "Archivos enteros" : "Archivos dañados", systemImage: datos ? "checkmark.circle.fill" : "xmark.octagon.fill")
+                        .font(.caption)
+                }
             } else {
                 Text("App Group no disponible")
                     .font(.caption)

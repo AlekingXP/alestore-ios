@@ -505,6 +505,10 @@
    "que_es": "Está en la firma y el perfil la autoriza."
   },
   {
+   "id": "parcial",
+   "que_es": "Está en la firma, pero sin algo de lo que la app pedía."
+  },
+  {
    "id": "sustituida",
    "que_es": "Es un grupo que está en la firma con el nombre que autoriza el perfil, no con el que la app pide."
   },
@@ -752,7 +756,7 @@
    "motor": "servidor",
    "origen": "alestore",
    "quien": "motor",
-   "recomendacion": "Subir una versión sin esa parte, o firmarla con las herramientas de Apple.",
+   "recomendacion": "Firmarla sin esa parte: lo que hacía no estará, y lo demás queda igual. Para tenerla, firmar la app con las herramientas de Apple.",
    "tecnica": "Una app anidada (de reloj o App Clip) o un programa de dentro lleva permisos propios: necesita su identificador y su perfil, y este motor solo firma la app y sus extensiones.",
    "usuario": "La app trae otra app dentro, y AleStore no la firma."
   },
@@ -983,7 +987,7 @@
    "origen": "paquete",
    "quien": "app",
    "recomendacion": "Si el widget sale vacío, es por esto. Si la app es tuya, pon el mismo grupo en las dos partes y compílala otra vez.",
-   "tecnica": "Las dos declaran App Groups y no tienen ninguno en común, o solo se distinguen en las mayúsculas. Llegó así: no es un fallo de la firma.",
+   "tecnica": "La extensión declara App Groups y no tiene ninguno en común con la app, o solo se distinguen en las mayúsculas. Llegó así: no es un fallo de la firma.",
    "usuario": "La app y una de sus extensiones piden grupos distintos."
   },
   {
@@ -1070,7 +1074,7 @@
    "origen": "alestore",
    "quien": "perfil",
    "recomendacion": "Usar un perfil de desarrollo o Ad Hoc.",
-   "tecnica": "Es de empresa (ProvisionsAllDevices): solo sirve dentro de esa empresa.",
+   "tecnica": "Es de empresa (ProvisionsAllDevices), que solo sirve dentro de esa empresa, o de la App Store, que no trae ningún iPhone.",
    "usuario": "El perfil no es de un tipo que AleStore use."
   },
   {
@@ -1239,13 +1243,13 @@
    "codigo": "IPA-001",
    "componente": "paquete",
    "en_la_app": "Consigue otra vez el archivo: este está dañado o no es de una app para tu iPhone.",
-   "en_parte": "",
+   "en_parte": "parcial",
    "gravedad": "grave",
    "motor": "ambos",
    "origen": "paquete",
    "quien": "app",
    "recomendacion": "Subir otra vez el archivo original.",
-   "tecnica": "El IPA está dañado, le falta algo o el analizador lo rechazó.",
+   "tecnica": "El archivo está dañado, le falta algo que no puede faltar, o el analizador lo rechazó.",
    "usuario": "El paquete no sirve."
   },
   {
@@ -1287,9 +1291,9 @@
    "motor": "ambos",
    "origen": "alestore",
    "quien": "app",
-   "recomendacion": "Lo que hacía esa extensión (un widget, compartir, avisos) no estará. Para tenerla, instalar otra vez la app y conservar sus extensiones.",
-   "tecnica": "La extensión se quitó del paquete antes de firmar, porque lo eligió quien firma o por su ajuste de extensiones.",
-   "usuario": "La app se firmó sin una de sus extensiones."
+   "recomendacion": "Lo que hacía esa parte (un widget, compartir, el reloj) no estará. Para tenerla, instalar otra vez la app y conservar sus extensiones.",
+   "tecnica": "La extensión o la app de dentro se quitó del paquete antes de firmar, porque lo eligió quien firma o por su ajuste de extensiones.",
+   "usuario": "La app se firmó sin una de sus partes."
   },
   {
    "bloquea": false,
@@ -1440,6 +1444,48 @@
    "usuario": "La app pide algo que no todos los iPhone tienen."
   },
   {
+   "bloquea": false,
+   "clase": "",
+   "codigo": "IPA-015",
+   "componente": "paquete",
+   "en_parte": "",
+   "gravedad": "aviso",
+   "motor": "servidor",
+   "origen": "paquete",
+   "quien": "app",
+   "recomendacion": "Nada, si se va a firmar. Si tenía que llegar firmada por Apple, conseguir otra copia.",
+   "tecnica": "No trae firma, la que trae está cambiada o vencida, o su certificado o su perfil no son de Apple. Al firmarla se pone una nueva.",
+   "usuario": "La app no llegó con una firma que valga."
+  },
+  {
+   "bloquea": false,
+   "clase": "pendiente",
+   "codigo": "IPA-016",
+   "componente": "paquete",
+   "en_parte": "",
+   "gravedad": "aviso",
+   "motor": "servidor",
+   "origen": "paquete",
+   "quien": "app",
+   "recomendacion": "Instalarla y comprobar que abre. Si el iPhone la rechaza, conseguir otra copia.",
+   "tecnica": "Le falta una versión o un identificador, o trae un nombre raro, un enlace o un hueco sin rellenar. No impide firmarla, pero aquí no se sabe si iOS lo acepta. El detalle dice qué es.",
+   "usuario": "El paquete trae algo poco común, y hay que verlo en un iPhone."
+  },
+  {
+   "bloquea": false,
+   "clase": "",
+   "codigo": "IPA-017",
+   "componente": "paquete",
+   "en_parte": "",
+   "gravedad": "info",
+   "motor": "servidor",
+   "origen": "paquete",
+   "quien": "app",
+   "recomendacion": "No hace falta nada.",
+   "tecnica": "Algo que conviene saber y que no cambia la firma. El detalle dice qué es.",
+   "usuario": "Un detalle del paquete."
+  },
+  {
    "bloquea": true,
    "clase": "corregible",
    "codigo": "CERT-003",
@@ -1482,6 +1528,20 @@
    "recomendacion": "Firmar con un certificado y un perfil que haya dado Apple.",
    "tecnica": "Su cadena no termina en la raíz de Apple. La firma puede estar bien hecha, pero ningún iPhone la instalaría.",
    "usuario": "El certificado o el perfil no son de Apple."
+  },
+  {
+   "bloquea": true,
+   "clase": "corregible",
+   "codigo": "CERT-006",
+   "componente": "certificado",
+   "en_parte": "",
+   "gravedad": "grave",
+   "motor": "servidor",
+   "origen": "apple",
+   "quien": "perfil",
+   "recomendacion": "Subir el certificado de desarrollo o de distribución con que se hizo el perfil.",
+   "tecnica": "No es de firma de código (extendedKeyUsage codeSigning), como pasa con los de avisos, o su llave no es RSA.",
+   "usuario": "El certificado no sirve para firmar apps."
   },
   {
    "bloquea": false,
