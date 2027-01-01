@@ -13,6 +13,17 @@ import Combine
 import UniformTypeIdentifiers
 import MinimuxerCommon
 
+extension PairingProtocol {
+    /// Cómo se le dice a la persona: `rawValue` es el nombre interno.
+    var shownName: String {
+        switch self {
+        case .rppairing: return NSLocalizedString("remote pairing", comment: "")
+        case .lockdown: return NSLocalizedString("cable pairing", comment: "")
+        case .unknown: return NSLocalizedString("unknown pairing", comment: "")
+        }
+    }
+}
+
 @MainActor
 public final class PairingFileManagementViewModel: ObservableObject {
     public enum ActiveAlert: Identifiable {
@@ -101,7 +112,7 @@ public final class PairingFileManagementViewModel: ObservableObject {
                     targetImportMode = nil
                     connect()
                 } catch {
-                    activeAlert = .importError("Failed to import pairing file: \(error.localizedDescription)")
+                    activeAlert = .importError(String(format: NSLocalizedString("The pairing file wasn't imported: %@", comment: ""), error.localizedDescription))
                 }
                 return
             }
@@ -117,7 +128,7 @@ public final class PairingFileManagementViewModel: ObservableObject {
                 targetImportMode = nil
                 connect()
             } catch {
-                activeAlert = .importError("Failed to import pairing file: \(error.localizedDescription)")
+                activeAlert = .importError(String(format: NSLocalizedString("The pairing file wasn't imported: %@", comment: ""), error.localizedDescription))
             }
         case .failure(let error):
             activeAlert = .importError(error.localizedDescription)
@@ -131,7 +142,7 @@ public final class PairingFileManagementViewModel: ObservableObject {
             targetImportMode = nil
             connect()
         } catch {
-            activeAlert = .importError("Failed to import pairing file: \(error.localizedDescription)")
+            activeAlert = .importError(String(format: NSLocalizedString("The pairing file wasn't imported: %@", comment: ""), error.localizedDescription))
         }
     }
 
@@ -141,7 +152,7 @@ public final class PairingFileManagementViewModel: ObservableObject {
             targetImportMode = nil
             connect()
         } catch {
-            activeAlert = .importError("Failed to import pairing file: \(error.localizedDescription)")
+            activeAlert = .importError(String(format: NSLocalizedString("The pairing file wasn't imported: %@", comment: ""), error.localizedDescription))
         }
     }
 
@@ -159,16 +170,16 @@ public final class PairingFileManagementViewModel: ObservableObject {
                 "Your saved preference is **%@**, but the provided pairing file is **%@**.\n\nDo you want to switch and accept **%@** as your preferred protocol, or load it without changing your preference?",
                 comment: ""
             ),
-            saved.rawValue,
-            provided.rawValue,
-            provided.rawValue
+            saved.shownName,
+            provided.shownName,
+            provided.shownName
         )
 
         let alert = UIAlertController(title: title, message: nil, preferredStyle: .alert)
         alert.setMarkdownMessage(message)
 
         alert.addAction(UIAlertAction(
-            title: String(format: NSLocalizedString("Switch to %@", comment: ""), provided.rawValue),
+            title: String(format: NSLocalizedString("Switch to %@", comment: ""), provided.shownName),
             style: .default
         ) { [weak self] _ in
             self?.confirmProtocolMismatch(url: url, newProtocol: provided)
@@ -199,7 +210,7 @@ public final class PairingFileManagementViewModel: ObservableObject {
             refresh()
         } catch {
             debugLog("[PairingFileManagementViewModel] Failed to activate \(proto.rawValue): \(error)")
-            activeAlert = .importError("Failed to activate \(proto.rawValue): \(error.localizedDescription)")
+            activeAlert = .importError(String(format: NSLocalizedString("The change of pairing couldn't be made: %@", comment: ""), error.localizedDescription))
             refresh()
         }
     }

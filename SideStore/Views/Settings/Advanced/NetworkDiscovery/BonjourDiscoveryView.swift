@@ -161,12 +161,12 @@ struct BonjourDiscoveryView: View {
             .padding(.top, 4)
             
             VStack(spacing: 8) {
-                Text("Ensure **Local Network Access** is provided otherwise this function may not work as intended since it is based on L N A...")
+                Text("AleStore needs permission to use the local network. Turn it on in iOS:")
                     .font(.caption)
                     .foregroundColor(.secondary)
                     .multilineTextAlignment(.center)
                 
-                Text("**Settings -> apps -> AleStore -> LocalNetworkAccess = toggle on**")
+                Text("Settings › Apps › AleStore › Local Network")
                     .font(.caption.bold())
                     .foregroundColor(.secondary)
                     .multilineTextAlignment(.center)
@@ -268,7 +268,7 @@ struct ServiceTypesView: View {
                             SwiftUI.Button {
                                 viewModel.serviceTypeGroupOption = opt
                             } label: {
-                                Label(opt.rawValue, systemImage: viewModel.serviceTypeGroupOption == opt ? "checkmark" : "")
+                                Label(LocalizedStringKey(opt.rawValue), systemImage: viewModel.serviceTypeGroupOption == opt ? "checkmark" : "")
                             }
                         }
                     } label: {
@@ -280,7 +280,7 @@ struct ServiceTypesView: View {
                             SwiftUI.Button {
                                 viewModel.serviceTypeSortOption = opt
                             } label: {
-                                Label(opt.rawValue, systemImage: viewModel.serviceTypeSortOption == opt ? "checkmark" : "")
+                                Label(LocalizedStringKey(opt.rawValue), systemImage: viewModel.serviceTypeSortOption == opt ? "checkmark" : "")
                             }
                         }
                     } label: {
@@ -297,7 +297,7 @@ struct ServiceTypesView: View {
                 }
                 .confirmationDialog("Group By", isPresented: $showGroupDialog) {
                     ForEach(ServiceTypeGroupOption.allCases, id: \.self) { opt in
-                        SwiftUI.Button(opt.rawValue) {
+                        SwiftUI.Button(LocalizedStringKey(opt.rawValue)) {
                             viewModel.serviceTypeGroupOption = opt
                         }
                     }
@@ -310,7 +310,7 @@ struct ServiceTypesView: View {
                 }
                 .confirmationDialog("Sort By", isPresented: $showSortDialog) {
                     ForEach(ServiceTypeSortOption.allCases, id: \.self) { opt in
-                        SwiftUI.Button(opt.rawValue) {
+                        SwiftUI.Button(LocalizedStringKey(opt.rawValue)) {
                             viewModel.serviceTypeSortOption = opt
                         }
                     }
@@ -369,12 +369,12 @@ struct ServiceTypesView: View {
             .padding(.top, 4)
             
             VStack(spacing: 8) {
-                Text("Ensure **Local Network Access** is provided otherwise this function may not work as intended since it is based on L N A...")
+                Text("AleStore needs permission to use the local network. Turn it on in iOS:")
                     .font(.caption)
                     .foregroundColor(.secondary)
                     .multilineTextAlignment(.center)
                 
-                Text("**Settings -> apps -> AleStore -> LocalNetworkAccess = toggle on**")
+                Text("Settings › Apps › AleStore › Local Network")
                     .font(.caption.bold())
                     .foregroundColor(.secondary)
                     .multilineTextAlignment(.center)
@@ -407,7 +407,7 @@ struct ServiceTypesView: View {
                                 
                                 VStack(alignment: .leading, spacing: 2) {
                                     if let friendly = typeInfo.friendlyName {
-                                        Text(friendly)
+                                        Text(LocalizedStringKey(friendly))
                                             .font(.body)
                                             .lineLimit(1)
                                         Text(typeInfo.rawType)
@@ -488,7 +488,7 @@ struct ServiceInstancesView: View {
                 instancesList
             }
         }
-        .navigationTitle(friendlyName ?? serviceType)
+        .navigationTitle(friendlyName.map { NSLocalizedString($0, comment: "") } ?? serviceType)
         #if !os(tvOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
@@ -514,7 +514,7 @@ struct ServiceInstancesView: View {
                             SwiftUI.Button {
                                 viewModel.instanceGroupOption = opt
                             } label: {
-                                Label(opt.rawValue, systemImage: viewModel.instanceGroupOption == opt ? "checkmark" : "")
+                                Label(LocalizedStringKey(opt.rawValue), systemImage: viewModel.instanceGroupOption == opt ? "checkmark" : "")
                             }
                         }
                     } label: {
@@ -526,7 +526,7 @@ struct ServiceInstancesView: View {
                             SwiftUI.Button {
                                 viewModel.instanceSortOption = opt
                             } label: {
-                                Label(opt.rawValue, systemImage: viewModel.instanceSortOption == opt ? "checkmark" : "")
+                                Label(LocalizedStringKey(opt.rawValue), systemImage: viewModel.instanceSortOption == opt ? "checkmark" : "")
                             }
                         }
                     } label: {
@@ -543,7 +543,7 @@ struct ServiceInstancesView: View {
                 }
                 .confirmationDialog("Group By", isPresented: $showGroupDialog) {
                     ForEach(ServiceInstanceGroupOption.allCases, id: \.self) { opt in
-                        SwiftUI.Button(opt.rawValue) {
+                        SwiftUI.Button(LocalizedStringKey(opt.rawValue)) {
                             viewModel.instanceGroupOption = opt
                         }
                     }
@@ -556,7 +556,7 @@ struct ServiceInstancesView: View {
                 }
                 .confirmationDialog("Sort By", isPresented: $showSortDialog) {
                     ForEach(ServiceInstanceSortOption.allCases, id: \.self) { opt in
-                        SwiftUI.Button(opt.rawValue) {
+                        SwiftUI.Button(LocalizedStringKey(opt.rawValue)) {
                             viewModel.instanceSortOption = opt
                         }
                     }
@@ -615,12 +615,12 @@ struct ServiceInstancesView: View {
             .padding(.top, 4)
             
             VStack(spacing: 8) {
-                Text("Ensure **Local Network Access** is provided otherwise this function may not work as intended since it is based on L N A...")
+                Text("AleStore needs permission to use the local network. Turn it on in iOS:")
                     .font(.caption)
                     .foregroundColor(.secondary)
                     .multilineTextAlignment(.center)
                 
-                Text("**Settings -> apps -> AleStore -> LocalNetworkAccess = toggle on**")
+                Text("Settings › Apps › AleStore › Local Network")
                     .font(.caption.bold())
                     .foregroundColor(.secondary)
                     .multilineTextAlignment(.center)
@@ -867,7 +867,7 @@ struct ServiceDetailView: View {
                         .multilineTextAlignment(.center)
                     
                     if let purpose = BonjourDiscoveryManager.friendlyName(for: resolved.type) {
-                        Text(purpose)
+                        Text(LocalizedStringKey(purpose))
                             .font(.caption)
                             .foregroundColor(.secondary)
                             .multilineTextAlignment(.center)
@@ -905,7 +905,7 @@ struct ServiceDetailView: View {
                 
                 if !viewModel.resolvedAddressItems.isEmpty {
                     ForEach(viewModel.resolvedAddressItems) { item in
-                        DetailRow(label: item.label, value: item.address, tag: item.interfaceTag, onCopy: copyWithFeedback)
+                        DetailRow(label: LocalizedStringKey(item.label), value: item.address, tag: item.interfaceTag, onCopy: copyWithFeedback)
                     }
                 }
                 
@@ -1112,7 +1112,7 @@ struct ServiceDetailView: View {
 
 // A simple key-value row with tap-to-copy and context menu
 private struct DetailRow: View {
-    let label: String
+    let label: LocalizedStringKey
     let value: String
     var tag: String? = nil
     var onCopy: ((String) -> Void)? = nil
@@ -1152,7 +1152,7 @@ private struct DetailRow: View {
             SwiftUI.Button {
                 onCopy?(value)
             } label: {
-                Label("Copy \(label)", systemImage: "doc.on.doc")
+                Label("Copy", systemImage: "doc.on.doc")
             }
         }
     }

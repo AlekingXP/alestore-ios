@@ -32,6 +32,8 @@ LISTAS = [
     "SideStore/Views/Settings/Advanced/CacheMgmt",
     "SideStore/Views/Settings/Advanced/Connection",
     "SideStore/Views/Settings/Advanced/JIT",
+    "SideStore/Views/Settings/Advanced/PairingFile",
+    "SideStore/Views/Settings/Advanced/NetworkDiscovery",
     "SideStore/Views/MyApps",
     "SideStore/Views/Components",
     "SideStore/Handlers/PipelineHandler.swift",
@@ -52,12 +54,14 @@ CLAVES = {
 NO_SE_VEN = set("""debugLog verboseLog print NSLog log fatalError precondition preconditionFailure assert assertionFailure Name Selector NSPredicate NSSortDescriptor Image UIImage UTType UTTypeReference
     appendingPathComponent appendingPathExtension hasPrefix hasSuffix contains range replacingOccurrences components split joined firstIndex index Regex NSRegularExpression string bool integer object data
     set removeObject value setValue register dequeueReusableCell instantiateViewController performSegue URL Bundle Color UIColor removingPercentEncoding trimmingCharacters CharacterSet folding
-    addingTimeInterval Logger OSLog DispatchQueue signpost withIdentifier TemporaryFile invalidParameters""".split())
+    addingTimeInterval Logger OSLog DispatchQueue signpost withIdentifier TemporaryFile invalidParameters logDetails""".split())
 NO_SE_VEN_ETIQUETAS = set("""systemName systemImage image icon named forKey forKeys identifier withIdentifier key domain separator with withReuseIdentifier keyPath ofType forResource withExtension comment category subsystem
     of options label qos specifier table tableName rawValue extension fileExtension mimeType dateFormat id file function headerKey verbatim""".split())
 # Un identificador, una ruta, un dominio o una sola palabra en minúsculas: no es una frase para una persona.
 # En una clave, una palabra en mayúsculas es un título de sección: ahí sí cuenta.
 NO_ES_FRASE = re.compile(r"^(?:[a-z]{2}_[A-Z]{2}|[a-z0-9_.\-/:%?&=+*#@\\]+|(?P<titulo>[A-Z0-9_\-.]+)|[a-z]+(?:[A-Z][a-z0-9]*)+|[A-Z][a-z0-9]+(?:[A-Z][A-Za-z0-9]*)+|[A-Z]{2,}[a-z]\w*|\W+|https?://\S+|-----BEGIN .*|\s*-----END .*|\S+\.(?:plist|xml|p12|cer|mobileprovision|ipa|json|txt|zip|conf|appex|app|framework|dylib))$", re.S)
+# Nombres de verdad: se escriben igual en español.
+NOMBRES = {"Wi-Fi", "Ethernet", "IPv4 & IPv6"}
 HUECO = re.compile(r"%(?:\d+\$)?[-+ 0#]*\d*(?:\.\d+)?(?:ll|l|h|q|z)?[@dDuUxXoOfFeEgGcCsSpaA]")
 INGLES = re.compile(r"\b(?:the|and|with|your|you|this|that|from|not|for|are|was|were|will|can|cannot|failed|signing|signed|app's|apps? (?:is|was|are)|report|tap|install(?:ed)?|kept|group name|unknown|error)\b", re.I)
 
@@ -74,13 +78,20 @@ PERDONADOS = {
     ("CertificateExporter.swift", "PRIVATE KEY"): "va en la cabecera del archivo PEM",
     ("CertificatesViewModel.swift", "Certificates"): "es la señal del grupo único: CertGroupHeaderView pone su propio título",
     ("CertificatesView.swift", "AleStore - \0"): "el nombre que se propone: el de la app y el del aparato",
+    ("BonjourDiscoveryView.swift", "ssh \0 -p \0"): "la orden que se copia",
     ("SideJITServerConfigView.swift", "Invalid URL"): "el motivo de .disconnected no se enseña: sale «No contesta»",
     ("SideJITServerConfigView.swift", "<binary data>"): "ocupa el sitio de la respuesta cruda del servidor",
 }
-# Funciones enteras que escriben para quien desarrolla, por el archivo y su nombre.
+# Funciones y propiedades enteras cuyo texto no llega a una persona o es para quien desarrolla, por el archivo y su nombre.
 TECNICAS = {
     ("MachOResourceViewer.swift", "generateDumpText"): "el informe del ejecutable, como el de otool: se copia o se manda a quien lo sabe leer",
     ("PipelineHandler.swift", "requestBackgroundSuspension"): "no la llama nadie: en InstallAppOperation está comentada",
+    ("WirelessPairViewModel.swift", "typeBadge"): "no la enseña nadie",
+    ("PairingFileManagementViewModel.swift", "id"): "distingue un aviso de otro, no se enseña",
+    ("BonjourDiscoveryViewModel.swift", "copyAllResolvedInfo"): "no la llama nadie: lo que se copia sale de copyAsJSON",
+    ("BonjourDiscoveryViewModel.swift", "logDetails"): "va al registro",
+    ("BonjourDiscoveryViewModel.swift", "decodeDeviceModel"): "modelos de Apple: son nombres propios",
+    ("BonjourDiscoveryViewModel.swift", "dnsSDRawRecords"): "los registros DNS tal como los escribe el protocolo",
 }
 # Falta su español, y el archivo lo está cambiando otra persona: no hace fallar, pero se dice siempre. Cuando quede libre, se arregla y se quita de aquí.
 EN_OTRAS_MANOS = {
@@ -211,6 +222,7 @@ def frase(x, clave=False):
     y = HUECO.sub(" ", x.replace("\0", " ")).strip()
     if not re.search(r"[A-Za-zÀ-ɏ]{2}", y): return False
     m = NO_ES_FRASE.match(y)
+    if y in NOMBRES: return False
     # «3 items»: una palabra detrás de un hueco también es para una persona
     if not m or re.search(r"\0 [a-z]{4,}$", x): return True
     return clave and bool(m.group("titulo")) and len(y) > 3
@@ -219,7 +231,7 @@ def frase(x, clave=False):
 def rangos(archivo, s):
     """Los renglones de las funciones de TECNICAS que están en este archivo."""
     for (a, quien), porque in TECNICAS.items():
-        m = a == os.path.basename(archivo) and re.search(rf"\bfunc {quien}\b[^{{]*\{{", s)
+        m = a == os.path.basename(archivo) and re.search(rf"\b(?:func {quien}\b[^{{]*|var {quien}\b[^{{=]*)\{{", s)
         if m: yield s.count("\n", 0, m.start()) + 1, s.count("\n", 0, salta(s, m.end() - 1)) + 1, porque
 
 
