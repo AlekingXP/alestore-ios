@@ -55,12 +55,28 @@ avisar() {  # app cómo: le dice a la app y a su widget cómo se llama ahora el 
   done
 }
 
+preguntar() {  # archivo argumentos...: abre la app con -diagnostico y guarda lo que contesta. Si calla, enseña lo que dijo el simulador y por qué se cerró
+  local sale="$1" dicho=compilado/registros/consola.txt queja=compilado/registros/lanzar.txt cierre
+  shift
+  hasta 180 xcrun simctl launch --console --terminate-running-process "$ID" "$APP" -diagnostico "$@" > "$dicho" 2> "$queja" || true
+  sed -n 's/^.*DIAGNOSTICO //p' "$dicho" > "$sale"
+  [ ! -s "$sale" ] || return 0
+  aviso "La app no contestó. Esto fue lo que salió:"
+  tail -n 15 "$queja" "$dicho"
+  cierre="$(ls -t "$HOME"/Library/Logs/DiagnosticReports/PruebaD* 2>/dev/null | head -n 1 || true)"
+  [ -z "$cierre" ] || { echo "$cierre"; head -c 5000 "$cierre"; echo; }
+  return 1
+}
+
 ver() {  # título app estado-esperado nombres-que-abren
   local sale="salida/simulador-$(echo "$1" | tr -d ',.' | tr ' ' '-').json"
   mkdir -p salida
-  xcrun simctl uninstall "$ID" "$APP" 2>/dev/null || true
-  hasta 180 xcrun simctl install "$ID" "$2"
-  hasta 180 xcrun simctl launch --console --terminate-running-process "$ID" "$APP" -diagnostico -sumar 2>/dev/null | sed -n 's/^.*DIAGNOSTICO //p' > "$sale" || true
+  # dos veces como mucho: a estos Mac les cuesta a veces abrir la primera después de compilar. Cada vez, recién instalada
+  for _ in 1 2; do
+    xcrun simctl uninstall "$ID" "$APP" 2>/dev/null || true
+    hasta 180 xcrun simctl install "$ID" "$2"
+    ! preguntar "$sale" -sumar || break
+  done
   python3 - "$1" "$sale" "$3" "$4" <<'FINPY' || FALLAS=1
 import json, sys
 titulo, archivo, estado, abren = sys.argv[1:]
@@ -94,7 +110,7 @@ abre() {  # título lo-que-tiene-que-decir [argumentos]: abre D, la deja mirar s
   local titulo="$1" espera="$2" sale
   shift 2
   sale="salida/datos-$(echo "$titulo" | tr -d ',.' | tr ' ' '-').json"
-  hasta 180 xcrun simctl launch --console --terminate-running-process "$ID" "$APP" -diagnostico "$@" 2>/dev/null | sed -n 's/^.*DIAGNOSTICO //p' > "$sale" || true
+  preguntar "$sale" "$@" || true
   python3 - "$titulo" "$sale" "$espera" <<'FINPY' || FALLAS=1
 import json, sys
 titulo, archivo, espera = sys.argv[1:]
