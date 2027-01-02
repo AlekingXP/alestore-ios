@@ -3,8 +3,9 @@ import Testing
 @testable import SideStore
 
 /// Dos o tres apps que comparten grupos, cada una con sus respaldos, muchos días al azar: se desactivan, vuelven, piden uno de antes, traen otro de fuera, pierden un
-/// grupo, un archivo no se deja copiar, y el ayudante se cierra a mitad. Lo que una escribe lleva detrás las señas de todo lo que había antes, así que se puede saber
-/// si algo de lo escrito ya no está en ningún sitio. La foto no: cada una tapa la de antes, y solo se puede pedir con su día. Los datos son inventados y de usar y tirar.
+/// grupo, las borran desde la pantalla de inicio, un archivo no se deja copiar, y el ayudante se cierra a mitad. Lo que una escribe lleva detrás las señas de todo lo
+/// que había antes, así que se puede saber si algo de lo escrito ya no está en ningún sitio. La foto no: cada una tapa la de antes, y solo se puede pedir con su día.
+/// Los datos son inventados y de usar y tirar.
 @Suite(.serialized) struct DosApps
 {
     private struct Azar: RandomNumberGenerator
@@ -63,6 +64,8 @@ import Testing
         var dudas: [String: Set<String>] = [:]
         /// Lo que hace más de la cuenta en esta historia, para llegar a lo que pasa pocas veces. O lo contrario: solo el uso de siempre, donde no puede sobrar nada.
         var (manias, tranquila, nadieBorra) = ([Int](), false, false)
+        /// Los que usan en esta historia. Con pocos, se cruzan más.
+        var cuales = Casa.archivos
         var faltaDeUnDia: [String] = []
         /// Después de un corte, o de volver a otro día, ya no se sabe de dónde viene todo, y preguntar está bien.
         var todoNormal = true
@@ -310,10 +313,10 @@ import Testing
         func dia(_ app: String, relojLoco: Bool, _ azar: inout Azar) throws -> String?
         {
             let (corto, puesta, hay, seUsa) = (String(app.last!), self.puestas.contains(app), Respaldo.hay(self.respaldos, app: app), self.puestas.contains(app) && !self.aMedias.contains(app))
-            let (grupo, archivo) = (self.suyos[app]!.keys.sorted().randomElement(using: &azar), Self.archivos.randomElement(using: &azar)!)
+            let (grupo, archivo) = (self.suyos[app]!.keys.sorted().randomElement(using: &azar), self.cuales.randomElement(using: &azar)!)
             let hora = relojLoco && Bool.random(using: &azar) ? Date(timeIntervalSinceNow: Double.random(in: -100_000 ... 100_000, using: &azar)) : nil
             let terco = puesta && grupo != nil && !self.tranquila && Int.random(in: 0 ... 9, using: &azar) == 0 ? self.carpeta(app, grupo!).appendingPathComponent(archivo) : nil
-            let (azarosa, insiste) = (Int.random(in: 0 ... (self.tranquila ? 12 : 19), using: &azar), Int.random(in: 0 ... 3, using: &azar) == 0)
+            let (azarosa, insiste) = (Int.random(in: 0 ... (self.tranquila ? 12 : 21), using: &azar), Int.random(in: 0 ... 3, using: &azar) == 0)
             let que = insiste ? self.manias.randomElement(using: &azar) ?? azarosa : azarosa == 5 && self.nadieBorra ? 0 : azarosa
             // para traer uno de fuera, antes hay que haberlo sacado
             switch que == 17 && self.exportados[app] == nil ? 16 : que
@@ -370,7 +373,8 @@ import Testing
             case 18 where seUsa || !puesta:
                 // con la app puesta o sin ella. El día que elige tiene que seguir entero hasta que vuelva
                 guard let cual = Respaldo.deAntes(self.respaldos, app: app).map(\.sitio).randomElement(using: &azar) else { return nil }
-                if case let suyo = self.contenido(cual), self.pedidos[app]?.contains(suyo) != true { self.pedidos[app, default: []].append(suyo) }
+                let suyo = self.contenido(cual)
+                if self.pedidos[app]?.contains(suyo) != true { self.pedidos[app, default: []].append(suyo) }
                 let seCambio = try Respaldo.intercambiar(self.respaldos, app: app, con: cual)
                 self.motivo(app)
                 self.todoNormal = false
@@ -380,7 +384,8 @@ import Testing
                 let fin = try self.restaura(app, vacia: !puesta, elige: true, acepta: Int.random(in: 0 ... 3, using: &azar) > 0, &azar)
                 if fin == .no
                 {
-                    // no se restauró: cada uno vuelve a su sitio
+                    // dijo que no: cada uno vuelve a su sitio, y ese día ya no está pedido
+                    self.pedidos[app]!.removeAll { $0 == suyo }
                     if !puesta { try self.quita(app) }
                     if seCambio { try Respaldo.intercambiar(self.respaldos, app: app, desistiendo: true) }
                 }
@@ -390,6 +395,23 @@ import Testing
                 Self.apps.forEach(self.motivo)
                 self.todoNormal = false
                 return "se pierde el registro"
+            case 20 where seUsa:
+                // la persona la borra desde la pantalla de inicio. Lo que no estaba guardado se va con ella, y lo último que queda es su respaldo
+                let mios = self.lee(self.datos(app).appendingPathComponent("Documents/x"))
+                try self.quita(app, sinAvisar: true)
+                self.escrito[app]?.subtract(mios.subtracting(self.guardado(de: app)))
+                self.todoNormal = false
+                if !hay { _ = try? Respaldo.intercambiar(self.respaldos, app: app) }
+                guard Respaldo.hay(self.respaldos, app: app) else { return "borran \(corto), sin respaldo" }
+                try Respaldo.marcarSinDevolver(self.respaldos, app: app)
+                self.ultimo[app, default: []].append(self.lee(self.respaldos.appendingPathComponent(app + "/App/Documents/x")))
+                return "borran \(corto) desde el inicio"
+            case 20 ... 21 where !puesta:
+                // la vuelven a firmar en vez de activarla: entra vacía, y la marca sigue ahí
+                try self.pon(app)
+                self.motivo(app)
+                self.todoNormal = false
+                return "firman otra vez \(corto)"
             default: return nil
             }
         }
@@ -408,7 +430,8 @@ import Testing
             if Bool.random(using: &azar) { for x in Casa.apps { c.suyos[x] = Casa.grupos.filter { _ in Int.random(in: 0 ... 2, using: &azar) > 0 }.reduce(into: [:]) { $0[$1] = $1 } } }
             for x in Casa.apps.prefix(cuantas) { try c.pon(x) }
             (c.tranquila, c.nadieBorra) = (Int.random(in: 0 ... 3, using: &azar) == 0, Bool.random(using: &azar))
-            if !c.tranquila { c.manias = Array([5, 12, 13, 14, 15, 17, 17, 18, 18].shuffled(using: &azar).prefix(Int.random(in: 0 ... 3, using: &azar))) }
+            if !c.tranquila { c.manias = Array([5, 12, 13, 14, 15, 17, 17, 18, 18, 20].shuffled(using: &azar).prefix(Int.random(in: 0 ... 3, using: &azar))) }
+            c.cuales = Array(Casa.archivos.shuffled(using: &azar).prefix(Int.random(in: 1 ... 6, using: &azar)))
             // a una le pasan más cosas que a las otras: en los mismos días llega más lejos
             let principal = Casa.apps.prefix(cuantas).randomElement(using: &azar)!
             for _ in 1 ... (deFuera("DIAS") ?? 50)
