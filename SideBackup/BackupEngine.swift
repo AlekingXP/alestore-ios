@@ -155,6 +155,8 @@ final class BackupEngine: NSObject, Sendable {
         var deOtras: Set<String> = []
         /// La app no estaba puesta.
         var noEstaba = false
+        /// La persona eligió volver a ese día, no solo activar la app.
+        var aEseDia = false
         /// La persona dijo que lo que comparte con otra app se quede como está hoy.
         var gruposComoHoy = false
         
@@ -163,6 +165,7 @@ final class BackupEngine: NSObject, Sendable {
             let dice = { (n: String) in enlace.queryItems?.first { $0.name == n }?.value }
             (self.guarda, self.pedido, self.tolera, self.comoHoy) = (que == "backup", dice("pedido") ?? "", dice("tolera") == "1", dice("hoy") == "1")
             (self.deOtras, self.noEstaba, self.gruposComoHoy) = (Set((dice("compartidos") ?? "").split(separator: ",").map(String.init)), dice("vacia") == "1", dice("grupos") == "1")
+            self.aEseDia = dice("elegido") == "1"
         }
     }
     
@@ -203,7 +206,7 @@ final class BackupEngine: NSObject, Sendable {
         let documentsDirectory = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
         let libraryDirectory = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask)[0]
         return Respaldo.Encargo(app: bundleIdentifier, raices: [documentsDirectory, libraryDirectory].map { (ruta: GruposDeRespaldo.deLaApp + "/" + $0.lastPathComponent, carpeta: $0) },
-                                respaldos: try Self.carpetaDeRespaldos(context: context), taller: libraryDirectory.appendingPathComponent(Respaldo.carpetaDeTrabajo), pedido: orden.pedido, tolera: orden.tolera, comoHoy: orden.comoHoy, noEstaba: orden.noEstaba, gruposComoHoy: orden.gruposComoHoy, disco: Self.disco)
+                                respaldos: try Self.carpetaDeRespaldos(context: context), taller: libraryDirectory.appendingPathComponent(Respaldo.carpetaDeTrabajo), pedido: orden.pedido, tolera: orden.tolera, comoHoy: orden.comoHoy, noEstaba: orden.noEstaba, aEseDia: orden.aEseDia, gruposComoHoy: orden.gruposComoHoy, disco: Self.disco)
     }
     
     private func carpeta(delGrupo grupo: String, context: BackupError.Context) throws -> URL {

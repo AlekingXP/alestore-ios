@@ -570,6 +570,7 @@ import Testing
         {
             try await m.hacer(.backup(app))
             try m.telefono.poner("Documents/notas.txt", "de hoy", en: self.id)
+            try self.escribe(["compartido.txt": "de hoy"], compartida)
         }
         try self.escribe(["fotos/nueva.jpg": "de la otra"], compartida)
         let op = activando ? AppOperation.activate(app) : .restore(app)
@@ -583,9 +584,57 @@ import Testing
         m.acepta = true
         try await m.hacer(op)
         #expect(self.lee(self.sitio(m, "Documents/notas.txt")) == "hola" && self.lee(compartida.appendingPathComponent("fotos/nueva.jpg")) == "de la otra")
-        #expect(self.lee(compartida.appendingPathComponent("compartido.txt")) == "de los dos")
+        #expect(self.lee(compartida.appendingPathComponent("compartido.txt")) == (activando ? "de los dos" : "de hoy"))
         #expect(self.lee(m.respaldo(self.id).appendingPathComponent("\(self.elGrupo(m))/compartido.txt")) == (activando ? "solo en el respaldo" : "de los dos"))
         #expect(Firma.informes.uno(self.id)?.hallazgos.contains { $0.codigo == "BACKUP-009" && $0.detalle.contains(self.elGrupo(m)) } == true)
+    }
+    
+    /// Con la app desactivada, la persona pide uno de sus días para recuperar algo que compartía y la otra estropeó. No es activarla: se pregunta, y ese respaldo no se borra.
+    @Test func restaurarUnDiaConLaAppFueraPregunta() async throws
+    {
+        let m = try Mundo()
+        let app = try await self.puesta(m), (otra, compartida) = try await self.conOtra(m), fuera = self.respaldos(m).deletingLastPathComponent().appendingPathComponent("exportado")
+        try self.escribe(["compartido.txt": "el día que quiero"], compartida)
+        try await m.hacer(.backup(app))
+        try FileManager.default.copyItem(at: m.respaldo(self.id), to: fuera)
+        try self.escribe(["compartido.txt": "semana 3"], compartida)
+        let grupo = self.elGrupo(m)
+        try await m.hacer(.deactivate(app))
+        try Respaldo.importar(fuera, app: self.id, en: self.respaldos(m))
+        try self.escribe(["compartido.txt": "la otra lo estropeó"], compartida)
+        let guardado = { self.lee(m.respaldo(self.id).appendingPathComponent(grupo + "/compartido.txt")) }
+        
+        m.olvidarPreguntas()
+        m.acepta = false
+        #expect(await self.codigo(m, .restore(app)) == "BACKUP-005")
+        #expect(m.preguntas.contains("comparte con: \(otra.name)") && m.telefono.apps[self.id] == nil && guardado() == "el día que quiero", "\(m.preguntas)")
+        m.acepta = true
+        try await m.hacer(.restore(app))
+        #expect(self.lee(self.sitio(m, "Documents/notas.txt")) == "hola" && self.lee(compartida.appendingPathComponent("compartido.txt")) == "la otra lo estropeó" && guardado() == "el día que quiero")
+    }
+    
+    /// Una activación se cortó con el ayudante puesto, que se anuncia con el nombre de la app. Al terminarla, ella sigue sin estar: no se pregunta por lo que la otra siguió
+    /// usando, y si tampoco sale, no queda puesta y vacía.
+    @Test(arguments: [true, false]) func terminarUnaActivacionCortadaNoPregunta(otraVezFalla: Bool) async throws
+    {
+        let m = try Mundo()
+        let app = try await self.puesta(m), (_, compartida) = try await self.conOtra(m)
+        try await m.hacer(.deactivate(app))
+        try self.escribe(["compartido.txt": "de la otra"], compartida)
+        m.telefono.ayudante = .muereSiempre
+        #expect(await self.codigo(m, .activate(app)) == "BACKUP-008" && m.telefono.esElAyudante(self.id))
+        m.telefono.ayudante = .contesta
+        m.olvidarPreguntas()
+        if otraVezFalla
+        {
+            m.antesDe = { paso, _, c in if c.ayudantePuesto, paso == .sendApp { throw CocoaError(.fileWriteUnknown) } }
+            let dice = await self.codigo(m, .activate(app))
+            #expect(dice != nil && dice != "BACKUP-008" && m.telefono.apps[self.id] == nil && Respaldo.hay(self.respaldos(m), app: self.id), "\(dice ?? "nada")")
+            m.antesDe = { _, _, _ in }
+        }
+        try await m.hacer(.activate(app))
+        #expect(m.preguntas.isEmpty && !m.telefono.esElAyudante(self.id) && self.lee(self.sitio(m, "Documents/notas.txt")) == "hola", "\(m.preguntas)")
+        #expect(self.lee(compartida.appendingPathComponent("compartido.txt")) == "de la otra" && !Respaldo.hay(self.respaldos(m), app: self.id))
     }
     
     /// Lo que aconseja esa pregunta: con la otra desactivada, lo que compartían ese día vuelve con lo demás, sin preguntar. Da igual si la primera estaba puesta.

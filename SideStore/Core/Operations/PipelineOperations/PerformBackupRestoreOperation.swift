@@ -86,7 +86,9 @@ final class PerformBackupRestoreOperation: BasePipelineOperation<InstallAppOpera
         while result.codigo != nil, result.conTolera || result.deOtra != nil, !self.isDeactivating {
             if let folders = result.deOtra {
                 let names = Set(folders.flatMap { x in shared.filter { GruposDeRespaldo.sinEquipo($0.key) == GruposDeRespaldo.sinEquipo(x.grupo) }.flatMap(\.value) }).sorted()
-                let dates = [folders.compactMap(\.hoy).max(), folders.compactMap(\.respaldo).max()].map { $0.map { Date(timeIntervalSince1970: TimeInterval($0)) } }
+                // uno traído de un ZIP y sin su lista lleva las fechas del día en que se trajo: no se dicen
+                let isDated = (try? Respaldo.manifiesto(de: Respaldo.lugar(backups, app))) != nil || (try? FileManager.default.origenDelRespaldo(app)) != .deFuera
+                let dates = [folders.compactMap(\.hoy).max(), isDated ? folders.compactMap(\.respaldo).max() : nil].map { $0.map { Date(timeIntervalSince1970: TimeInterval($0)) } }
                 guard accepted.insert(.sharedAsToday).inserted, await self.context.handler.backupHandler.keepSharedFolders(appName: name, sharedWith: names, today: dates[0], backup: dates[1]) else { break }
                 (request, result) = try await self.ask(backups, app: app, name: name, openAppURL: openAppURL, accepted: accepted, shared: shared.keys.sorted())
                 continue
@@ -150,6 +152,7 @@ final class PerformBackupRestoreOperation: BasePipelineOperation<InstallAppOpera
         queryItems += Acceptance.allCases.filter(accepted.contains).map { URLQueryItem(name: $0.rawValue, value: "1") }
         if !shared.isEmpty { queryItems.append(URLQueryItem(name: "compartidos", value: shared.joined(separator: ","))) }
         if self.action == .restore, !self.context.estabaPuesta { queryItems.append(URLQueryItem(name: "vacia", value: "1")) }
+        if case .restore? = self.context.operacion { queryItems.append(URLQueryItem(name: "elegido", value: "1")) }
 
         var openURLComponents = URLComponents()
         openURLComponents.scheme = openAppURL.scheme

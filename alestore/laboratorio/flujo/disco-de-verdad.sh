@@ -62,6 +62,8 @@ for que in respaldar restaurar; do sale="$(como $que 2>&1)" || falla "no dejó $
 rm -r "$M/d/Documents/cerrada"
 
 echo "== la operación entera, con un archivo cerrado dentro de la app"
+# el programa de la tienda está en la carpeta de quien corre esto, y el otro usuario no puede abrirlo
+unset ALESTORE_NUCLEO
 P="$(dirname "$(readlink -f "$CORTE")")"
 cp -r "$P"/Flujo-test-runner "$P"/Flujo.so "$P"/*.bundle "$B"/
 mkdir "$B/casa"; chown -R 65534:65534 "$B"

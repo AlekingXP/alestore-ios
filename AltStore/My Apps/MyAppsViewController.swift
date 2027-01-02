@@ -1899,7 +1899,7 @@ private extension MyAppsViewController
                         // no se restauró: cada respaldo vuelve a su sitio. Si se quedó a medias, no: el que se estaba devolviendo es el que hay que terminar
                         if wasSwapped, UserDefaults.standard.ayudantesPuestos[resignedID] == nil, let backups = FileManager.default.appBackupsDirectory
                         {
-                            try? Respaldo.intercambiar(backups, app: resignedID)
+                            try? Respaldo.intercambiar(backups, app: resignedID, desistiendo: true)
                         }
 
                         DispatchQueue.main.async {

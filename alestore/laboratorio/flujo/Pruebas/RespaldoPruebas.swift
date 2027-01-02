@@ -401,7 +401,8 @@ import Testing
         try self.respalda()
         for x in ["Documents/notas.txt", "Library/Preferences/com.ejemplo.plist", "Documents/base.sqlite", "Documents/base.sqlite-wal"] { try self.pon(x, "de ahora") }
         try FileManager.default.removeItem(at: self.datos.appendingPathComponent("Documents/.oculto"))
-        let (antes, bueno) = (self.foto(self.datos), self.foto(self.respaldos))
+        let losRespaldos = { self.foto(self.respaldos).filter { $0.key != ".lineas.json" } }
+        let (antes, bueno) = (self.foto(self.datos), losRespaldos())
         // falla al copiar, o falla al ponerlo en su sitio
         let cerrados = [self.disco(copiar: { de, a in
             if de.lastPathComponent == "com.ejemplo.plist" { throw CocoaError(.fileWriteNoPermission) }
@@ -413,7 +414,7 @@ import Testing
         for x in cerrados
         {
             #expect(self.motivo { try self.restaura(x) } == .noVolvio)
-            #expect(self.foto(self.datos) == antes && self.foto(self.respaldos) == bueno)
+            #expect(self.foto(self.datos) == antes && losRespaldos() == bueno)
         }
         #expect(self.motivo { try self.restaura(self.disco(libre: 1 << 20)) } == .sinEspacio)
         #expect(self.foto(self.datos) == antes)
@@ -1264,8 +1265,6 @@ import Testing
         _ = try Respaldo.respaldar(self.laOtra(pedido))
         try Respaldo.confirmar(self.respaldos, app: "com.ejemplo.e", pedido: pedido, grupos: ["group.com.ejemplo"])
     }
-    /// El disco apunta la hora a saltos: dos cosas seguidas pueden parecer la misma.
-    private func unRato() { usleep(25_000) }
     
     /// La app no estaba puesta, y la otra siguió usando la carpeta. Lo de hoy continúa lo que ella dejó, también si la otra borró algo: es como si no se hubiera ido.
     @Test func alActivarLoCompartidoSigueComoLoTieneLaOtra() throws
@@ -1286,11 +1285,13 @@ import Testing
     @Test func siLoCompartidoNoVieneDeAhiSePregunta() throws
     {
         try self.llenar()
-        try self.pon("ajustes.plist", "al principio", en: self.grupo)
+        for (x, que) in [("ajustes.plist", "al principio"), ("numero", "7")]
+        {
+            try self.pon(x, que, en: self.grupo)
+            try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -3600)], ofItemAtPath: self.grupo.appendingPathComponent(x).path)
+        }
         try self.guardaLaOtra("de la otra, viejo")
-        self.unRato()
         try self.pon("ajustes.plist", "lo último", en: self.grupo)
-        try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: 3600)], ofItemAtPath: self.grupo.appendingPathComponent("ajustes.plist").path)
         try self.respalda()
         var e = self.encargo()
         e.noEstaba = true
@@ -1312,7 +1313,6 @@ import Testing
     {
         try self.llenar()
         try self.respalda()
-        self.unRato()
         try self.pon("numero", "8", en: self.grupo)
         try self.pon("foto", "de la otra", en: self.grupo)
         try self.guardaLaOtra("más nuevo")
@@ -1337,7 +1337,6 @@ import Testing
         // y si hoy hay algo que el respaldo no tiene, tampoco
         try self.otraCarpeta()
         #expect(try Respaldo.restaurar(esta).entera)
-        self.unRato()
         try self.pon("de hoy", "x", en: self.grupo)
         #expect(self.falla { _ = try Respaldo.restaurar(otra) }?.deOtra?.map(\.grupo) == ["group.com.ejemplo"] && self.lee("numero", en: self.grupo) == "7")
     }
@@ -1363,7 +1362,6 @@ import Testing
                 #expect(try Respaldo.restaurar(otra).entera, "día \(dia)")
                 try Respaldo.quitar(self.respaldos, app: "com.ejemplo.e")
             }
-            self.unRato()
             // la abre y la cierra: su diario se junta con ella y desaparece
             try self.pon("base.sqlite", "día \(dia), la otra", en: self.grupo)
             for x in ["-wal", "-shm"] { try? FileManager.default.removeItem(at: self.grupo.appendingPathComponent("base.sqlite" + x)) }
@@ -1373,7 +1371,6 @@ import Testing
             #expect(v.entera && self.lee("base.sqlite", en: self.grupo) == "día \(dia), la otra", "día \(dia)")
             Respaldo.apuntarVuelta(self.respaldos, app: self.app, entera: true)
             try Respaldo.quitar(self.respaldos, app: self.app)
-            self.unRato()
             try self.base("base.sqlite", "día \(dia), esta", en: self.grupo)
             if seQuitanLasDos { try self.guardaLaOtra("\(dia)") }
             try self.respalda("\(dia)")
@@ -1382,8 +1379,9 @@ import Testing
         }
     }
     
-    /// Una activación se cortó con lo del grupo a medio poner, y la persona la dejó. Lo de hoy tiene una parte de lo suyo, y eso no es continuarlo.
-    @Test func loQueQuedoAMedioPonerNoCuentaComoDevuelto() throws
+    /// Una activación se cortó con lo del grupo a medio poner, y la persona la dejó. Lo de hoy tiene una parte de lo suyo, y eso no es continuarlo: vuelve entero, o se
+    /// pregunta si otra app escribió después.
+    @Test(arguments: [true, false]) func loQueQuedoAMedioPonerNoCuentaComoDevuelto(otraEscribio: Bool) throws
     {
         try self.llenar()
         for x in ["a", "b", "c"] { try self.pon(x, "de aquel día", en: self.grupo) }
@@ -1405,7 +1403,9 @@ import Testing
         // se quita el ayudante, y con él lo que dejó en la carpeta de la app
         try self.vaciar()
         e.disco = .deVerdad
-        #expect(self.falla { _ = try Respaldo.restaurar(e) }?.deOtra?.map(\.grupo) == ["group.com.ejemplo"])
+        if otraEscribio { try self.pon("de la otra", "x", en: self.grupo) }
+        let falla = self.falla { _ = try Respaldo.restaurar(e) }
+        #expect(otraEscribio ? falla?.deOtra?.map(\.grupo) == ["group.com.ejemplo"] : falla == nil && ["a", "b", "c"].allSatisfy { self.lee($0, en: self.grupo) == "de aquel día" })
     }
     
     /// Ese día la app no guardaba nada en el grupo: no hay nada que devolverle, y lo que tiene hoy es de la otra.
@@ -1471,7 +1471,6 @@ import Testing
             var e = self.encargo()
             e.raices[2].ruta = "group.com.ejemplo.ABCDE12345"
             #expect(try Respaldo.restaurar(e).entera)
-            self.unRato()
             try self.pon("partidas.db", "cuatro semanas", en: self.grupo)
         }
         try respalda("dos", "group.com.ejemplo")
@@ -1499,7 +1498,6 @@ import Testing
             let v = try Respaldo.restaurar(e)
             #expect(v.sinSitio == ["group.com.perdido"] && !v.entera)
             Respaldo.apuntarVuelta(self.respaldos, app: self.app, entera: true)
-            self.unRato()
             try self.pon("numero", "día \(dia)", en: self.grupo)
             try self.respalda("\(dia)")
             try self.confirma("\(dia)")
@@ -1519,7 +1517,6 @@ import Testing
         try self.confirma("sin el grupo", grupos: [])
         try self.otraCarpeta()
         try self.restaura()
-        self.unRato()
         if cambia { try self.pon("numero", "9", en: self.grupo) }
         try self.respalda("dos")
         try self.confirma("dos")
@@ -1544,7 +1541,6 @@ import Testing
         try self.llenar()
         try self.pon("cerrado", "solo lo tiene la otra", en: self.grupo)
         try self.guardaLaOtra("bueno")
-        self.unRato()
         if siguio { try self.pon("numero", "8", en: self.grupo) }
         try self.respalda(tolera: true, self.terco(alCopiar: { $0.lastPathComponent == "cerrado" }))
         try self.vaciar()
@@ -1558,33 +1554,363 @@ import Testing
         #expect(siguio ? falla?.deOtra?.map(\.grupo) == ["group.com.ejemplo"] : falla == nil && self.lee("cerrado", en: self.grupo) == "solo lo tiene la otra")
     }
     
-    /// Sin el registro de entonces, o con el reloj del teléfono atrasado, no se sabe de dónde viene lo de hoy. No se da nada por bueno.
-    @Test func sinPoderCompararNoSeDaPorBueno() throws
+    /// Sin el registro de entonces no se sabe de dónde viene lo de hoy, y no se da nada por bueno. Tampoco cuando otra app ya empezó uno nuevo.
+    @Test(arguments: ["borrado", "cortado"], [false, true]) func sinPoderCompararNoSeDaPorBueno(como: String, otroYaEmpezo: Bool) throws
     {
         let registro = self.respaldos.appendingPathComponent(".lineas.json")
         try self.llenar()
         try self.respalda()
         try self.confirma()
-        self.unRato()
         try self.pon("numero", "8", en: self.grupo)
-        let bueno = try Data(contentsOf: registro)
-        try FileManager.default.removeItem(at: registro)
+        if como == "borrado" { try FileManager.default.removeItem(at: registro) } else { try Data().write(to: registro) }
+        if otroYaEmpezo { try self.guardaLaOtra("después") }
         var e = self.encargo()
         e.noEstaba = true
         #expect(self.falla { _ = try Respaldo.restaurar(e) }?.deOtra?.map(\.grupo) == ["group.com.ejemplo"])
-        // como si lo último se hubiera apuntado dentro de un año
-        var x = try #require(JSONSerialization.jsonObject(with: bueno) as? [String: Any])
-        x["ultima"] = Int64(Date().timeIntervalSince1970 + 365 * 86400) * 1_000_000_000
-        try JSONSerialization.data(withJSONObject: x).write(to: registro)
         try self.respalda("dos")
         try self.confirma("dos")
         #expect(self.deAntes.count == 1)
         // y desde ahí se vuelve a poder
-        self.unRato()
         try self.pon("numero", "9", en: self.grupo)
         try self.respalda("tres")
         try self.confirma("tres")
-        #expect(try Respaldo.restaurar(e).entera && self.deAntes.count == 1 && self.lee("numero", en: self.grupo) == "9")
+        try self.pon("numero", "10", en: self.grupo)
+        #expect(try Respaldo.restaurar(e).entera && self.deAntes.count == 1 && self.lee("numero", en: self.grupo) == "10")
+    }
+    
+    /// Una app que se actualiza puede mudar una carpeta entera al grupo, con archivos de hace meses. Nadie escribió nada, y aun así lo de hoy ya no es lo de antes.
+    @Test(arguments: [true, false]) func mudarUnaCarpetaAlGrupoEsUnCambio(alActivar: Bool) throws
+    {
+        let fuera = self.sitio.appendingPathComponent("Store")
+        try self.llenar()
+        try self.pon("base", "lo de esta, de hace meses", en: fuera)
+        try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: 1_700_000_000)], ofItemAtPath: fuera.appendingPathComponent("base").path)
+        try self.respalda()
+        try self.confirma()
+        try self.pon("numero", "8", en: self.grupo)
+        try self.guardaLaOtra("más nuevo")
+        if alActivar
+        {
+            try self.vaciar()
+            try self.otraCarpeta()
+            var e = self.encargo()
+            e.noEstaba = true
+            #expect(try Respaldo.restaurar(e).entera)
+        }
+        try FileManager.default.moveItem(at: fuera, to: self.grupo.appendingPathComponent("Store"))
+        var otra = try self.laOtra()
+        (otra.noEstaba, otra.deOtras) = (alActivar, ["group.com.ejemplo"])
+        #expect(alActivar == (self.falla { _ = try Respaldo.restaurar(otra) }?.deOtra?.map(\.grupo) == ["group.com.ejemplo"]))
+        #expect(self.lee("Store/base", en: self.grupo) == "lo de esta, de hace meses")
+    }
+    
+    /// Hay quien adelanta el reloj para saltarse la espera de un juego. Un respaldo hecho así no tiene lo que la otra app escribió después, aunque su hora sea posterior.
+    @Test(arguments: [3600.0, -3600]) func laHoraDelTelefonoNoDecideNada(desfase: Double) throws
+    {
+        try self.llenar()
+        let numero = self.grupo.appendingPathComponent("numero"), falsa = Date(timeIntervalSinceNow: desfase)
+        try FileManager.default.setAttributes([.modificationDate: falsa], ofItemAtPath: numero.path)
+        var e = self.encargo()
+        e.cuando = falsa
+        _ = try Respaldo.respaldar(e)
+        try self.confirma()
+        try self.pon("numero", "lo de la otra, con el reloj bien", en: self.grupo)
+        try self.guardaLaOtra("después")
+        try self.vaciar()
+        try self.otraCarpeta()
+        e.noEstaba = true
+        #expect(try Respaldo.restaurar(e).entera && self.lee("numero", en: self.grupo) == "7")
+        var otra = try self.laOtra()
+        (otra.noEstaba, otra.deOtras) = (true, ["group.com.ejemplo"])
+        #expect(try Respaldo.restaurar(otra).entera && self.lee("numero", en: self.grupo) == "lo de la otra, con el reloj bien")
+    }
+    
+    /// Lo que un día no se pudo guardar falta en ese respaldo, no en los que vengan después. Ni se acumulan, ni se pregunta cada vez.
+    @Test func unHuecoNoEsParaSiempre() throws
+    {
+        try self.llenar()
+        try self.pon("cerrado", "no se deja", en: self.grupo)
+        try self.respalda(tolera: true, self.terco(alCopiar: { $0.lastPathComponent == "cerrado" }))
+        try self.confirma()
+        try self.restaura()
+        for dia in 1 ... 4
+        {
+            for x in ["cerrado", "numero"] { try self.pon(x, "día \(dia)", en: self.grupo) }
+            try self.respalda("\(dia)")
+            try self.confirma("\(dia)")
+            #expect(self.deAntes.count <= 1, "día \(dia): \(self.deAntes.count)")
+        }
+        for dia in 5 ... 8
+        {
+            for x in ["cerrado", "numero"] { try self.pon(x, "de la otra, día \(dia)", en: self.grupo) }
+            var e = self.encargo()
+            (e.noEstaba, e.deOtras) = (true, ["group.com.ejemplo"])
+            #expect(try Respaldo.restaurar(e).entera, "día \(dia)")
+            try self.respalda("\(dia)")
+            try self.confirma("\(dia)")
+        }
+        #expect(self.deAntes.count <= 1)
+    }
+    
+    /// Mientras el ayudante recoge lo que apartó, otra app escribe en el grupo. Eso no lo puso él, y el siguiente que entra no se lo puede llevar.
+    @Test func loQueEscribeOtraMientrasSeRecogeEsUnCambio() throws
+    {
+        try self.llenar()
+        try self.respalda()
+        try self.confirma()
+        try self.pon("numero", "8", en: self.grupo)
+        try self.guardaLaOtra("más nuevo")
+        try self.vaciar()
+        try self.otraCarpeta()
+        try self.pon("Documents/notas.txt", "de hoy")
+        var e = self.encargo()
+        e.noEstaba = true
+        e.disco = self.disco(borrar: { [grupo] x in
+            try Data("lo de una tercera".utf8).write(to: grupo.appendingPathComponent("del widget"))
+            try FileManager.default.removeItem(at: x)
+        })
+        #expect(try Respaldo.restaurar(e).entera && self.lee("del widget", en: self.grupo) != nil)
+        var otra = try self.laOtra()
+        (otra.noEstaba, otra.deOtras) = (true, ["group.com.ejemplo"])
+        #expect(self.falla { _ = try Respaldo.restaurar(otra) }?.deOtra?.map(\.grupo) == ["group.com.ejemplo"] && self.lee("del widget", en: self.grupo) == "lo de una tercera")
+    }
+    
+    /// Dos ayudantes a la vez, cada uno con su grupo. El que termina el último no borra lo que apuntó el otro.
+    @Test func dosAyudantesALaVezNoSePisan() throws
+    {
+        let (suGrupo, suApp) = (self.sitio.appendingPathComponent("grupo de x"), self.sitio.appendingPathComponent("x"))
+        func laTercera(_ pedido: String) throws -> Respaldo.Encargo
+        {
+            for x in ["Documents", "Library"] { try FileManager.default.createDirectory(at: suApp.appendingPathComponent(x), withIntermediateDirectories: true) }
+            return Respaldo.Encargo(app: "com.ejemplo.x", raices: [("App/Documents", suApp.appendingPathComponent("Documents")), ("App/Library", suApp.appendingPathComponent("Library")), ("group.com.x", suGrupo)], respaldos: self.respaldos, taller: suApp.appendingPathComponent("Library/.alestore-restauracion"), pedido: pedido)
+        }
+        try self.llenar()
+        try self.pon("numero", "semana 1", en: self.grupo)
+        try self.guardaLaOtra("semana 1")
+        try self.pon("numero", "semana 4", en: self.grupo)
+        try self.respalda()
+        try self.confirma()
+        try self.pon("cosa", "x1", en: suGrupo)
+        _ = try Respaldo.respaldar(laTercera("x"))
+        try self.pon("cosa", "x2", en: suGrupo)
+        // en mitad de la de x, la otra vuelve a la semana 1
+        final class Una: @unchecked Sendable { var ya = false }
+        let (una, otra) = (Una(), try self.laOtra())
+        var x = try laTercera("x")
+        x.disco = self.disco(mover: { de, a in
+            try FileManager.default.moveItem(at: de, to: a)
+            if !una.ya, a.lastPathComponent == "cosa" { una.ya = true; _ = try Respaldo.restaurar(otra) }
+        })
+        _ = try Respaldo.restaurar(x)
+        try #require(una.ya && self.lee("numero", en: self.grupo) == "semana 1")
+        var e = self.encargo()
+        (e.noEstaba, e.deOtras) = (true, ["group.com.ejemplo"])
+        #expect(self.falla { _ = try Respaldo.restaurar(e) }?.deOtra?.map(\.grupo) == ["group.com.ejemplo"])
+    }
+    
+    /// Si al respaldar no se pudo apuntar el turno, el siguiente usa el mismo. Ese respaldo no puede decir que tiene lo que la otra escribió después.
+    @Test func siNoSePudoApuntarNoSeDaPorBueno() throws
+    {
+        try self.llenar()
+        try self.guardaLaOtra("la primera")
+        var e = self.encargo()
+        e.disco.escribir = { if $1.lastPathComponent == ".lineas.json" { throw CocoaError(.fileWriteNoPermission) }; try $0.write(to: $1, options: .atomic) }
+        _ = try Respaldo.respaldar(e)
+        try self.confirma()
+        try self.pon("numero", "lo de la otra", en: self.grupo)
+        try self.guardaLaOtra("después")
+        try self.vaciar()
+        try self.otraCarpeta()
+        (e.disco, e.noEstaba) = (.deVerdad, true)
+        #expect(try Respaldo.restaurar(e).entera && self.lee("numero", en: self.grupo) == "7")
+        var otra = try self.laOtra()
+        (otra.noEstaba, otra.deOtras) = (true, ["group.com.ejemplo"])
+        #expect(self.falla { _ = try Respaldo.restaurar(otra) }?.deOtra?.map(\.grupo) == ["group.com.ejemplo"])
+    }
+    
+    /// El registro no crece sin fin: se olvida de la carpeta que hace más que no se mira. De esa ya no dice que lo tiene todo.
+    @Test func deLoQueSeOlvidaNoSeAseguraNada() throws
+    {
+        let registro = self.respaldos.appendingPathComponent(".lineas.json")
+        try self.llenar()
+        try self.pon("numero", "semana 1", en: self.grupo)
+        try self.guardaLaOtra("semana 1")
+        try self.pon("numero", "semana 4", en: self.grupo)
+        try self.respalda()
+        try self.confirma()
+        // la otra vuelve a la semana 1, y después pasan casi trescientas carpetas
+        _ = try Respaldo.restaurar(self.laOtra())
+        var x = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: registro)) as? [String: Any]), vistas = try #require(x["vistas"] as? [String: [String: Any]])
+        let (suya, turno) = (try #require(vistas.values.first), try #require(x["turno"] as? Int))
+        for i in 1 ... 299 { vistas["otra \(i)"] = suya.merging(["turno": turno + i]) { _, b in b } }
+        (x["vistas"], x["turno"]) = (vistas, turno + 299)
+        try JSONSerialization.data(withJSONObject: x).write(to: registro)
+        // una tercera, que no tiene que ver, hace que se olvide la más vieja
+        let (suGrupo, suApp) = (self.sitio.appendingPathComponent("grupo de x"), self.sitio.appendingPathComponent("x"))
+        for y in [suGrupo, suApp] { try FileManager.default.createDirectory(at: y, withIntermediateDirectories: true) }
+        _ = try Respaldo.respaldar(.init(app: "com.ejemplo.x", raices: [("App/Documents", suApp), ("group.com.x", suGrupo)], respaldos: self.respaldos, taller: suApp.appendingPathComponent("taller")))
+        x = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: registro)) as? [String: Any])
+        #expect((x["vistas"] as? [String: Any])?.count == 300)
+        var e = self.encargo()
+        (e.noEstaba, e.deOtras) = (true, ["group.com.ejemplo"])
+        #expect(self.falla { _ = try Respaldo.restaurar(e) }?.deOtra?.map(\.grupo) == ["group.com.ejemplo"])
+    }
+    
+    /// Un archivo cambiado por otro del mismo tamaño y con la misma fecha es otro archivo.
+    @Test func cambiarUnArchivoPorOtroIgualDeGrandeSeNota() throws
+    {
+        try self.llenar()
+        try self.respalda()
+        try self.confirma()
+        try self.pon("numero", "8", en: self.grupo)
+        try self.guardaLaOtra("más nuevo")
+        try self.vaciar()
+        try self.otraCarpeta()
+        var e = self.encargo()
+        e.noEstaba = true
+        #expect(try Respaldo.restaurar(e).entera)
+        let (numero, otro) = (self.grupo.appendingPathComponent("numero"), self.sitio.appendingPathComponent("otro"))
+        let fecha = try #require(FileManager.default.attributesOfItem(atPath: numero.path)[.modificationDate] as? Date)
+        try Data("9".utf8).write(to: otro)
+        try FileManager.default.setAttributes([.modificationDate: fecha], ofItemAtPath: otro.path)
+        #expect(rename(otro.path, numero.path) == 0)
+        var suya = try self.laOtra()
+        (suya.noEstaba, suya.deOtras) = (true, ["group.com.ejemplo"])
+        #expect(self.falla { _ = try Respaldo.restaurar(suya) }?.deOtra?.map(\.grupo) == ["group.com.ejemplo"] && self.lee("numero", en: self.grupo) == "9")
+    }
+    
+    /// Una AleStore de antes copia encima y no apunta nada. Parece que la otra app siguió, pero lo de hoy es más viejo que lo del respaldo: se queda, y el respaldo también.
+    @Test func siLoDeHoyEsMasViejoElRespaldoSeConserva() throws
+    {
+        try self.llenar()
+        let numero = self.grupo.appendingPathComponent("numero")
+        try self.respalda()
+        try self.confirma()
+        try self.pon("numero", "semana 1", en: self.grupo)
+        try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -86400)], ofItemAtPath: numero.path)
+        var e = self.encargo()
+        (e.noEstaba, e.deOtras) = (true, ["group.com.ejemplo"])
+        let v = try Respaldo.restaurar(e)
+        #expect(!v.entera && v.omitidos.contains { $0.ruta == "group.com.ejemplo" && $0.necesario } && self.lee("numero", en: self.grupo) == "semana 1")
+    }
+    
+    /// Con la app fuera, la persona pide uno de sus días. Que lo de hoy continúe aquello es lo de menos: quiere lo de aquel día, y eso se pregunta.
+    @Test func volverAUnDiaConLaAppFueraNoEsActivarla() throws
+    {
+        try self.llenar()
+        try self.pon("foto", "la que se borró sin querer", en: self.grupo)
+        try self.respalda()
+        try self.confirma()
+        try FileManager.default.removeItem(at: self.grupo.appendingPathComponent("foto"))
+        try self.pon("numero", "8", en: self.grupo)
+        try self.vaciar()
+        var e = self.encargo()
+        (e.noEstaba, e.aEseDia, e.deOtras) = (true, true, ["group.com.ejemplo"])
+        #expect(self.falla { _ = try Respaldo.restaurar(e) }?.deOtra?.map(\.grupo) == ["group.com.ejemplo"])
+        // si acepta que se quede como hoy, la vuelta no es entera, y ese respaldo sigue
+        e.gruposComoHoy = true
+        #expect(try !Respaldo.restaurar(e).entera && self.lee("numero", en: self.grupo) == "8")
+        (e.gruposComoHoy, e.aEseDia) = (false, false)
+        #expect(try Respaldo.restaurar(e).entera)
+    }
+    
+    /// Antes de preguntar se compara: si todo lo de uno está igual en el otro, no hay nada que elegir, venga de donde venga.
+    @Test func siUnoTieneTodoLoDelOtroNoSePregunta() throws
+    {
+        try self.llenar()
+        try self.pon("foto", "de los dos", en: self.grupo)
+        try self.respalda()
+        var e = self.encargo()
+        for (hoy, queda) in [(["numero": "7", "foto": "de los dos", "de más": "x"], "x"), (["numero": "7"], nil)] as [([String: String], String?)]
+        {
+            for (noEstaba, aEseDia) in [(true, false), (true, true), (false, true)]
+            {
+                try self.otraCarpeta(hoy)
+                (e.noEstaba, e.aEseDia, e.deOtras) = (noEstaba, aEseDia, ["group.com.ejemplo"])
+                #expect(try Respaldo.restaurar(e).entera && self.lee("foto", en: self.grupo) == "de los dos" && self.lee("de más", en: self.grupo) == queda, "\(hoy), \(noEstaba), \(aEseDia)")
+            }
+        }
+        // con que uno solo sea distinto ya hay que elegir
+        try self.otraCarpeta(["numero": "8", "foto": "de los dos"])
+        #expect(self.falla { _ = try Respaldo.restaurar(e) }?.deOtra?.map(\.grupo) == ["group.com.ejemplo"])
+    }
+    
+    /// Al abrir un ZIP cada archivo se escribe de nuevo, con la fecha de ese día. Lo del respaldo no puede ser posterior a cuando se hizo.
+    @Test func laFechaDeUnoTraidoDeFueraEsLaSuya() throws
+    {
+        try self.llenar()
+        let haceDias = { (n: Double) in Date(timeIntervalSinceNow: -n * 86400) }
+        var e = self.encargo()
+        e.cuando = haceDias(50)
+        _ = try Respaldo.respaldar(e)
+        try self.confirma()
+        let traido = self.sitio.appendingPathComponent("del zip")
+        for r in try FileManager.default.subpathsOfDirectory(atPath: self.suyo.path).sorted()
+        {
+            let (de, a) = (self.suyo.appendingPathComponent(r), traido.appendingPathComponent(r))
+            guard (try FileManager.default.attributesOfItem(atPath: de.path)[.type] as? FileAttributeType) == .typeRegular else { continue }
+            try FileManager.default.createDirectory(at: a.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data(contentsOf: de).write(to: a)
+        }
+        try Respaldo.importar(traido, app: self.app, en: self.respaldos)
+        try self.pon("numero", "8", en: self.grupo)
+        try FileManager.default.setAttributes([.modificationDate: haceDias(10)], ofItemAtPath: self.grupo.appendingPathComponent("numero").path)
+        e.deOtras = ["group.com.ejemplo"]
+        let suya = try #require(self.falla { _ = try Respaldo.restaurar(e) }?.deOtra?.first)
+        #expect(suya.hoy.map { abs($0 - Int64(haceDias(10).timeIntervalSince1970)) < 60 } == true && suya.respaldo.map { abs($0 - Int64(haceDias(50).timeIntervalSince1970)) < 60 } == true, "\(suya)")
+    }
+    
+    /// La persona trae uno, se equivoca y trae otro. El suyo es el único que guarda lo de un grupo que la app ya no lleva: no se va con el segundo.
+    @Test func traerDosSeguidosNoSeLlevaLoUnico() throws
+    {
+        try self.llenar()
+        try self.pon("partidas.db", "tres semanas", en: self.grupo)
+        try self.respalda()
+        try self.confirma()
+        var sin = self.encargo("sin el grupo")
+        sin.raices.removeAll { $0.ruta == "group.com.ejemplo" }
+        _ = try Respaldo.respaldar(sin)
+        try self.confirma("sin el grupo", grupos: [])
+        for que in ["el que no era", "el bueno"]
+        {
+            let otro = self.sitio.appendingPathComponent("otro iPhone, \(que)")
+            try self.pon("Documents/notas.txt", que, en: otro)
+            _ = try Respaldo.respaldar(.init(app: self.app, raices: [("App/Documents", otro.appendingPathComponent("Documents"))], respaldos: otro.appendingPathComponent("Backups"), taller: otro.appendingPathComponent("taller")))
+            try Respaldo.importar(Respaldo.lugar(otro.appendingPathComponent("Backups"), self.app), app: self.app, en: self.respaldos)
+            #expect(self.deAntes.contains { self.lee("group.com.ejemplo/partidas.db", en: $0) == "tres semanas" }, "\(que): \(self.enRespaldos)")
+        }
+        #expect(self.lee("App/Documents/notas.txt", en: self.suyo) == "el bueno")
+    }
+    
+    /// Pidió volver a uno de antes, y AleStore se cerró sin llegar a devolverlo. El siguiente respaldo no se lleva el que había elegido.
+    @Test(arguments: [true, false]) func elQueSeEligioNoSePierdeSiNoLlegoAVolver(conOtro: Bool) throws
+    {
+        try self.llenar()
+        var e = self.encargo("lunes")
+        e.cuando = Date(timeIntervalSinceNow: -5 * 86400)
+        try self.pon("Documents/notas.txt", "lunes")
+        _ = try Respaldo.respaldar(e)
+        try self.confirma("lunes")
+        let lunes = self.sitio.appendingPathComponent("lunes")
+        try FileManager.default.copyItem(at: self.suyo, to: lunes)
+        try self.pon("Documents/notas.txt", "martes")
+        (e.pedido, e.cuando) = ("martes", Date(timeIntervalSinceNow: -4 * 86400))
+        _ = try Respaldo.respaldar(e)
+        try self.confirma("martes")
+        // el del lunes se trae de fuera, y el del martes queda como el de antes
+        try Respaldo.importar(lunes, app: self.app, en: self.respaldos)
+        try Respaldo.intercambiar(self.respaldos, app: self.app)
+        #expect(self.deAntes.map { self.lee("App/Documents/notas.txt", en: $0) } == ["lunes"])
+        // ahora pide el del lunes, y ahí se corta. También si ya no había otro con el que cambiarlo
+        if !conOtro { try Respaldo.quitar(self.respaldos, app: self.app) }
+        #expect(try Respaldo.intercambiar(self.respaldos, app: self.app) == conOtro)
+        for dia in ["miércoles", "jueves"]
+        {
+            try self.pon("Documents/notas.txt", dia)
+            try self.respalda(dia)
+            try self.confirma(dia)
+            #expect(Set(self.deAntes.map { self.lee("App/Documents/notas.txt", en: $0) }) == (conOtro ? ["lunes", "martes"] : ["lunes"]) && self.lee("App/Documents/notas.txt", en: self.suyo) == dia, "\(dia): \(self.enRespaldos)")
+        }
     }
     
     /// La fecha de un archivo dice cuál de dos es más nuevo, y hay apps que ordenan por ella. Va y vuelve con él.
@@ -2180,7 +2506,8 @@ import Testing
                 Respaldo.recuperar(self.respaldos, app: self.app)
                 vistos.insert(notas())
                 #expect([antes, despues].contains(notas()), "\(que), movimiento \(cual): \(notas())")
-                #expect(Set(self.enRespaldos) == [".en-curso", self.app, self.app + ".bak"], "\(que), movimiento \(cual)")
+                // y, si es lo que la persona pidió, apuntado cuál eligió
+                #expect(Set(self.enRespaldos).subtracting(que == "intercambiar" ? [".a-medias." + self.app] : []) == [".en-curso", self.app, self.app + ".bak"], "\(que), movimiento \(cual)")
                 for y in [self.suyo, bak] where conLista { #expect(throws: Never.self, "\(que), movimiento \(cual)") { try Respaldo.comprobar(y, app: self.app) } }
                 try cambia(self.respaldos, por: copia)
                 if x.bien { break }

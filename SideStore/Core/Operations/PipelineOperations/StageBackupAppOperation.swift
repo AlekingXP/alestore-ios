@@ -39,7 +39,8 @@ final class StageBackupAppOperation: BasePipelineOperation<InstallAppOperationCo
             throw OperationError.missingAppBundle(reason: "Could not find application bundle for '\(targetApp.name)' at '\(targetApp.fileURL.lastPathComponent)'")
         }
         try await self.checkBackups(of: targetApp)
-        self.context.estabaPuesta = targetApp.isActive || targetApp.isOnDevice
+        // el ayudante se anuncia también con el nombre de la app: que siga ahí de una activación cortada no quiere decir que ella esté
+        self.context.estabaPuesta = targetApp.isActive || AppsApuntadas.enSuLugar(targetApp.resignedBundleIdentifier) == .laApp
 
         self.setProgress(20)
         let temporaryDirectoryURL = context.temporaryDirectory.appendingPathComponent("SideBackup-" + UUID().uuidString)
