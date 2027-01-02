@@ -532,15 +532,46 @@ import Testing
         #expect(self.lee(self.sitio(m, "Documents/notas.txt")) == "hola" && m.preguntas.isEmpty && !Respaldo.hay(self.respaldos(m), app: self.id), "\(m.preguntas)")
     }
     
-    /// Si lo que comparten ya no es lo que el respaldo dice, quedarse con lo de hoy lo decide la persona: al activar cuando a la app le falta algo de lo que dejó, y al
-    /// restaurar siempre, porque ahí no se sabe quién lo cambió. Lo del respaldo no se borra.
+    /// Se turnan: al quitar las dos, iOS borra la carpeta. Entra primero la que se fue antes, con lo suyo, y después la que siguió más tiempo. Vuelve lo último, sin
+    /// preguntar, y a ninguna le queda un respaldo de más.
+    @Test func alTurnarseVuelveLoUltimo() async throws
+    {
+        let m = try Mundo()
+        let app = try await self.puesta(m), (otra, compartida) = try await self.conOtra(m)
+        for vez in 1 ... 2
+        {
+            try await m.hacer(.deactivate(app))
+            try self.escribe(["compartido.txt": "lo último \(vez)"], compartida)
+            try await m.hacer(.deactivate(otra))
+            try #require(!FileManager.default.fileExists(atPath: compartida.path))
+            m.olvidarPreguntas()
+            try await m.hacer(.activate(app))
+            #expect(self.lee(compartida.appendingPathComponent("compartido.txt")) == (vez == 1 ? "de los dos" : "lo último 1"))
+            try await m.hacer(.activate(otra))
+            #expect(self.lee(compartida.appendingPathComponent("compartido.txt")) == "lo último \(vez)" && m.preguntas.isEmpty, "\(vez): \(m.preguntas)")
+            #expect(Respaldo.porApp(en: self.respaldos(m)).isEmpty, "\(vez): \(Respaldo.porApp(en: self.respaldos(m)).keys)")
+        }
+    }
+    
+    /// Cada parte tiene algo que la otra no: con cuál quedarse lo decide la persona. Pasa al activar si las dos siguieron por su cuenta, y al restaurar siempre que haya
+    /// cambiado algo, porque ahí no se sabe quién lo cambió. Lo del respaldo no se borra.
     @Test(arguments: [true, false]) func loCompartidoQueCambioSePregunta(activando: Bool) async throws
     {
         let m = try Mundo()
         let app = try await self.puesta(m), (otra, compartida) = try await self.conOtra(m)
-        try await m.hacer(activando ? .deactivate(app) : .backup(app))
+        if activando
+        {
+            try await m.hacer(.deactivate(otra))
+            try self.escribe(["compartido.txt": "solo en el respaldo"], compartida)
+            try await m.hacer(.deactivate(app))
+            try await m.hacer(.activate(otra))
+        }
+        else
+        {
+            try await m.hacer(.backup(app))
+            try m.telefono.poner("Documents/notas.txt", "de hoy", en: self.id)
+        }
         try self.escribe(["fotos/nueva.jpg": "de la otra"], compartida)
-        if activando { try FileManager.default.removeItem(at: compartida.appendingPathComponent("compartido.txt")) } else { try m.telefono.poner("Documents/notas.txt", "de hoy", en: self.id) }
         let op = activando ? AppOperation.activate(app) : .restore(app)
         
         m.olvidarPreguntas()
@@ -552,8 +583,8 @@ import Testing
         m.acepta = true
         try await m.hacer(op)
         #expect(self.lee(self.sitio(m, "Documents/notas.txt")) == "hola" && self.lee(compartida.appendingPathComponent("fotos/nueva.jpg")) == "de la otra")
-        #expect(self.lee(compartida.appendingPathComponent("compartido.txt")) == (activando ? nil : "de los dos"))
-        #expect(self.lee(m.respaldo(self.id).appendingPathComponent("\(self.elGrupo(m))/compartido.txt")) == "de los dos")
+        #expect(self.lee(compartida.appendingPathComponent("compartido.txt")) == "de los dos")
+        #expect(self.lee(m.respaldo(self.id).appendingPathComponent("\(self.elGrupo(m))/compartido.txt")) == (activando ? "solo en el respaldo" : "de los dos"))
         #expect(Firma.informes.uno(self.id)?.hallazgos.contains { $0.codigo == "BACKUP-009" && $0.detalle.contains(self.elGrupo(m)) } == true)
     }
     

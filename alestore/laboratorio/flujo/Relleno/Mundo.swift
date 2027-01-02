@@ -278,9 +278,9 @@ final class Manejador: PipelineExecutionHandler, PreflightChecksHandler, Entitle
         return Mundo.actual.sigueSinArchivos
     }
     
-    func keepSharedFolders(appName: String, sharedWith others: [String]) async -> Bool
+    func keepSharedFolders(appName: String, sharedWith others: [String], today: Date?, backup: Date?) async -> Bool
     {
-        Mundo.actual.pregunta("comparte con: " + others.joined(separator: ", "))
+        Mundo.actual.pregunta("comparte con: " + others.joined(separator: ", ") + (today == nil || backup == nil ? ", sin fechas" : ""))
         return Mundo.actual.acepta == true
     }
     

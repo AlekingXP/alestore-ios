@@ -85,8 +85,9 @@ final class PerformBackupRestoreOperation: BasePipelineOperation<InstallAppOpera
         // Falta algo, pero se puede seguir sin ello: lo decide la persona, con los nombres delante. Al desactivar no: después se quita la app.
         while result.codigo != nil, result.conTolera || result.deOtra != nil, !self.isDeactivating {
             if let folders = result.deOtra {
-                let names = Set(folders.flatMap { x in shared.filter { GruposDeRespaldo.sinEquipo($0.key) == GruposDeRespaldo.sinEquipo(x) }.flatMap(\.value) }).sorted()
-                guard accepted.insert(.sharedAsToday).inserted, await self.context.handler.backupHandler.keepSharedFolders(appName: name, sharedWith: names) else { break }
+                let names = Set(folders.flatMap { x in shared.filter { GruposDeRespaldo.sinEquipo($0.key) == GruposDeRespaldo.sinEquipo(x.grupo) }.flatMap(\.value) }).sorted()
+                let dates = [folders.compactMap(\.hoy).max(), folders.compactMap(\.respaldo).max()].map { $0.map { Date(timeIntervalSince1970: TimeInterval($0)) } }
+                guard accepted.insert(.sharedAsToday).inserted, await self.context.handler.backupHandler.keepSharedFolders(appName: name, sharedWith: names, today: dates[0], backup: dates[1]) else { break }
                 (request, result) = try await self.ask(backups, app: app, name: name, openAppURL: openAppURL, accepted: accepted, shared: shared.keys.sorted())
                 continue
             }

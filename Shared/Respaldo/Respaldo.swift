@@ -50,8 +50,8 @@ enum Respaldo
         var pedido: String?
         /// Las carpetas de grupos que la app ya no tiene. Vienen del respaldo anterior: nadie más las guarda.
         var heredadas: [String]?
-        /// Cuál era ese día la carpeta de cada grupo. Si la app lo pierde y vuelve a tenerlo se llama igual, pero es otra, y entra vacía.
-        var carpetas: [String: String]?
+        /// De dónde venía ese día lo de cada grupo.
+        var lineas: [String: Linea]?
         var fichas: [Ficha]
         var omitidos: [Omitido]
         var sello = ""
@@ -65,7 +65,7 @@ enum Respaldo
             var h = SHA256()
             func suma(_ x: [String]) { h.update(data: Data((x.joined(separator: "\u{0}") + "\n").utf8)) }
             suma(["\(self.version)", self.app, "\(self.cuando)", self.pedido ?? "", "\(self.fichas.count)", "\(self.omitidos.count)"] + (self.heredadas ?? []))
-            if let x = self.carpetas { suma(["carpetas"] + x.sorted { $0.key < $1.key }.flatMap { [$0.key, $0.value] }) }
+            for (g, x) in (self.lineas ?? [:]).sorted(by: { $0.key < $1.key }) { suma(["linea", g, x.carpeta, "\(x.toque)"] + x.tramos.flatMap { [$0.carpeta, "\($0.desde)", "\($0.hasta)"] } + x.huecos) }
             for f in self.fichas { suma([f.ruta, f.clase.rawValue, "\(f.bytes)", f.sha256 ?? "", f.destino ?? "", f.permisos.map(String.init) ?? "", f.proteccion ?? "", "\(f.sinCopiaEnICloud ?? false)"]) }
             for o in self.omitidos { suma([o.ruta, o.porque, "\(o.necesario)"]) }
             return Respaldo.hex(h.finalize())
@@ -82,7 +82,7 @@ enum Respaldo
         /// Se puede seguir sin lo que falta, si la persona lo ve y lo acepta.
         var conTolera = false
         /// Carpetas de grupos que también usa otra app, y hoy no están como en el respaldo. Se puede seguir dejándolas así, si la persona lo acepta.
-        var deOtra: [String]?
+        var deOtra: [Compartida]?
 
         static let errorDomain = "net.ale-king-xp.alestore.respaldo"
         var errorCode: Int { self.motivo.rawValue }
@@ -157,6 +157,8 @@ extension Respaldo
     static func arriba(de ruta: String) -> String { Self.partes(ruta).dropLast().joined(separator: "/") }
 
     static func esta(_ ruta: String, en carpeta: String) -> Bool { ruta.utf8.starts(with: (carpeta + "/").utf8) }
+    /// Es una de esas rutas, o está dentro de alguna. La vacía es la carpeta que las tiene a todas.
+    private static func esta(_ ruta: String, enAlguna: Set<String>) -> Bool { enAlguna.contains(ruta) || (!ruta.isEmpty && Self.esta(Self.arriba(de: ruta), enAlguna: enAlguna)) }
 
     /// Lo que queda de una ruta sin la carpeta en la que está.
     static func resto(_ ruta: String, de carpeta: String) -> String { String(decoding: ruta.utf8.dropFirst(carpeta.utf8.count + 1), as: UTF8.self) }
@@ -327,7 +329,12 @@ extension Respaldo
                 try? FileManager.default.removeItem(at: a)
                 try disco.copiar(de, a)
                 let copia = try Self.resumen(a)
-                if copia.sha256 == (try esperado ?? Self.resumen(de).sha256) { return copia }
+                if copia.sha256 == (try esperado ?? Self.resumen(de).sha256)
+                {
+                    // su fecha dice cuál de dos es más nuevo. iOS la copia con el archivo; otros sistemas no
+                    if let suya = (try? Self.clase(de))?.cambio, (try? Self.clase(a))?.cambio != suya { try? FileManager.default.setAttributes([.modificationDate: suya], ofItemAtPath: a.path) }
+                    return copia
+                }
                 ultimo = nil
             }
             catch
@@ -484,13 +491,20 @@ extension Respaldo
     private static func tieneLoUnico(_ viejo: Manifiesto, sin nuevo: Manifiesto) -> Bool
     {
         let hay = Dictionary(nuevo.fichas.map { ($0.ruta, $0) }) { a, _ in a }
-        let traidas = Set(nuevo.heredadas ?? [])
+        let (suyos, traidas) = (Set(viejo.fichas.map { Self.raiz(de: $0.ruta) }).filter { !($0 + "/").hasPrefix(GruposDeRespaldo.deLaApp + "/") }, Set(nuevo.heredadas ?? []))
         // de uno que no dejó de cambiar hay copia. De una carpeta que no se dejó mirar solo hay la carpeta
         let faltan = Set(nuevo.omitidos.filter { o in (hay[o.ruta]?.clase ?? .carpeta) == .carpeta && (o.necesario || traidas.contains(Self.raiz(de: o.ruta))) }.map(\.ruta))
-        func falta(_ ruta: String) -> Bool { faltan.contains(ruta) || (!ruta.isEmpty && falta(Self.arriba(de: ruta))) }
-        let otras = Set(viejo.heredadas ?? []).union((viejo.carpetas ?? [:]).filter { g, x in nuevo.carpetas?[g].map { $0 != x } == true }.keys).subtracting(traidas)
+        // un grupo es el mismo con el sufijo de la cuenta y sin él
+        let suNombre = Dictionary(GruposDeRespaldo.reparto(Set(nuevo.fichas.map { Self.raiz(de: $0.ruta) }).subtracting(traidas).sorted(), suyos.subtracting(traidas).sorted()).map { ($0.value, $0.key) }) { a, _ in a }
+        let deHoy = Dictionary(uniqueKeysWithValues: suyos.subtracting(traidas).map { g in (g, suNombre[g].flatMap { nuevo.lineas?[$0] }) })
+        let siguen = deHoy.filter { g, linea in linea?.continua(viejo.lineas?[g]) == true }.mapValues { Set($0?.huecos ?? []) }
         return viejo.fichas.contains { f in
-            f.clase != .carpeta && (falta(f.ruta) || (otras.contains(Self.raiz(de: f.ruta)) && !Self.prescindible(f.ruta) && (hay[f.ruta]?.sha256 != f.sha256 || hay[f.ruta]?.destino != f.destino)))
+            guard f.clase != .carpeta else { return false }
+            if Self.esta(f.ruta, enAlguna: faltan) { return true }
+            let g = Self.raiz(de: f.ruta)
+            guard deHoy.keys.contains(g), !Self.prescindible(f.ruta), case let resto = Self.resto(f.ruta, de: g), siguen[g].map({ Self.esta(resto, enAlguna: $0) }) != false else { return false }
+            let suyo = suNombre[g].flatMap { hay[$0 + "/" + resto] }
+            return suyo?.sha256 != f.sha256 || suyo?.destino != f.destino
         }
     }
 
@@ -508,7 +522,7 @@ extension Respaldo
     {
         var sale: [String: [URL]] = [:]
         let nombres = { (x: URL) in (try? FileManager.default.contentsOfDirectory(atPath: x.path)) ?? [] }
-        for n in nombres(respaldos) where n != ".en-curso"
+        for n in nombres(respaldos) where ![".en-curso", Self.archivoDeLasLineas].contains(n)
         {
             let app = [".anterior.", ".sin-devolver.", ".a-medias.", ".resultado.", ".cambiando.", ".saliente."].first(where: n.hasPrefix).map { String(n.dropFirst($0.count)) }.map { $0.hasSuffix(".json") ? String($0.dropLast(5)) : $0 }
                 ?? n.range(of: "\\.bak(\\.[0-9]+)?\\z", options: .regularExpression).map { String(n[..<$0.lowerBound]) } ?? n
@@ -538,6 +552,134 @@ extension Respaldo
         // la marca se va la última: si no se pudo apuntar lo que falta, el siguiente respaldo se sigue deteniendo
         if entera || !Self.existe(suyo) || Self.seConserva(suyo, respaldos, app) { Self.quitarMarca(respaldos, app: app) }
     }
+}
+
+// MARK: - De dónde viene lo que dos apps comparten
+
+extension Respaldo
+{
+    /// De dónde viene lo de un grupo. Lo usan varias apps, y cada una tiene su respaldo: así se sabe si lo de hoy continúa lo que guardó una de ellas, o si guardó
+    /// algo que lo de hoy no tiene.
+    struct Linea: Codable, Equatable, Sendable
+    {
+        /// Un tiempo que pasó en una carpeta. El grupo se llama siempre igual, pero si se queda sin apps iOS borra la suya, y después le da otra.
+        struct Tramo: Codable, Equatable, Sendable
+        {
+            var carpeta: String
+            var desde: Int64
+            var hasta: Int64
+        }
+        /// Del último al primero. Tiene todo lo que pasó en cada uno.
+        var tramos: [Tramo]
+        /// Dónde y cuándo fue el último cambio que tiene.
+        var carpeta: String
+        var toque: Int64
+        /// Lo que se quedó por el camino, porque no se dejó leer o no volvió.
+        var huecos: [String] = []
+
+        /// ¿Pasó por donde estaba el otro cuando se guardó? Entonces lo tiene todo, menos lo que alguien cambió o borró después a sabiendas.
+        func continua(_ otro: Linea?) -> Bool
+        {
+            guard let otro else { return false }
+            return self.tramos.contains { $0.carpeta == otro.carpeta && $0.desde <= otro.toque && otro.toque <= $0.hasta }
+        }
+    }
+
+    /// Una carpeta que usan varias apps, y cuándo cambió por última vez lo que hay hoy y lo que guarda el respaldo, en segundos desde 1970.
+    struct Compartida: Codable, Equatable, Sendable
+    {
+        var grupo: String
+        var hoy: Int64?
+        var respaldo: Int64?
+    }
+
+    /// Las líneas de las carpetas de hoy. Están junto a los respaldos, y las escribe solo el ayudante.
+    private struct Lineas: Codable
+    {
+        struct Devuelta: Codable
+        {
+            var linea: Linea
+            /// El toque con que quedó al activar la app: hasta que no haya otro, nadie ha cambiado nada.
+            var puesta: Int64
+        }
+        var ultima: Int64 = 0
+        /// Las carpetas a las que se devolvió un respaldo. De una que no está aquí, lo que tiene es suyo desde que nació.
+        var devueltas: [String: Devuelta] = [:]
+        /// De lo anterior a esto no se puede asegurar nada: se quitó de la lista para que no creciera sin fin, o el reloj no era el de ahora.
+        var olvidado: Int64 = 0
+
+        /// Este momento, posterior a todos los apuntados. Si el reloj se atrasó, lo apuntado con el de antes ya no se puede comparar.
+        mutating func marca() -> Int64
+        {
+            let ahora = Respaldo.ahora()
+            if ahora < self.ultima - 2_000_000_000 { self = Lineas(ultima: ahora, olvidado: ahora) }
+            self.ultima = max(ahora, self.ultima + 1)
+            return self.ultima
+        }
+
+        /// La de una carpeta, si su último cambio fue ese.
+        func linea(de carpeta: String, toque: Int64) -> Linea
+        {
+            guard var x = self.devueltas[carpeta] else { return Linea(tramos: [.init(carpeta: carpeta, desde: self.olvidado, hasta: .max)], carpeta: carpeta, toque: max(self.olvidado, toque)) }
+            if toque > x.puesta { (x.linea.carpeta, x.linea.toque) = (carpeta, max(x.linea.tramos[0].desde, toque)) }
+            return x.linea
+        }
+
+        /// Desde `ahora`, esa carpeta tiene lo que traía un respaldo, menos los huecos. Sin él, no se sabe qué tiene. `puesta`: si la app volvió tal como se fue. Si la
+        /// persona quiso volver a otro día, eso ya es un cambio. `deHoy`: la línea que tenía la carpeta, si el respaldo la continúa.
+        mutating func devuelve(a carpeta: String, _ suya: Linea?, sin huecos: [String] = [], puesta: Int64? = nil, sobre deHoy: Linea? = nil, _ ahora: Int64)
+        {
+            let antes = (suya?.tramos ?? []) + (deHoy?.tramos.dropFirst() ?? [])
+            var linea = Linea(tramos: [.init(carpeta: carpeta, desde: deHoy?.tramos[0].desde ?? ahora, hasta: .max)] + antes.prefix(40), carpeta: carpeta, toque: ahora, huecos: Set((suya?.huecos ?? []) + huecos).sorted())
+            if puesta != nil, let suya { (linea.carpeta, linea.toque) = (suya.carpeta, suya.toque) }
+            self.devueltas[carpeta] = Devuelta(linea: linea, puesta: puesta ?? 0)
+            guard self.devueltas.count > 300, let (x, vieja) = self.devueltas.min(by: { $0.value.linea.tramos[0].desde < $1.value.linea.tramos[0].desde }) else { return }
+            (self.devueltas[x], self.olvidado) = (nil, vieja.linea.tramos[0].desde)
+        }
+    }
+
+    /// En milmillonésimas de segundo, como los apunta el disco.
+    private static func ahora() -> Int64 { Int64(Date().timeIntervalSince1970 * 1e9) }
+
+    fileprivate static let archivoDeLasLineas = ".lineas.json"
+    private static func lineas(_ respaldos: URL) -> Lineas { (try? Data(contentsOf: respaldos.appendingPathComponent(Self.archivoDeLasLineas))).flatMap { try? JSONDecoder().decode(Lineas.self, from: $0) } ?? Lineas() }
+    private static func apuntar(_ x: Lineas, _ respaldos: URL, _ disco: Disco) throws
+    {
+        let e = JSONEncoder()
+        e.outputFormatting = .sortedKeys
+        try disco.escribir(e.encode(x), respaldos.appendingPathComponent(Self.archivoDeLasLineas))
+    }
+
+    private static func deDisco(_ x: URL) -> stat?
+    {
+        var s = stat()
+        return lstat(x.path, &s) == 0 ? s : nil
+    }
+
+    /// Distingue una carpeta de otra que después se llame igual.
+    private static func identidad(_ x: URL) -> String?
+    {
+        #if canImport(Darwin)
+        return Self.deDisco(x).map { "#\($0.st_ino)@\($0.st_birthtimespec.tv_sec)" }
+        #else
+        return Self.deDisco(x).map { "#\($0.st_ino)" }
+        #endif
+    }
+
+    /// Cuándo tocó alguien por última vez un archivo de esa carpeta. No es su fecha, que se copia con él: es cuándo lo escribió el disco.
+    private static func ultimoToque(_ grupo: String, _ carpeta: URL) -> Int64
+    {
+        return Self.foto([grupo: carpeta]).keys.compactMap { ruta in
+            guard let s = Self.deDisco(carpeta.appendingPathComponent(Self.resto(ruta, de: grupo))) else { return nil }
+            #if canImport(Darwin)
+            return Int64(s.st_ctimespec.tv_sec) * 1_000_000_000 + Int64(s.st_ctimespec.tv_nsec)
+            #else
+            return Int64(s.st_ctim.tv_sec) * 1_000_000_000 + Int64(s.st_ctim.tv_nsec)
+            #endif
+        }.max() ?? 0
+    }
+
+    private static func ultimaFecha(_ grupo: String, _ carpeta: URL) -> Int64? { Self.foto([grupo: carpeta]).values.compactMap(\.cambio).max().map { Int64($0.timeIntervalSince1970) } }
 }
 
 // MARK: - De dónde viene
@@ -718,10 +860,13 @@ extension Respaldo
 
         var van: [String: Ficha] = [:]
         var (hechos, noCabenMas): (Int64, Bool) = (0, false)
+        // los que no estaban cuando les tocó: si vuelven, se copian, aunque parezcan los de antes
+        var idos: Set<String> = []
         func copia(_ f: Ficha) throws
         {
             var f = f
-            omitidos[f.ruta] = nil
+            (omitidos[f.ruta], van[f.ruta]) = (nil, nil)
+            idos.remove(f.ruta)
             guard f.clase == .carpeta || origen(f.ruta) != nil else { omite(f.ruta, "no se sabe de qué carpeta es"); return }
             let sitio = nuevo.appendingPathComponent(f.ruta)
             do
@@ -754,6 +899,7 @@ extension Respaldo
             {
                 if Self.sinEspacio(error) { throw Falla(motivo: .sinEspacio, detalle: "Se llenó al copiar \(f.ruta).") }
                 let desaparecio = origen(f.ruta).map(Self.existe) == false
+                if desaparecio { idos.insert(f.ruta) }
                 omite(f.ruta, desaparecio ? "desapareció mientras se copiaba" : Self.porque(error), prescindible: desaparecio)
             }
         }
@@ -765,11 +911,14 @@ extension Respaldo
 
         // Otra app con el mismo grupo pudo seguir escribiendo: una base de datos de un momento con su diario de otro no abre. Se mira otra vez, y lo que
         // cambió se copia de nuevo con todo lo suyo.
+        var (momento, toques) = (Int64(0), [String: Int64]())
         for vez in 1 ... 4
         {
+            // antes de mirar: lo que cambie después se nota en la vuelta siguiente, y no cuenta como guardado
+            (momento, toques) = (Self.ahora(), Dictionary(e.grupos.map { g in (g, e.destinos[g].map { Self.ultimoToque(g, $0) } ?? 0) }) { a, _ in a })
             let ahora = mirar()
             let (antes, despues) = (Dictionary(previas.map { ($0.ruta, $0) }) { a, _ in a }, Dictionary(ahora.fichas.map { ($0.ruta, $0) }) { a, _ in a })
-            let cambiaron = Set(despues.values.filter { f in antes[f.ruta]?.clase != f.clase || antes[f.ruta]?.destino != f.destino || (f.clase == .archivo && (antes[f.ruta]?.bytes != f.bytes || fechas[f.ruta] != ahora.fechas[f.ruta])) }.map(\.ruta))
+            let cambiaron = Set(despues.values.filter { f in antes[f.ruta]?.clase != f.clase || antes[f.ruta]?.destino != f.destino || (f.clase == .archivo && (antes[f.ruta]?.bytes != f.bytes || fechas[f.ruta] != ahora.fechas[f.ruta])) || idos.contains(f.ruta) }.map(\.ruta))
             let faltan = antes.keys.filter { despues[$0] == nil }
             if cambiaron.isEmpty, faltan.isEmpty { break }
             if vez == 4
@@ -792,8 +941,26 @@ extension Respaldo
         for f in previas where van[f.ruta] == nil && omitidos[f.ruta] == nil { omite(f.ruta, "no se copió") }
 
         let heredadas = try Self.heredar(e, a: nuevo, apunta: { van[$0.ruta] = $0 }, falta: { omitidos[$0] = Omitido(ruta: $0, porque: $1, necesario: false) })
-        let carpetas = Dictionary(e.grupos.compactMap { g in e.destinos[g].flatMap(Self.identidad).map { (g, $0) } }) { a, _ in a }
-        var m = Manifiesto(app: e.app, cuando: Int64(e.cuando.timeIntervalSince1970), pedido: e.pedido, heredadas: heredadas.isEmpty ? nil : heredadas, carpetas: carpetas.isEmpty ? nil : carpetas,
+        // de dónde viene lo de cada grupo, hasta qué momento, y qué le falta
+        var (registro, suyas) = (Self.lineas(e.respaldos), [String: Linea]())
+        let (ahora, anterior) = (registro.marca(), (try? Self.manifiesto(de: e.suyo)).flatMap { $0 })
+        for g in heredadas { suyas[g] = anterior?.lineas?[g] }
+        for g in e.grupos
+        {
+            guard var linea = e.destinos[g].flatMap(Self.identidad).map({ registro.linea(de: $0, toque: min(ahora, toques[g] ?? 0)) }) else { continue }
+            // el disco apunta la hora con algo de retraso: un cambio justo después de mirar puede parecer de antes
+            linea.tramos[0].hasta = max(linea.tramos[0].desde, toques[g] ?? 0, min(ahora, momento - 20_000_000))
+            suyas[g] = linea
+        }
+        for (g, faltan) in Dictionary(grouping: omitidos.values.map(\.ruta).filter { omitidos[$0]?.necesario == true || heredadas.contains(Self.raiz(de: $0)) }, by: Self.raiz(de:))
+        {
+            guard var linea = suyas[g] else { continue }
+            linea.huecos = Set(linea.huecos + faltan.map { $0 == g ? "" : Self.resto($0, de: g) }).sorted()
+            suyas[g] = linea
+        }
+        // si no se pudo apuntar, lo que se haga después con este respaldo se pregunta
+        try? Self.apuntar(registro, e.respaldos, disco)
+        var m = Manifiesto(app: e.app, cuando: Int64(e.cuando.timeIntervalSince1970), pedido: e.pedido, heredadas: heredadas.isEmpty ? nil : heredadas, lineas: suyas.isEmpty ? nil : suyas,
                            fichas: van.values.sorted { $0.ruta.utf8.lexicographicallyPrecedes($1.ruta.utf8) }, omitidos: omitidos.values.sorted { $0.ruta < $1.ruta })
         m.sello = m.suSello()
         if !m.completo
@@ -811,18 +978,6 @@ extension Respaldo
         try Self.poner(nuevo, e.respaldos, e.app, disco)
         avance?(total, total)
         return m
-    }
-
-    /// Distingue una carpeta de otra que después se llame igual.
-    private static func identidad(_ x: URL) -> String?
-    {
-        var s = stat()
-        guard lstat(x.path, &s) == 0 else { return nil }
-        #if canImport(Darwin)
-        return "#\(s.st_ino)@\(s.st_birthtimespec.tv_sec)"
-        #else
-        return "#\(s.st_ino)"
-        #endif
     }
 
     /// Los archivos que SQLite deja junto a una base de datos. Van siempre con ella: con el diario de otro día, la base se rompe.
@@ -1183,9 +1338,9 @@ extension Respaldo
         let compartidas = Self.compartidas(e, m)
         guard compartidas.cambiaron.isEmpty || e.gruposComoHoy else
         {
-            throw Falla(motivo: .noVolvio, detalle: "También usa esa carpeta otra app, y hoy no está como en el respaldo: \(compartidas.cambiaron.joined(separator: ", ")).", deOtra: compartidas.cambiaron)
+            throw Falla(motivo: .noVolvio, detalle: "También usa esa carpeta otra app, y hoy no está como en el respaldo: \(compartidas.cambiaron.map(\.grupo).joined(separator: ", ")).", deOtra: compartidas.cambiaron)
         }
-        let quietas = Set(compartidas.siguen + compartidas.cambiaron)
+        let quietas = Set(compartidas.siguen + compartidas.cambiaron.map(\.grupo))
 
         var omitidos = (danado?.omitidos ?? []).filter { !quietas.contains(Self.raiz(de: $0.ruta)) }
         let malas = Set(omitidos.map(\.ruta))
@@ -1217,8 +1372,16 @@ extension Respaldo
         let fichas = m.fichas.filter { f in destinos[Self.raiz(de: f.ruta)] != nil && !malas.contains(f.ruta) && !quietas.contains(Self.raiz(de: f.ruta)) }
         let total = fichas.reduce(0) { $0 + $1.bytes }
         let (nuevo, antes) = (intento.appendingPathComponent("nuevo", isDirectory: true), intento.appendingPathComponent("antes", isDirectory: true))
-        var bien = false
-        defer { if !bien { Self.deshacer(taller, destinos, disco: disco) } }
+        var (bien, lineasDeAntes) = (false, Lineas?.none)
+        defer
+        {
+            if !bien
+            {
+                let quedo = Self.deshacer(taller, destinos, disco: disco)
+                // volvió todo a su sitio: lo de cada grupo sigue viniendo de donde venía
+                if let lineasDeAntes, quedo.pendientes.isEmpty, quedo.despues.isEmpty { try? Self.apuntar(lineasDeAntes, e.respaldos, disco) }
+            }
+        }
         for x in [nuevo, antes] { try FileManager.default.createDirectory(at: x, withIntermediateDirectories: true) }
         try Self.cabe(total, en: taller, disco)
 
@@ -1292,6 +1455,16 @@ extension Respaldo
             return sale
         }
         let enteras = Set((m.omitidos + omitidos).map(\.ruta)).union(quietas)
+        // se apunta antes de tocar un grupo que lo que tiene ya no continúa lo de antes: si esto se corta, más vale preguntar de más
+        let cambian = e.grupos.filter { enLista.contains($0) && !enteras.contains($0) }.compactMap { g in e.destinos[g].flatMap(Self.identidad).map { (grupo: g, carpeta: $0) } }
+        var registro = Self.lineas(e.respaldos)
+        if !cambian.isEmpty
+        {
+            let (antes, ahora) = (registro, registro.marca())
+            for x in cambian { registro.devuelve(a: x.carpeta, nil, ahora) }
+            do { try Self.apuntar(registro, e.respaldos, disco) } catch { throw Falla(motivo: Self.sinEspacio(error) ? .sinEspacio : .noVolvio, detalle: "No se pudo apuntar lo que se iba a cambiar.") }
+            lineasDeAntes = antes
+        }
         var noSeMovieron: Set<String> = []
         var faltan = try e.raices.filter { enLista.contains($0.ruta) && !enteras.contains($0.ruta) }.flatMap { try cambios(en: $0.ruta) }
         while !faltan.isEmpty
@@ -1342,22 +1515,35 @@ extension Respaldo
         // aquí termina: sin el plan ya no hay nada que deshacer
         guard Self.soltar(taller, de: taller, disco) else { throw Falla(motivo: .noVolvio, detalle: "No se pudo recoger lo que se había apartado.") }
         bien = true
+        // ahora ya se sabe: continúa lo del respaldo, menos lo que no volvió
+        if !cambian.isEmpty
+        {
+            let ahora = registro.ultima
+            for x in cambian
+            {
+                let huecos = omitidos.filter { $0.necesario && Self.esta($0.ruta, en: x.grupo) }.map { Self.resto($0.ruta, de: x.grupo) }
+                registro.devuelve(a: x.carpeta, m.lineas?[x.grupo], sin: huecos, puesta: e.noEstaba ? Self.ultimoToque(x.grupo, destinos[x.grupo]!) : nil, sobre: compartidas.vuelven[x.grupo], ahora)
+            }
+            try? Self.apuntar(registro, e.respaldos, disco)
+        }
         avance?(total, total)
 
         let sinSitio = Set(m.fichas.map { Self.raiz(de: $0.ruta) }).subtracting([GruposDeRespaldo.deLaApp]).filter { r in destinos[r] == nil && m.fichas.contains { Self.esta($0.ruta, en: r) } }.sorted()
         // de uno que no dejó de cambiar sí hay copia. Si no se puso, porque la app tiene el suyo, es algo que falta por volver
         let nunca = m.omitidos.filter { o in !malas.contains(o.ruta) && !omitidos.contains { $0.ruta == o.ruta } }
             .map { Omitido(ruta: $0.ruta, porque: $0.porque, necesario: $0.necesario, nuncaEstuvo: !(enLista.contains($0.ruta) && intocables.contains($0.ruta))) }
-        let dejadas = compartidas.cambiaron.map { Omitido(ruta: $0, porque: "también la usa otra app: se queda como está hoy", necesario: true) }
+        let dejadas = compartidas.cambiaron.map { Omitido(ruta: $0.grupo, porque: "también la usa otra app: se queda como está hoy", necesario: true) }
             + compartidas.siguen.map { Omitido(ruta: $0, porque: "también la usa otra app, y no le falta nada: se queda como está hoy", necesario: false) }
         return Vuelta(manifiesto: m, omitidos: omitidos + nunca + dejadas, sinSitio: sinSitio)
     }
 
     /// Las carpetas de grupos que usa también otra app y hoy tienen algo. `siguen`: no hay nada que devolverles, porque están igual que en el respaldo, porque este no
-    /// trae nada suyo, o porque la app no estaba puesta y en esa misma carpeta sigue todo lo que dejó, o algo posterior. `cambiaron`: devolverlas quitaría lo que hay.
-    private static func compartidas(_ e: Encargo, _ m: Manifiesto) -> (siguen: [String], cambiaron: [String])
+    /// trae nada suyo, o porque la app no estaba puesta y lo de hoy continúa lo que ella dejó: es como si no se hubiera ido. `cambiaron`: las dos partes tienen algo
+    /// que la otra no, y devolverlas quitaría lo de hoy. `vuelven`: es el respaldo el que continúa lo de hoy. Se devuelven, y nadie pierde nada.
+    private static func compartidas(_ e: Encargo, _ m: Manifiesto) -> (siguen: [String], cambiaron: [Compartida], vuelven: [String: Linea])
     {
-        var sale = (siguen: [String](), cambiaron: [String]())
+        var sale = (siguen: [String](), cambiaron: [Compartida](), vuelven: [String: Linea]())
+        let registro = Self.lineas(e.respaldos)
         for g in e.grupos.sorted() where e.noEstaba || e.deOtras.contains(g)
         {
             guard let carpeta = e.destinos[g], case let hoy = Self.foto([g: carpeta]), !hoy.isEmpty else { continue }
@@ -1367,10 +1553,16 @@ extension Respaldo
                 guard let x = hoy[f.ruta], x.clase == f.clase, x.destino == f.destino else { return false }
                 return f.clase != .archivo || (x.bytes == f.bytes && (try? Self.resumen(carpeta.appendingPathComponent(Self.resto(f.ruta, de: g))).sha256) == f.sha256)
             }
-            // uno distinto y más viejo no lo escribió la otra después: lo trajo un respaldo suyo de antes
-            func posterior(_ f: Ficha) -> Bool { hoy[f.ruta]?.cambio.map { $0.timeIntervalSince1970 > Double(m.cuando) } == true }
-            let esLaQueDejo = e.noEstaba && m.carpetas?[g] != nil && m.carpetas?[g] == Self.identidad(carpeta) && suyas.allSatisfy { posterior($0) || igual($0) }
-            if suyas.isEmpty || esLaQueDejo || (suyas.count == hoy.count && suyas.allSatisfy(igual)) { sale.siguen.append(g) } else { sale.cambiaron.append(g) }
+            // un registro más viejo que el respaldo no es el de entonces
+            let (suLinea, deHoy) = (m.lineas?[g].flatMap { $0.toque <= registro.ultima ? $0 : nil }, Self.identidad(carpeta).map { registro.linea(de: $0, toque: Self.ultimoToque(g, carpeta)) })
+            func tieneTodo(_ esta: Linea?, loDe otra: Linea?, _ rutas: some Sequence<String>) -> Bool
+            {
+                guard let esta, esta.continua(otra), case let huecos = Set(esta.huecos) else { return false }
+                return huecos.isEmpty || !rutas.contains { Self.esta(Self.resto($0, de: g), enAlguna: huecos) }
+            }
+            if suyas.isEmpty || (e.noEstaba && tieneTodo(deHoy, loDe: suLinea, suyas.lazy.map(\.ruta))) || (suyas.count == hoy.count && suyas.allSatisfy(igual)) { sale.siguen.append(g); continue }
+            if tieneTodo(suLinea, loDe: deHoy, hoy.keys) { sale.vuelven[g] = deHoy; continue }
+            sale.cambiaron.append(Compartida(grupo: g, hoy: Self.ultimaFecha(g, carpeta), respaldo: Self.ultimaFecha(g, e.suyo.appendingPathComponent(g))))
         }
         return sale
     }
@@ -1498,8 +1690,8 @@ extension Respaldo
         var omitidos: [Omitido] = []
         /// Falló, pero se puede seguir sin lo que falta si la persona lo acepta.
         var conTolera = false
-        /// Falló porque otra app cambió esas carpetas después del respaldo. Se puede seguir dejándolas como están.
-        var deOtra: [String]?
+        /// Falló porque otra app usa esas carpetas, y no están como en el respaldo. Se puede seguir dejándolas como están.
+        var deOtra: [Compartida]?
         /// Al restaurar: volvió todo, y qué carpetas no tenían a dónde.
         var entera: Bool?
         var sinSitio: [String] = []
@@ -1556,7 +1748,7 @@ extension Respaldo
         }
 
         /// Lo último que se escribe: después de esto ya no late.
-        func termina(codigo: String? = nil, mensaje: String? = nil, omitidos: [Omitido] = [], conTolera: Bool = false, deOtra: [String]? = nil, entera: Bool? = nil, sinSitio: [String] = [])
+        func termina(codigo: String? = nil, mensaje: String? = nil, omitidos: [Omitido] = [], conTolera: Bool = false, deOtra: [Compartida]? = nil, entera: Bool? = nil, sinSitio: [String] = [])
         {
             self.tarea?.cancel()
             self.candado.withLock {

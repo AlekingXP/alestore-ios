@@ -2412,8 +2412,10 @@
 "Part of the backup of “%@” cannot be restored" = "Hay una parte del respaldo de «%@» que no se puede restaurar";
 "“%@” shares data with another app" = "«%@» comparte datos con otra app";
 "“%1$@” shares data with %2$@" = "«%1$@» comparte datos con %2$@";
-"What they share is not the same today as in the backup. If you continue, it stays as it is today, and everything else goes back to the day of the backup. The backup is kept." = "Lo que comparten no está hoy como en el respaldo. Si sigues, se queda como está hoy, y todo lo demás vuelve al día del respaldo. El respaldo no se borra.";
-"To bring back what they shared that day instead, cancel and deactivate %@ first." = "Si prefieres lo que compartían ese día, cancela y desactiva antes %@.";
+"What they share is not the same today as in the backup." = "Lo que comparten no está hoy como en el respaldo.";
+"Today's last changed on %1$@, and the backup's on %2$@." = "Lo de hoy cambió por última vez el %1$@, y lo del respaldo, el %2$@.";
+"If you continue, it stays as it is today, and everything else goes back to the day of the backup. The backup is kept." = "Si sigues, se queda como está hoy, y todo lo demás vuelve al día del respaldo. El respaldo no se borra.";
+"To bring back the backup's instead, cancel and deactivate %@ first." = "Si prefieres lo del respaldo, cancela y desactiva antes %@.";
 "Restore Everything Else" = "Restaurar todo lo demás";
 "Some files of “%@” cannot be backed up" = "Hay archivos de «%@» que no se pueden respaldar";
 "You can restore everything else. The backup is kept." = "Puedes restaurar todo lo demás. El respaldo no se borra.";

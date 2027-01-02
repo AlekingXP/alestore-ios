@@ -271,7 +271,13 @@ final class Telefono: @unchecked Sendable
     private func vaciarSinUso()
     {
         let enUso = Set(self.apps.values.flatMap { $0.flatMap(\.grupos) }).union([Mundo.actual.grupoDeAleStore])
-        for g in (try? FileManager.default.contentsOfDirectory(atPath: Self.raiz.appendingPathComponent("grupos").path)) ?? [] where !enUso.contains(g) { try? FileManager.default.removeItem(at: self.carpeta(delGrupo: g)) }
+        for g in (try? FileManager.default.contentsOfDirectory(atPath: Self.raiz.appendingPathComponent("grupos").path)) ?? [] where !enUso.contains(g)
+        {
+            // se aparta en vez de borrarse: este disco podría darle a la siguiente el mismo número, y un iPhone no lo repite
+            let quitados = Self.raiz.appendingPathComponent("grupos quitados")
+            try? FileManager.default.createDirectory(at: quitados, withIntermediateDirectories: true)
+            try? FileManager.default.moveItem(at: self.carpeta(delGrupo: g), to: quitados.appendingPathComponent(UUID().uuidString))
+        }
     }
     
     private static func plist(_ x: Data) -> [String: Any] { (try? PropertyListSerialization.propertyList(from: x, options: [], format: nil)) as? [String: Any] ?? [:] }
