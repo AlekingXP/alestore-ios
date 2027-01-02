@@ -158,7 +158,7 @@ struct FilaParaEscribir: View
     var body: some View
     {
         HStack(spacing: 12) {
-            TextField(texto, text: $valor)
+            TextField(texto, text: $valor, prompt: .ejemplo(texto))
                 .font(.system(.subheadline, design: .monospaced))
                 .disableAutocorrection(true)
             SwiftUI.Button("Add") {

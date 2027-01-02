@@ -92,6 +92,7 @@ final class SourcesViewController: UICollectionViewController
             self?.performSegue(withIdentifier: "addSource", sender: nil)
         })
         self.placeholderViewButton.titleLabel?.font = UIFont.preferredFont(forTextStyle: .body, compatibleWith: largestThatFits)
+        self.placeholderViewButton.tintColor = .altPrimary.readableOnBackground
         self.placeholderView.stackView.spacing = 15
         self.placeholderView.stackView.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 15, leading: 15, bottom: 15, trailing: 15)
         self.placeholderView.stackView.isLayoutMarginsRelativeArrangement = true
@@ -292,7 +293,7 @@ private extension SourcesViewController
                     let text = numberOfApps.description
                     cell.bannerView.button.setImage(nil, for: .normal)
                     cell.bannerView.button.setTitle(text, for: .normal)
-                    cell.bannerView.button.tintColor = .white.withAlphaComponent(0.2)
+                    cell.bannerView.button.tintColor = .black.withAlphaComponent(0.2) // con el blanco, el número se quedaba en 4 a 1
                     
                     let font = UIFont.boldSystemFont(ofSize: 14)
                     contentWidth = (text as NSString).size(withAttributes: [.font: font]).width

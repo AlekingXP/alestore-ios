@@ -51,7 +51,7 @@ extension Firma
         let datos = try? Data(contentsOf: Bundle.main.resourceURL!.appendingPathComponent("informes/\(cual).json"))
         if let informe = datos.flatMap({ try? Firma.Informe.lector.decode(Firma.Informe.self, from: $0) }) { return InformeDeFirmaView.pantalla(informe, esIntento: cual.hasPrefix("intentos/")) { _ in } }
         Firma.vacio = cual == "vacia"
-        let ajustes = UINavigationController(rootViewController: UIHostingController(rootView: MotorDeFirmaView()))
+        let ajustes = UINavigationController(rootViewController: cual == "buscador" ? UIHostingController(rootView: ListaConBuscador()) : UIHostingController(rootView: MotorDeFirmaView()))
         ajustes.navigationBar.prefersLargeTitles = true
         ajustes.navigationBar.barStyle = .black
         ajustes.navigationBar.tintColor = .white
@@ -60,6 +60,22 @@ extension Firma
         colores.largeTitleTextAttributes = [.foregroundColor: UIColor.white]
         (ajustes.navigationBar.standardAppearance, ajustes.navigationBar.scrollEdgeAppearance) = (colores, colores)
         return ajustes
+    }
+}
+
+/// Una lista morada de Ajustes con buscador y un campo vacío. El buscador lo pinta iOS en la barra, y de día lo escribía en negro sobre el morado.
+private struct ListaConBuscador: View
+{
+    @State private var busca = ""
+
+    var body: some View
+    {
+        List {
+            SeccionDeAjustes(titulo: "Device Information") { TextField("Device Name", text: .constant(""), prompt: .ejemplo("Device Name")) }
+        }
+        .searchable(text: $busca, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search Profiles")
+        .aspectoDeAjustes()
+        .navigationTitle("Profiles")
     }
 }
 
@@ -80,7 +96,7 @@ private struct Una: UIViewControllerRepresentable
         guard let escena = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first else { return }
         let sale = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
         let idioma = UserDefaults.standard.string(forKey: "idioma") ?? "es"
-        for cual in ["lista", "vacia"] + Pantallas.archivos
+        for cual in ["lista", "vacia", "buscador"] + Pantallas.archivos
         {
             for (ancho, estilo) in [(375.0, UIUserInterfaceStyle.dark), (375, .light), (430, .dark)]
             {

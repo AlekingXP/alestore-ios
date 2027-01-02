@@ -269,7 +269,7 @@ final class PipelineHandler: PipelineExecutionHandler,
     func separateApp(appName: String) async -> Bool? {
         guard await self.isPresenterAvailable else { return nil }
         return await self.ask(title: String(format: NSLocalizedString("“%@” will be a separate app", comment: ""), appName),
-                              message: NSLocalizedString("The one you have was signed with another Apple account. This one is installed next to it, without its data, and takes another place on your account. To keep the one you have, sign in with the account that signed it.", comment: ""),
+                              message: NSLocalizedString("The one you have was signed with another Apple account. This one is installed next to it, without its data, and takes another place on your account. From then on, new versions are only offered for this one. To keep the one you have, sign in with the account that signed it.", comment: ""),
                               yes: NSLocalizedString("Install as a Separate App", comment: ""), unattended: false)
     }
 

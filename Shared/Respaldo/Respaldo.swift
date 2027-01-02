@@ -1772,17 +1772,18 @@ extension Respaldo
         return trae != nil
     }
 
-    /// Un cambio de un respaldo por otro: cuál estaba en su lugar, y por qué se conservaba cada uno antes de hacerlo. Sirve para desistir.
+    /// Un cambio de un respaldo por otro: cuál estaba en su lugar, cuál era el primero de los de antes, y por qué se conservaba cada uno. Sirve para desistir.
     struct DiaPedido: Sendable
     {
         fileprivate let estaba: String?
+        fileprivate let primero: String?
         fileprivate let antes: [String: Razon]
     }
 
     /// Cambia el respaldo por uno de los de antes: el que eligió la persona, o el primero. No se borra ninguno, y el que vuelve a su lugar tampoco se irá solo hasta
-    /// que llegue a la app, aunque AleStore se cierre antes. Si no había con cuál cambiarlo, no devuelve nada: no hay de qué desistir.
+    /// que llegue a la app, aunque AleStore se cierre antes.
     @discardableResult
-    static func intercambiar(_ respaldos: URL, app: String, con cual: URL? = nil, disco: Disco = .deVerdad) throws -> DiaPedido?
+    static func intercambiar(_ respaldos: URL, app: String, con cual: URL? = nil, disco: Disco = .deVerdad) throws -> DiaPedido
     {
         // al recuperar, el que esperaba detrás puede pasar a ser el primero: el elegido se busca por sus señas, no por su nombre
         let señas = cual.map { Self.seña($0) ?? "" }
@@ -1790,29 +1791,39 @@ extension Respaldo
         let suyo = Self.lugar(respaldos, app)
         guard let elegido = Self.losDeAntes(respaldos, app).first(where: { señas == nil || Self.seña($0) == señas }) else { throw Falla(motivo: .noHay) }
         // antes de moverlos, por si se corta justo después. Si no se dejan mover, queda apuntado lo de antes
-        let pedido = DiaPedido(estaba: Self.seña(suyo), antes: Self.conservados(respaldos, app))
+        let pedido = DiaPedido(estaba: Self.seña(suyo), primero: Self.seña(Self.lugarDelDeAntes(respaldos, app)), antes: Self.conservados(respaldos, app))
         Self.conservarAlSalir(suyo, respaldos, app)
         // si lo pone AleStore nadie eligió ese día, a no ser que ya lo hubiera pedido o traído antes y siga sin volver
         let antes = pedido.antes[Self.seña(elegido) ?? ""]
         Self.conservar(elegido, cual != nil ? .elegido : antes == .elegido || antes == .traido ? antes : .falta, respaldos, app)
-        do { return try Self.cambiarDeLugar(elegido, respaldos, app, disco) ? pedido : nil } catch { Self.apuntar(pedido.antes, respaldos, app); throw error }
+        do { try Self.cambiarDeLugar(elegido, respaldos, app, disco); return pedido } catch { Self.apuntar(pedido.antes, respaldos, app); throw error }
     }
 
-    /// No se restauró: cada uno vuelve a su sitio y a lo que se apuntaba de él. Si lo pedido ya había llegado a la app, lo apuntado se queda: lo que ella tenía
-    /// antes solo está en el otro.
+    /// No se restauró: cada uno vuelve a su sitio y a lo que se apuntaba de él. Si lo pedido ya había llegado a la app, se quedan como cuando todo sale bien: lo
+    /// que ella tenía antes solo está en el otro, y en su lugar se iría con el siguiente respaldo.
     static func desistir(_ pedido: DiaPedido, _ respaldos: URL, app: String, disco: Disco = .deVerdad) throws
     {
         Self.recuperar(respaldos, app: app, disco: disco)
         let (suyo, bak) = (Self.lugar(respaldos, app), Self.lugarDelDeAntes(respaldos, app))
-        guard let otro = Self.losDeAntes(respaldos, app).first(where: { Self.seña($0) == pedido.estaba }) else { return }
-        let sinVolver = Self.porQueSeConserva(suyo, respaldos, app) == .elegido
-        try Self.cambiarDeLugar(otro, respaldos, app, disco)
-        if sinVolver { for x in [suyo, bak] { Self.conservar(x, Self.seña(x).flatMap { pedido.antes[$0] }, respaldos, app) } }
+        guard Self.porQueSeConserva(suyo, respaldos, app) == .elegido else { return }
+        let deAntes = { (seña: String?) in Self.losDeAntes(respaldos, app).first { Self.seña($0) == seña } }
+        if let estaba = pedido.estaba
+        {
+            guard let otro = deAntes(estaba) else { return }
+            try Self.cambiarDeLugar(otro, respaldos, app, disco)
+        }
+        else { try disco.mover(suyo, Self.sitioLibre(respaldos, app)) }
+        // al traer otro solo se mira si sobra el primero: si se quedara detrás, no se iría nunca
+        if let primero = deAntes(pedido.primero), primero.lastPathComponent != bak.lastPathComponent
+        {
+            if Self.existe(bak) { try disco.mover(bak, Self.sitioLibre(respaldos, app)) }
+            try disco.mover(primero, bak)
+        }
+        for x in [suyo] + Self.losDeAntes(respaldos, app) { Self.conservar(x, Self.seña(x).flatMap { pedido.antes[$0] }, respaldos, app) }
     }
 
-    /// Pone en su lugar uno de los de antes, y el que estaba pasa a ser el primero de ellos. Dice si había alguno.
-    @discardableResult
-    private static func cambiarDeLugar(_ elegido: URL, _ respaldos: URL, _ app: String, _ disco: Disco) throws -> Bool
+    /// Pone en su lugar uno de los de antes, y el que estaba, si había, pasa a ser el primero de ellos.
+    private static func cambiarDeLugar(_ elegido: URL, _ respaldos: URL, _ app: String, _ disco: Disco) throws
     {
         let (suyo, bak, cambiando) = (Self.lugar(respaldos, app), Self.lugarDelDeAntes(respaldos, app), Self.cambiando(respaldos, app))
         if elegido.lastPathComponent != bak.lastPathComponent
@@ -1822,11 +1833,10 @@ extension Respaldo
             try disco.mover(bak, aparte)
             do { try disco.mover(elegido, bak) } catch { try? disco.mover(aparte, bak); throw error }
         }
-        guard Self.existe(suyo) else { try disco.mover(bak, suyo); return false }
+        guard Self.existe(suyo) else { try disco.mover(bak, suyo); return }
         try disco.mover(suyo, cambiando)
         do { try disco.mover(bak, suyo) } catch { try? disco.mover(cambiando, suyo); throw error }
         do { try disco.mover(cambiando, bak) } catch { try? disco.mover(suyo, bak); try? disco.mover(cambiando, suyo); throw error }
-        return true
     }
 }
 

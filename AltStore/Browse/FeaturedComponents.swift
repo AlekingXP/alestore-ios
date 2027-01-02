@@ -51,9 +51,9 @@ class LargeIconCollectionViewCell: UICollectionViewCell
 
         let shade = ShadeView(frame: self.contentView.bounds)
         shade.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        self.contentView.addSubview(shade)
-
+        // la sombra, encima del dibujo: un nombre largo llega hasta él, y sin ella se le cruzaba una raya clara
         self.contentView.addSubview(self.imageView)
+        self.contentView.addSubview(shade)
         self.contentView.addSubview(self.textLabel)
 
         self.textLabel.adjustsFontSizeToFitWidth = true
@@ -96,7 +96,7 @@ class IconButtonCollectionReusableView: UICollectionReusableView
         self.titleButton = UIButton(type: .system)
         self.titleButton.translatesAutoresizingMaskIntoConstraints = false
         self.titleButton.titleLabel?.font = content.textProperties.font
-        self.titleButton.setTitleColor(content.textProperties.color, for: .normal)
+        self.titleButton.setTitleColor(.label.withAlphaComponent(0.7), for: .normal) // el gris de iOS se queda en 3,3 a 1
         
         self.stackView = UIStackView(arrangedSubviews: [self.iconButton, self.titleButton])
         self.stackView.translatesAutoresizingMaskIntoConstraints = false

@@ -98,9 +98,35 @@ public extension UIColor
             // debajo de uno casi transparente puede haber cualquier cosa
             guard self.resolvedColor(with: traits).getRed(&red, green: &green, blue: &blue, alpha: &alpha), alpha > 0.5 else { return .white }
 
-            func linear(_ x: CGFloat) -> CGFloat { return x <= 0.03928 ? x / 12.92 : pow((x + 0.055) / 1.055, 2.4) }
-            let luminance = 0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue)
-            return 1.05 / (luminance + 0.05) < 3 ? .black : .white
+            return 1.05 / (UIColor.luminance(red, green, blue) + 0.05) < 3 ? .black : .white
         }
+    }
+
+    /// El mismo color, para escribir con él sobre el fondo de la app: aclarado de noche u oscurecido de día, solo hasta que se lea (4,5 a 1). El de una fuente puede ser
+    /// cualquiera, y el morado de AleStore se quedaba de noche en 4,3.
+    var readableOnBackground: UIColor {
+        return UIColor { traits in
+            var (red, green, blue): (CGFloat, CGFloat, CGFloat) = (0, 0, 0)
+            guard self.resolvedColor(with: traits).getRed(&red, green: &green, blue: &blue, alpha: nil) else { return self }
+
+            // los dos fondos son casi blanco y casi negro
+            let isDark = traits.userInterfaceStyle == .dark
+            let (background, target): (CGFloat, CGFloat) = isDark ? (0.005, 1) : (0.86, 0)
+            for step in 0 ..< 20
+            {
+                let amount = CGFloat(step) / 20
+                let mixed = [red, green, blue].map { $0 + (target - $0) * amount }
+                let luminance = UIColor.luminance(mixed[0], mixed[1], mixed[2])
+                guard (max(luminance, background) + 0.05) / (min(luminance, background) + 0.05) >= 4.5 else { continue }
+                return UIColor(red: mixed[0], green: mixed[1], blue: mixed[2], alpha: 1)
+            }
+            return isDark ? .white : .black
+        }
+    }
+
+    private static func luminance(_ red: CGFloat, _ green: CGFloat, _ blue: CGFloat) -> CGFloat
+    {
+        func linear(_ x: CGFloat) -> CGFloat { return x <= 0.03928 ? x / 12.92 : pow((x + 0.055) / 1.055, 2.4) }
+        return 0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue)
     }
 }

@@ -35,6 +35,7 @@ class FetchProvisioningProfilesOperation: BasePipelineOperation<InstallAppOperat
         if !self.context.soloRenueva, !self.context.firmaElRespaldo {
             self.context.registroDeFirma.origen = Firma.equipo(de: self.context.appOriginal ?? targetAppBundle.fileURL)
         }
+        await self.context.mirarSiHayUnSoloPerfil()
 
         var appExtensions = targetAppBundle.appExtensions
         if let instaladas = await self.context.extensionesInstaladas() {
@@ -520,7 +521,8 @@ private extension FetchProvisioningProfilesOperation{
         let registro = self.context.registroDeFirma
         _ = try await self.gruposDeLaCuenta(team)
         
-        let deTodas = (self.context.targetAppBundle?.allAppBundles ?? []).flatMap { $0.entitlements[.appGroups] as? [String] ?? [] }
+        // con un solo perfil, los de todas las partes llegan juntos: qué pide cada una se mira aparte
+        let porParte = (self.context.targetAppBundle?.allAppBundles ?? []).map { $0.entitlements[.appGroups] as? [String] ?? [] }
         // con qué nombre va cada uno en la cuenta, y cuáles no se dejaron registrar
         var elegidos: [(nombre: String, pedido: String)] = []
         for groupIdentifier in applicationGroups {
@@ -533,9 +535,10 @@ private extension FetchProvisioningProfilesOperation{
             } else if let ya = registro.nombres[pedido] {
                 nombre = ya
             } else {
-                // uno que esta parte pide por primera vez no es el que ya tiene otra, si esa otra lo sigue pidiendo con su nombre
+                // dos que se parecen son dos si una misma parte pide los dos. Y uno que esta pide por primera vez tampoco es el que ya tiene otra, si lo sigue pidiendo
                 let yaLoTenia = suyos.contains { Firma.sinNingunEquipo($0) == Firma.sinNingunEquipo(groupIdentifier) }
-                nombre = registro.nombrar(pedido, try await self.nombre(de: groupIdentifier, entre: applicationGroups + (yaLoTenia ? [] : deTodas), instalados: instalados, appID: appID, targetAppBundle: targetAppBundle, team: team))
+                let otros = (self.context.useMainProfile ? [] : applicationGroups) + porParte.filter { !yaLoTenia || $0.contains(groupIdentifier) }.flatMap { $0 }
+                nombre = registro.nombrar(pedido, try await self.nombre(de: groupIdentifier, entre: otros, instalados: instalados, appID: appID, targetAppBundle: targetAppBundle, team: team))
             }
             // quitado el equipo de quien la firmó, el nombre puede ser el de AleStore, y antes de quitarlo no se veía
             if !self.context.esAleStoreDeVerdad, !self.context.firmaElRespaldo, self.context.esDeOtraAleStore(nombre) {

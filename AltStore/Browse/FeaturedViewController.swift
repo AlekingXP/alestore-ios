@@ -674,8 +674,8 @@ extension FeaturedViewController
             let indexPath = IndexPath(item: 0, section: indexPath.section)
             let storeApp = self.dataSource.item(at: indexPath)
             
-            buttonView.tintColor = storeApp.source?.effectiveTintColor?.adjustedForDisplay ?? .altPrimary
-            
+            buttonView.tintColor = (storeApp.source?.effectiveTintColor ?? .altPrimary).readableOnBackground
+
             buttonView.button.setTitle(NSLocalizedString("See All", comment: ""), for: .normal)
             let font = UIFont.preferredFont(forTextStyle: .body)
             var config = UIButton.Configuration.plain()

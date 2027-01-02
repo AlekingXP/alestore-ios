@@ -573,6 +573,8 @@ private extension MyAppsViewController
                 cell.textLabel.text = NSLocalizedString("No Updates Available", comment: "")
                 cell.button.isHidden = true
             }
+            // escondido, iOS lo seguía ofreciendo a quien usa VoiceOver como un botón «Más» que no se ve
+            cell.button.isAccessibilityElement = !cell.button.isHidden
         }
         
         return dynamicDataSource
@@ -2306,6 +2308,7 @@ extension MyAppsViewController
                 headerView.button.isIndicatingActivity = false
                 headerView.button.activityIndicatorView.color = .altPrimary
                 headerView.button.setTitle(NSLocalizedString("Refresh All", comment: ""), for: .normal)
+                headerView.button.tintColor = .altPrimary.readableOnBackground
                 headerView.button.addTarget(self, action: #selector(MyAppsViewController.refreshAllApps(_:)), for: .primaryActionTriggered)
                 
                 headerView.button.layoutIfNeeded()

@@ -645,7 +645,7 @@
                                                                 <constraint firstItem="Who-nd-jyt" firstAttribute="centerY" secondItem="F8U-ab-fOM" secondAttribute="centerY" id="tV3-4W-6Ha"/>
                                                             </constraints>
                                                         </view>
-                                                        <vibrancyEffect style="secondaryLabel">
+                                                        <vibrancyEffect style="label">
                                                             <blurEffect style="systemChromeMaterial"/>
                                                         </vibrancyEffect>
                                                     </visualEffectView>

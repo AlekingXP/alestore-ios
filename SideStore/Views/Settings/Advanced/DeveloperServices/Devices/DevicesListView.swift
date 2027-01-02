@@ -174,8 +174,8 @@ struct DevicesListView: View {
         .sheet(isPresented: $showRegisterSheet) {
             HojaDelPortal(viewModel: viewModel, titulo: "Register Device", boton: "Register", lista: canRegister, cerrar: { showRegisterSheet = false }, mandar: register) {
                 SeccionDeAjustes(titulo: "Device Information", nota: "The UDID is the device's own identifier: 25 or 40 characters.") {
-                    TextField("Device Name", text: $newDeviceName)
-                    TextField("Device UDID", text: $newDeviceUDID)
+                    TextField("Device Name", text: $newDeviceName, prompt: .ejemplo("Device Name"))
+                    TextField("Device UDID", text: $newDeviceUDID, prompt: .ejemplo("Device UDID"))
                         .autocapitalization(.none)
                         .disableAutocorrection(true)
 
@@ -201,7 +201,7 @@ struct DevicesListView: View {
         .sheet(item: $deviceToEdit) { device in
             HojaDelPortal(viewModel: viewModel, titulo: "Edit Device", boton: "Save", lista: canRename(device), cerrar: { deviceToEdit = nil }, mandar: { await rename(device) }) {
                 SeccionDeAjustes(titulo: "Device Name") {
-                    TextField("Device Name", text: $editDeviceName)
+                    TextField("Device Name", text: $editDeviceName, prompt: .ejemplo("Device Name"))
                 }
 
                 SeccionDeAjustes(titulo: "Device Details") {

@@ -57,7 +57,7 @@ struct ProfilePortalDetailView: View {
     var body: some View {
         List {
             SeccionDeAjustes(titulo: "Profile Name") {
-                TextField("Profile Name", text: $editedName)
+                TextField("Profile Name", text: $editedName, prompt: .ejemplo("Profile Name"))
             }
 
             information
@@ -72,7 +72,7 @@ struct ProfilePortalDetailView: View {
                     }
                 }
 
-                TextField("App ID Identifier (e.g. R7V954WR9W)", text: $selectedAppIDId)
+                TextField("App ID Identifier (e.g. R7V954WR9W)", text: $selectedAppIDId, prompt: .ejemplo("App ID Identifier (e.g. R7V954WR9W)"))
                     .font(.system(.subheadline, design: .monospaced))
                     .disableAutocorrection(true)
             }

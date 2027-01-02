@@ -388,7 +388,7 @@ extension Firma
     /// El orden importa. Primero, lo que ya lleva la app instalada: cambiarle el nombre al renovar la dejaría sin abrir, y al actualizar, sin los datos que
     /// comparte con su widget. Después, el nombre original si ya está en la cuenta. Y si no, el sufijo. Registrar el original solo se intenta si la persona
     /// dijo que la app es suya (`quiereOriginal`): hacerlo con la de otro le quita el nombre a su autor. Si la app llegó firmada por otra cuenta (`origen`),
-    /// el sufijo de esa cuenta no es parte del nombre: se cambia, no se encadena. `otros`: los demás grupos que pide la misma parte, y los de las otras si este no lo tenía.
+    /// el sufijo de esa cuenta no es parte del nombre: se cambia, no se encadena. `otros`: los que no pueden ser este aunque se parezcan, como los demás que pide la misma parte.
     static func nombreDeGrupo(_ pedido: String, equipo: String, origen: String = "", instalados: [String], registrados: [String], renueva: Bool, quiereOriginal: Bool = false, propio: Bool = false, otros: [String] = []) -> NombreDeGrupo
     {
         let sufijo = "." + equipo

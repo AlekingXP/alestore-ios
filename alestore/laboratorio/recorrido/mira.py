@@ -24,6 +24,12 @@ def lee(archivo):
     with open(archivo, encoding="utf-8") as f: return json.load(f)
 
 
+def servidores(textos):
+    """Los nombres de la lista de servidores de Anisette: cada uno se lo puso su dueño. La fila se lee «#14, nombre, dirección», y el nombre va también suelto."""
+    filas = [m for t in textos if (m := re.fullmatch(r"#\d+, (.+), https?://\S+", t, re.S))]
+    return {m[0] for m in filas} | {m[1] for m in filas}
+
+
 def claras(archivo):
     """Las pantallas con el fondo claro."""
     return {p["pantalla"] for p in lee(archivo) if p.get("fondo", 0) > 0.5} if os.path.exists(archivo) else set()
@@ -50,7 +56,9 @@ def main(adjuntos, salida):
                         if medido and float(medido) >= 4.5: legibles += 1
                         else: avisos[(a["que"], p["pantalla"])].append((cual, a["quien"][:70] + (f" ({medido} a 1)" if medido else "")))
                     if p["pantalla"] in DE_FUENTES or p["pantalla"] == "Licencias": continue
+                    de_otros = servidores(p["textos"])
                     for t in p["textos"]:
+                        if t in de_otros: continue
                         if INGLES.search(NOMBRES.sub(" ", t)) and not NO_CUENTAN.match(t): mal.append(f"{cual}: inglés en «{p['pantalla']}»: {t[:140]!r}")
                 if cual == "oscuro" and (siguen := claras(de)):
                     print(f"En oscuro siguen claras {len(siguen)}: " + ", ".join(sorted(siguen)))

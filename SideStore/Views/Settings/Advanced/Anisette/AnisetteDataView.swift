@@ -291,7 +291,7 @@ struct AnisetteDataView: View {
                     Text("Raw JSON").tag(1)
                 }
                 .pickerStyle(.segmented)
-                .environment(\.colorScheme, .dark) // de día, la opción sin elegir salía en negro sobre el morado
+                .aspectoDeSelector()
                 .padding(.horizontal, 16)
                 .padding(.top, 4)
 
@@ -769,7 +769,7 @@ struct AnisetteDataView: View {
                     .accessibilityLabel(Text(title))
                 #endif
             } else {
-                TextField(placeholder, text: text)
+                TextField("", text: text, prompt: .ejemplo(verbatim: placeholder))
                     .font(.system(.footnote, design: .monospaced))
                     .autocapitalization(autocapitalization)
                     .disableAutocorrection(true)

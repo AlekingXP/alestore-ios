@@ -21,6 +21,7 @@ targets:
       - generado
       - ../../../SideStore/Core/Firma
       - ../../../SideStore/Views/Firma
+      - ../../../SideStore/Views/Components/AspectoDeAjustes.swift
       - ../../../SideStore/Views/Components/ActivityViewController.swift
       - ../../../AltStore/Resources/Assets.xcassets
     dependencies:

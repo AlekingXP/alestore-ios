@@ -396,7 +396,8 @@ import Testing
                     // dijo que no: cada uno vuelve a su sitio, y ese día ya no está pedido
                     self.pedidos[app]!.removeAll { $0 == suyo }
                     if !puesta { try self.quita(app) }
-                    if let pedido { try Respaldo.desistir(pedido, self.respaldos, app: app); self.motivos[app]! -= 1 }
+                    try Respaldo.desistir(pedido, self.respaldos, app: app)
+                    self.motivos[app]! -= 1
                 }
                 return "vuelve uno de antes de \(corto)\(puesta ? "" : ", que no estaba"): \(fin)"
             case 19 where Int.random(in: 0 ... 4, using: &azar) == 0:

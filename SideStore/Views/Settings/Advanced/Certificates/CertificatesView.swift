@@ -429,7 +429,7 @@ private struct CreateCertificateSheetView: View {
                         }
                     }
 
-                    TextField("Machine Name", text: $machineName)
+                    TextField("Machine Name", text: $machineName, prompt: .ejemplo("Machine Name"))
                 }
             }
             .navigationTitle("New Certificate")

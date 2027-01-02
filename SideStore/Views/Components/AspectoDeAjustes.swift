@@ -36,7 +36,19 @@ extension View
         return self.sinFondoDeLista()
             .tint(.white)
             .environment(\.colorScheme, .dark)
+            #if !os(tvOS)
+            .background(BuscadorClaro().accessibilityHidden(true))
+            #endif
             .background(Color(uiColor: .settingsBackground).ignoresSafeArea())
+    }
+
+    /// Para un selector de dos opciones. De día, la que no está elegida salía en negro sobre el morado; y sin oscurecer lo de detrás, la elegida se queda en 4,2 a 1.
+    func aspectoDeSelector() -> some View
+    {
+        var esquina = 9.0
+        if #available(iOS 26.0, tvOS 26.0, *) { esquina = 16 }
+        return self.environment(\.colorScheme, .dark)
+            .background(Color.black.opacity(0.25), in: RoundedRectangle(cornerRadius: esquina))
     }
 
     /// Para un sitio donde se escribe. Sin el modo oscuro, de día la letra salía negra sobre el morado, y el editor ponía encima su fondo blanco.
@@ -83,6 +95,42 @@ extension View
         #endif
     }
 }
+
+extension Text
+{
+    /// Lo que se ve en un campo vacío de una pantalla morada. El gris que le pone iOS no se lee ahí, y a veces es lo único que dice qué va en él.
+    static func ejemplo(_ x: LocalizedStringKey) -> Text { return Text(x).foregroundColor(.white.opacity(0.7)) }
+    static func ejemplo(verbatim x: String) -> Text { return Text(verbatim: x).foregroundColor(.white.opacity(0.7)) }
+}
+
+#if !os(tvOS)
+/// El buscador que iOS pone en la barra sigue el modo del teléfono: de día escribía en negro sobre el morado. Lo tiene la pantalla que contiene a esta.
+private struct BuscadorClaro: UIViewControllerRepresentable
+{
+    final class Aviso: UIViewController
+    {
+        override func viewWillAppear(_ animated: Bool)
+        {
+            super.viewWillAppear(animated)
+            self.aclarar()
+        }
+
+        override func viewDidAppear(_ animated: Bool)
+        {
+            super.viewDidAppear(animated)
+            self.aclarar()
+        }
+
+        private func aclarar()
+        {
+            for x in sequence(first: self as UIViewController, next: { $0.parent }) { x.navigationItem.searchController?.searchBar.overrideUserInterfaceStyle = .dark }
+        }
+    }
+
+    func makeUIViewController(context: Context) -> Aviso { return Aviso() }
+    func updateUIViewController(_ x: Aviso, context: Context) {}
+}
+#endif
 
 struct SeccionDeAjustes<Contenido: View>: View
 {

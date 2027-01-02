@@ -138,8 +138,8 @@ struct AppGroupsListView: View {
         .sheet(isPresented: $showCreateSheet) {
             HojaDelPortal(viewModel: viewModel, titulo: "Create App Group", boton: "Create", lista: canCreate, cerrar: { showCreateSheet = false }, mandar: create) {
                 SeccionDeAjustes(titulo: "App Group Details", nota: "The identifier starts with “group.”, like group.com.example.shared, and nobody else can be using it.") {
-                    TextField("Name (e.g. Shared Storage)", text: $newGroupName)
-                    TextField("Group Identifier", text: $newGroupIdentifier)
+                    TextField("Name (e.g. Shared Storage)", text: $newGroupName, prompt: .ejemplo("Name (e.g. Shared Storage)"))
+                    TextField("Group Identifier", text: $newGroupIdentifier, prompt: .ejemplo("Group Identifier"))
                         .autocapitalization(.none)
                         .disableAutocorrection(true)
                 }
@@ -148,7 +148,7 @@ struct AppGroupsListView: View {
         .sheet(item: $groupToEdit) { group in
             HojaDelPortal(viewModel: viewModel, titulo: "Edit App Group", boton: "Save", lista: canRename(group), cerrar: { groupToEdit = nil }, mandar: { await rename(group) }) {
                 SeccionDeAjustes(titulo: "Name", nota: "Apple only accepts letters, numbers and spaces. The identifier can't be changed.") {
-                    TextField("Name (e.g. Shared Storage)", text: $editGroupName)
+                    TextField("Name (e.g. Shared Storage)", text: $editGroupName, prompt: .ejemplo("Name (e.g. Shared Storage)"))
                 }
 
                 SeccionDeAjustes(titulo: "Identifier") {

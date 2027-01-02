@@ -367,6 +367,20 @@ extension InstallAppOperationContext
         try await self.revisarExtensiones(con: perfil)
     }
     
+    /// ¿Vive toda la app del perfil de la principal? Al renovar lo dice lo que está puesto, y no la ficha. La de una AleStore que se volvió a poner desde la
+    /// computadora puede decir lo contrario, y con el perfil equivocado ya no se podría renovar a sí misma.
+    func mirarSiHayUnSoloPerfil() async
+    {
+        guard self.soloRenueva, let partes = await self.instalada()?.partes else { return }
+        var delPrincipal: Set<Bool> = []
+        for parte in partes.dropFirst()
+        {
+            guard let suyo = self.permisosInstalados(app: partes[0], parte: parte)?["application-identifier"]?.comoTexto else { continue }
+            if suyo.hasSuffix("." + parte) { delPrincipal.insert(false) } else if suyo.hasSuffix("." + partes[0]) { delPrincipal.insert(true) }
+        }
+        if delPrincipal.count == 1 { self.useMainProfile = delPrincipal.contains(true) }
+    }
+    
     /// Con un solo perfil para todo, las extensiones viven del de la app: si el nuevo no les sirve, no las mira nadie más.
     func revisarExtensiones(con perfil: ALTProvisioningProfile) async throws
     {
@@ -467,9 +481,10 @@ extension InstallAppOperationContext
             let base = { (x: String) in Firma.sinSufijo(x, equipo, e.origen).lowercased() }
             for x in tenia where !ahora.contains(x)
             {
-                // el mismo con otro nombre, lleve detrás el equipo que lleve. Uno que la app ya tenía no es este: es otro grupo suyo
+                // el mismo con otro nombre, lleve detrás el equipo que lleve. Uno que la app ya tenía no es este, es otro grupo suyo; y si una parte lleva los dos, también
                 let suyo = deAntes.first { $0.parte == ruta && ($0.nombre ?? $0.pedido) == x }.map(\.pedido).flatMap { pedidos.contains($0) ? $0 : nil }
-                let otro = ahora.first { !tenia.contains($0) && Firma.sinNingunEquipo($0).lowercased() == Firma.sinNingunEquipo(x).lowercased() }
+                let conEl = partes.compactMap { $0.permisos?[Firma.grupos]?.textos }.filter { $0.contains(x) }.flatMap { $0 }
+                let otro = ahora.first { !tenia.contains($0) && !conEl.contains($0) && Firma.sinNingunEquipo($0).lowercased() == Firma.sinNingunEquipo(x).lowercased() }
                     ?? suyo.flatMap { self.nombreFinal(del: $0, autorizados: ahora, equipo: equipo) }
                 guard otro != nil || suyo != nil || pedidos.contains(where: { base($0) == base(x) }) else { continue }
                 // su nombre original, que es el que trae sin el sufijo de la cuenta que la firmó antes

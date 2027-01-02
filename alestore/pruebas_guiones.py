@@ -490,6 +490,10 @@ class ElRecorrido(Carpeta):
             self.assertEqual(self.lee(*mal)[0], 1, que)
         # en las pestañas las noticias y las apps las escribe cada fuente
         self.assertEqual(self.lee({"pantalla": "Novedades", "textos": ["Tap the button"]})[0], 0)
+        # y el nombre de un servidor se lo puso su dueño. Lo demás de esa pantalla es de la app
+        suyos = ["#14, iDH Server, https://ani.ejemplo.com", "iDH Server"]
+        self.assertEqual(self.lee({"pantalla": "Servidores Anisette", "textos": suyos})[0], 0)
+        self.assertEqual(self.lee({"pantalla": "Servidores Anisette", "textos": [*suyos, "Tap the button"]})[0], 1)
         self.lee(bien)
         self.assertEqual(self.lee(bien, prueba="testEnOscuro")[0], 1)
         self.assertEqual(self.lee({**bien, "fondo": 0}, prueba="testEnOscuro")[0], 0)

@@ -117,7 +117,7 @@ struct CreateManualProfileView: View {
                 }
             }
 
-            TextField("Profile Name", text: $profileName)
+            TextField("Profile Name", text: $profileName, prompt: .ejemplo("Profile Name"))
 
             Toggle("Choose certificates and devices", isOn: $isManualConfiguration.animation())
                 .tint(.green)

@@ -159,9 +159,10 @@ import Testing
     
     /// Al revés: la que está puesta venía de un tercero, con su equipo detrás del grupo, y la siguiente es la limpia de su autor. También es el mismo. Si no, no se
     /// podía actualizar nunca: el nombre nuevo sería otra carpeta, y la firma se detenía cada vez.
-    @Test func laLimpiaDeSuAutorDespuesDeLaDeUnTercero() async throws
+    @Test(arguments: [false, true]) func laLimpiaDeSuAutorDespuesDeLaDeUnTercero(unSoloPerfil: Bool) async throws
     {
         let m = try Mundo(), deTercero = self.suyo + ".ZZZZZ99999"
+        m.unSoloPerfil = unSoloPerfil
         try await m.hacer(.install(self.app(m, [deTercero], equipo: "YYYYY88888")))
         #expect(m.telefono.grupos(self.id) == [[deTercero + ".ABCDE12345"], [deTercero + ".ABCDE12345"]])
         try m.telefono.escribir(7, desde: self.id)
@@ -176,6 +177,19 @@ import Testing
         // si pide los dos, son dos: el suyo no se queda con la carpeta del otro
         try await m.hacer(.update(self.app(m, [self.suyo, deTercero], equipo: "YYYYY88888")))
         #expect(Set(m.telefono.grupos(self.id)[0]) == [deTercero + ".ABCDE12345", self.conSufijo])
+    }
+    
+    /// La app cambia un grupo por otro que se le parece, y el widget pide los dos para pasar lo viejo a lo nuevo. Si un equipo son diez mayúsculas, «PRODUCTION» parece
+    /// uno: al tomarlos por el mismo, las dos carpetas se volvían una sin que nadie lo dijera.
+    @Test func siUnaParteLlevaLosDosSonDos() async throws
+    {
+        let m = try Mundo(), viejo = self.suyo + ".PRODUCTION"
+        try await m.hacer(.install(self.app(m, [viejo], widget: [viejo])))
+        try m.telefono.escribir(7, desde: self.id)
+        try await m.hacer(.update(self.app(m, [self.suyo], widget: [self.suyo, viejo])))
+        #expect(m.telefono.grupos(self.id) == [[self.conSufijo], [self.conSufijo, viejo + ".ABCDE12345"]])
+        // el widget sigue encontrando lo viejo
+        #expect(try String(contentsOf: m.telefono.carpeta(delGrupo: viejo + ".ABCDE12345").appendingPathComponent("numero"), encoding: .utf8) == "7")
     }
     
     /// El widget tiene un grupo que termina como si llevara un equipo detrás. La app pide por primera vez uno que se llama como su principio: son dos, y no comparten.
@@ -409,6 +423,30 @@ import Testing
         (m.portal.calla, m.portal.callaGrupos) = ([], [])
         try await m.hacer(.refresh(app))
         try m.telefono.abrir(self.id)
+    }
+    
+    /// La ficha dice si hay un solo perfil, y puede no ser verdad: la de una AleStore que se volvió a poner desde la computadora, con uno para cada parte, se quedaba como
+    /// estaba, y ya no se podía renovar a sí misma. Al renovar manda lo que está puesto.
+    @Test(arguments: [true, false]) func alRenovarMandaLoPuestoYNoLaFicha(esAleStore: Bool) async throws
+    {
+        let m = try Mundo(), app: InstalledApp
+        if esAleStore { app = try m.ponerAleStore(con: Mundo.gratuita) }
+        else
+        {
+            m.unSoloPerfil = true
+            try await m.hacer(.install(self.app(m, [self.suyo])))
+            app = m.instaladas[0]
+        }
+        let (id, vence, eraUno) = (app.resignedBundleIdentifier, app.expirationDate, app.useMainProfile)
+        #expect(eraUno != esAleStore)
+        app.useMainProfile.toggle()
+        m.portal.dias = 6.5
+        for _ in 1 ... 2 { try await m.hacer(.refresh(app)) }
+        #expect(app.expirationDate > vence)
+        try m.telefono.abrir(id)
+        // el widget también queda con uno nuevo, el suyo o el de la app
+        let suyo = try #require(m.telefono.perfiles[id + (esAleStore ? ".AltWidget" : "")])
+        #expect(suyo.expirationDate > vence)
     }
     
     /// Un corte de un momento mientras Apple activa una capacidad no es que Apple diga que no: si se tomara por eso, la app entraría sin ella.

@@ -37,8 +37,8 @@ for cual in lista 2-grupo-con-otro-nombre intentos/5-la-rechazo-el-iphone; do
   sleep 5
   xcrun simctl io "$ID" screenshot "salida/telefono-${cual##*/}.png" 2>/dev/null
 done
-# dos idiomas, tres formas de verla, y la lista, la vacía y cada informe: si falta una, si salió en blanco o si algo no cabe a lo ancho, no vale
-CADA=$((2 * 3 * (2 + $(ls informes/*.json informes/intentos/*.json | wc -l))))
+# dos idiomas, tres formas de verla, y la lista, la vacía, la del buscador y cada informe: si falta una, si salió en blanco o si algo no cabe a lo ancho, no vale
+CADA=$((2 * 3 * (3 + $(ls informes/*.json informes/intentos/*.json | wc -l))))
 HAY=$(grep -cE "^FOTO .*-1 [0-9]+$" salida/fotos.txt || true)
 echo "$HAY de $CADA pantallas, en $(ls salida/*.png | wc -l | tr -d ' ') fotos"
 ! grep -E "EN BLANCO|SE SALE|error" salida/fotos.txt || exit 1

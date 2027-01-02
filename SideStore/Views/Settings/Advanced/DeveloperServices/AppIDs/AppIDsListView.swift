@@ -106,8 +106,8 @@ struct AppIDsListView: View {
             HojaDelPortal(viewModel: viewModel, titulo: "Register App ID", boton: "Register", lista: canRegister, cerrar: { showRegisterSheet = false }, mandar: register) {
                 SeccionDeAjustes(titulo: "App ID Information", nota: viewModel.isPaidAccount ? "The identifier is written like com.example.myapp, and nobody else can be using it."
                                  : "The identifier is written like com.example.myapp, and nobody else can be using it. A free account can register 10 every 7 days.") {
-                    TextField("Name (e.g. My App)", text: $newAppIDName)
-                    TextField("Bundle Identifier", text: $newAppIDBundleID)
+                    TextField("Name (e.g. My App)", text: $newAppIDName, prompt: .ejemplo("Name (e.g. My App)"))
+                    TextField("Bundle Identifier", text: $newAppIDBundleID, prompt: .ejemplo("Bundle Identifier"))
                         .autocapitalization(.none)
                         .disableAutocorrection(true)
                 }
