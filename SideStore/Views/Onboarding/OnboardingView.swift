@@ -28,37 +28,33 @@ struct OnboardingView: View {
                     .padding(.horizontal, 16)
                     .padding(.top, 8)
 
-                TabView(selection: $currentStep) {
-                    WelcomeStep(onNext: { currentStep += 1 })
-                        .tag(0)
-
-                    PairingFileStep(onNext: { currentStep += 1 })
-                        .tag(1)
-
-                    LocalDevVPNStep(onNext: { currentStep += 1 })
-                        .tag(2)
-
-                    AppleIDStep(onNext: { currentStep += 1 })
-                        .tag(3)
-
-                    CompleteStep(onFinish: complete)
-                        .tag(4)
+                ZStack {
+                    switch currentStep {
+                    case 0: WelcomeStep(onNext: { go(to: 1) })
+                    case 1: PairingFileStep(onNext: { go(to: 2) })
+                    case 2: LocalDevVPNStep(onNext: { go(to: 3) })
+                    case 3: AppleIDStep(onNext: { go(to: 4) })
+                    default: CompleteStep(onFinish: complete)
+                    }
                 }
-                .tabViewStyle(.page(indexDisplayMode: .never))
-                .animation(.easeInOut(duration: 0.25), value: currentStep)
                 #if !os(tvOS)
-                    .highPriorityGesture(
-                        DragGesture().onEnded { value in
-                            if value.translation.width > 50, currentStep > 0, currentStep < totalSteps - 1 {
-                                withAnimation(.easeInOut(duration: 0.25)) {
-                                    currentStep -= 1
-                                }
-                            }
+                // a la vez que el desplazamiento de cada paso: si tuviera prioridad, se quedaría con el toque
+                .simultaneousGesture(
+                    DragGesture(minimumDistance: 24).onEnded { value in
+                        if canGoBack, value.translation.width > 50, value.translation.width > 2 * abs(value.translation.height) {
+                            go(to: currentStep - 1)
                         }
-                    )
+                    }
+                )
                 #endif
             }
         }
+    }
+
+    private var canGoBack: Bool { currentStep > 0 && currentStep < totalSteps - 1 }
+
+    private func go(to step: Int) {
+        withAnimation(.easeInOut(duration: 0.25)) { currentStep = step }
     }
 
     private var topBar: some View {
@@ -74,15 +70,19 @@ struct OnboardingView: View {
             .padding(.vertical, 8)
             .background(.ultraThinMaterial)
             .clipShape(Capsule())
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(String(format: NSLocalizedString("Step %d of %d", comment: ""), currentStep + 1, totalSteps))
 
-            if currentStep > 0 && currentStep < totalSteps - 1 {
+            if canGoBack {
                 HStack {
-                    SwiftUI.Button(action: { currentStep -= 1 }) {
+                    SwiftUI.Button(action: { go(to: currentStep - 1) }) {
                         Image(systemName: "chevron.left")
                             .font(.system(size: 16, weight: .semibold))
                             .foregroundColor(.accentColor)
-                            .frame(width: 32, height: 32)
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
                     }
+                    .accessibilityLabel(NSLocalizedString("Back", comment: ""))
                     Spacer()
                 }
             }
@@ -97,14 +97,93 @@ struct OnboardingView: View {
     }
 }
 
+/// Lo de cada paso va en medio y se desplaza si con la letra grande no cabe. Sus botones se quedan siempre abajo.
+private struct StepLayout<Content: View, Actions: View>: View {
+    @ViewBuilder var content: () -> Content
+    @ViewBuilder var actions: () -> Actions
+
+    var body: some View {
+        VStack(spacing: 0) {
+            GeometryReader { page in
+                ScrollView {
+                    VStack(spacing: 24, content: content)
+                        .padding(.vertical, 24)
+                        .frame(maxWidth: .infinity, minHeight: page.size.height)
+                }
+            }
+
+            VStack(spacing: 2, content: actions)
+                .frame(maxWidth: 420)
+                .padding(.horizontal, 24)
+                .padding(.top, 8)
+                .padding(.bottom, 8)
+        }
+    }
+}
+
+private struct StepTitle: View {
+    let title: String
+    let explanation: String
+
+    var body: some View {
+        VStack(spacing: 8) {
+            Text(title)
+                .font(.title.bold())
+                .accessibilityAddTraits(.isHeader)
+            Text(explanation)
+                .font(.subheadline)
+                .foregroundColor(.explanation)
+        }
+        .multilineTextAlignment(.center)
+        .padding(.horizontal, 32)
+    }
+}
+
+private struct StepButton: View {
+    let title: String
+    var isReady = true
+    let action: () -> Void
+
+    var body: some View {
+        SwiftUI.Button(action: action) {
+            Text(title)
+                .font(.headline)
+                .foregroundColor(isReady ? .white : .explanation)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 14)
+                .background(isReady ? Color.accentColor : Color.primary.opacity(0.08))
+                .cornerRadius(14)
+        }
+        .disabled(!isReady)
+    }
+}
+
+private struct LaterButton: View {
+    let action: () -> Void
+
+    var body: some View {
+        SwiftUI.Button(action: action) {
+            Text(NSLocalizedString("Set Up Later", comment: ""))
+                .font(.footnote)
+                .foregroundColor(.explanation)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .contentShape(Rectangle())
+        }
+    }
+}
+
+private extension Color {
+    /// El gris de iOS para lo secundario no llega a 4.5 a 1 sobre blanco, y aquí es lo que explica qué hacer.
+    static var explanation: Color { .primary.opacity(0.7) }
+}
+
 private struct WelcomeStep: View {
     let onNext: () -> Void
     @State private var isBreathing = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        VStack(spacing: 24) {
-            Spacer()
-
+        StepLayout {
             Image(uiImage: UIImage(named: "AppIcon") ?? UIImage(named: "AppIcon60x60") ?? UIImage(systemName: "app.fill")!)
                 .resizable()
                 .aspectRatio(contentMode: .fit)
@@ -113,19 +192,13 @@ private struct WelcomeStep: View {
                 .shadow(color: Color.black.opacity(0.15), radius: 8, x: 0, y: 4)
                 .scaleEffect(isBreathing ? 1.05 : 1.0)
                 .animation(.easeInOut(duration: 1.8).repeatForever(autoreverses: true), value: isBreathing)
-                .onAppear { isBreathing = true }
+                .onAppear { isBreathing = !reduceMotion }
+                .accessibilityHidden(true)
 
-            VStack(spacing: 8) {
-                Text(NSLocalizedString("Welcome to AleStore", comment: ""))
-                    .font(.system(size: 28, weight: .bold))
-                    .multilineTextAlignment(.center)
-
-                Text(NSLocalizedString("Sideload and refresh apps directly on your device, untethered from a computer.", comment: ""))
-                    .font(.subheadline)
-                    .foregroundColor(.secondary)
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, 32)
-            }
+            StepTitle(
+                title: NSLocalizedString("Welcome to AleStore", comment: ""),
+                explanation: NSLocalizedString("Sideload and refresh apps directly on your device, untethered from a computer.", comment: "")
+            )
 
             VStack(alignment: .leading, spacing: 18) {
                 featureRow(
@@ -155,21 +228,8 @@ private struct WelcomeStep: View {
             .frame(maxWidth: 420)
             .padding(.horizontal, 28)
             .padding(.top, 12)
-
-            Spacer()
-
-            SwiftUI.Button(action: onNext) {
-                Text(NSLocalizedString("Get Started", comment: ""))
-                    .font(.headline)
-                    .foregroundColor(.white)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 14)
-                    .background(Color.accentColor)
-                    .cornerRadius(14)
-            }
-            .frame(maxWidth: 420)
-            .padding(.horizontal, 24)
-            .padding(.bottom, 16)
+        } actions: {
+            StepButton(title: NSLocalizedString("Get Started", comment: ""), action: onNext)
         }
     }
 
@@ -179,13 +239,14 @@ private struct WelcomeStep: View {
                 .font(.system(size: 24))
                 .foregroundColor(color)
                 .frame(width: 32, height: 32)
+                .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
                     .font(.headline)
                 Text(description)
                     .font(.footnote)
-                    .foregroundColor(.secondary)
+                    .foregroundColor(.explanation)
             }
         }
     }
@@ -200,37 +261,31 @@ private struct PairingFileStep: View {
     private let contentTypes: [UTType] = PairingFileManager.supportedContentTypes
 
     var body: some View {
-        VStack(spacing: 24) {
-            Spacer()
-
+        StepLayout {
             Image(systemName: hasPairingFile ? "checkmark.seal.fill" : "doc.badge.gearshape.fill")
                 .resizable()
                 .aspectRatio(contentMode: .fit)
                 .frame(width: 80, height: 80)
                 .foregroundColor(hasPairingFile ? .green : .accentColor)
                 .animation(.easeInOut, value: hasPairingFile)
+                .accessibilityHidden(true)
 
-            VStack(spacing: 8) {
-                Text(NSLocalizedString("Pairing File", comment: ""))
-                    .font(.system(size: 28, weight: .bold))
-
-                Text(String(
+            StepTitle(
+                title: NSLocalizedString("Pairing File", comment: ""),
+                explanation: String(
                     format: NSLocalizedString("AleStore uses a pairing file (.mobiledevicepairing or .plist) generated by your computer to talk to %@ device services.", comment: ""),
                     ProcessInfo.processInfo.platformName
-                ))
-                .font(.subheadline)
-                .foregroundColor(.secondary)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, 32)
-            }
+                )
+            )
 
             if hasPairingFile {
                 HStack(spacing: 8) {
                     Image(systemName: "checkmark.circle.fill")
                         .foregroundColor(.green)
+                        .accessibilityHidden(true)
                     Text(NSLocalizedString("Pairing file detected and loaded.", comment: ""))
                         .font(.footnote)
-                        .foregroundColor(.secondary)
+                        .foregroundColor(.explanation)
                 }
                 .padding(.vertical, 4)
             }
@@ -258,6 +313,8 @@ private struct PairingFileStep: View {
                         Text(NSLocalizedString("How do I get a pairing file?", comment: ""))
                             .font(.footnote)
                             .foregroundColor(.accentColor)
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .contentShape(Rectangle())
                     }
                 #endif
 
@@ -271,32 +328,9 @@ private struct PairingFileStep: View {
             }
             .frame(maxWidth: 420)
             .padding(.horizontal, 32)
-
-            Spacer()
-
-            VStack(spacing: 12) {
-                SwiftUI.Button(action: onNext) {
-                    Text(NSLocalizedString("Continue", comment: ""))
-                        .font(.headline)
-                        .foregroundColor(.white)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 14)
-                        .background(hasPairingFile ? Color.accentColor : Color.gray.opacity(0.4))
-                        .cornerRadius(14)
-                }
-                .disabled(!hasPairingFile)
-
-                if !hasPairingFile {
-                    SwiftUI.Button(action: onNext) {
-                        Text(NSLocalizedString("Set Up Later", comment: ""))
-                            .font(.footnote)
-                            .foregroundColor(.secondary)
-                    }
-                }
-            }
-            .frame(maxWidth: 420)
-            .padding(.horizontal, 24)
-            .padding(.bottom, 16)
+        } actions: {
+            StepButton(title: NSLocalizedString("Continue", comment: ""), isReady: hasPairingFile, action: onNext)
+            if !hasPairingFile { LaterButton(action: onNext) }
         }
         #if !os(tvOS)
         .fileImporter(
@@ -333,9 +367,7 @@ private struct LocalDevVPNStep: View {
     private let appStoreURL = URL(string: "https://apps.apple.com/app/wireguard/id1441195209")!
 
     var body: some View {
-        VStack(spacing: 24) {
-            Spacer()
-
+        StepLayout {
             ZStack(alignment: .bottomTrailing) {
                 Image(systemName: "network")
                     .resizable()
@@ -357,25 +389,21 @@ private struct LocalDevVPNStep: View {
                 }
             }
             .animation(.easeInOut, value: isConnected)
+            .accessibilityHidden(true)
 
-            VStack(spacing: 8) {
-                Text(NSLocalizedString("Local VPN", comment: ""))
-                    .font(.system(size: 28, weight: .bold))
-
-                Text(NSLocalizedString("AleStore talks to this iPhone through a tunnel that never leaves it. Get WireGuard, add the tunnel and turn it on. If you already have one called Loopback or SideStore, turn that one on.", comment: ""))
-                    .font(.subheadline)
-                    .foregroundColor(.secondary)
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, 32)
-            }
+            StepTitle(
+                title: NSLocalizedString("Local VPN", comment: ""),
+                explanation: NSLocalizedString("AleStore talks to this iPhone through a tunnel that never leaves it. Get WireGuard, add the tunnel and turn it on. If you already have one called Loopback or SideStore, turn that one on.", comment: "")
+            )
 
             if isConnected {
                 HStack(spacing: 8) {
                     Image(systemName: "checkmark.circle.fill")
                         .foregroundColor(.green)
+                        .accessibilityHidden(true)
                     Text(NSLocalizedString("The tunnel is on.", comment: ""))
                         .font(.footnote)
-                        .foregroundColor(.secondary)
+                        .foregroundColor(.explanation)
                 }
                 .padding(.vertical, 4)
             }
@@ -401,9 +429,13 @@ private struct LocalDevVPNStep: View {
                     HStack(spacing: 24) {
                         SwiftUI.Button(action: { UIApplication.shared.open(appStoreURL) }) {
                             SwiftUI.Label(NSLocalizedString("Get WireGuard", comment: ""), systemImage: "arrow.down.app")
+                                .frame(minHeight: 44)
+                                .contentShape(Rectangle())
                         }
                         SwiftUI.Button(action: { tunnelURL = Bundle.main.url(forResource: "SideStore", withExtension: "conf") }) {
                             SwiftUI.Label(NSLocalizedString("Add the tunnel", comment: ""), systemImage: "square.and.arrow.up")
+                                .frame(minHeight: 44)
+                                .contentShape(Rectangle())
                         }
                     }
                     .font(.subheadline.weight(.medium))
@@ -416,9 +448,10 @@ private struct LocalDevVPNStep: View {
                         HStack(spacing: 6) {
                             Image(systemName: "exclamationmark.triangle.fill")
                                 .foregroundColor(.orange)
+                                .accessibilityHidden(true)
                             Text(errorMessage)
                                 .font(.footnote)
-                                .foregroundColor(.secondary)
+                                .foregroundColor(.explanation)
                         }
                         .multilineTextAlignment(.center)
                     }
@@ -427,30 +460,9 @@ private struct LocalDevVPNStep: View {
             }
             .frame(maxWidth: 420)
             .padding(.horizontal, 32)
-
-            Spacer()
-
-            VStack(spacing: 12) {
-                SwiftUI.Button(action: onNext) {
-                    Text(NSLocalizedString("Continue", comment: ""))
-                        .font(.headline)
-                        .foregroundColor(.white)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 14)
-                        .background(isConnected ? Color.accentColor : Color.gray.opacity(0.4))
-                        .cornerRadius(14)
-                }
-                .disabled(!isConnected)
-
-                SwiftUI.Button(action: onNext) {
-                    Text(NSLocalizedString("Set Up Later", comment: ""))
-                        .font(.footnote)
-                        .foregroundColor(.secondary)
-                }
-            }
-            .frame(maxWidth: 420)
-            .padding(.horizontal, 24)
-            .padding(.bottom, 16)
+        } actions: {
+            StepButton(title: NSLocalizedString("Continue", comment: ""), isReady: isConnected, action: onNext)
+            LaterButton(action: onNext)
         }
         #if !os(tvOS)
         .sheet(isPresented: Binding(get: { tunnelURL != nil }, set: { if !$0 { tunnelURL = nil } })) {
@@ -512,34 +524,28 @@ private struct AppleIDStep: View {
     @State private var errorMessage: String? = nil
 
     var body: some View {
-        VStack(spacing: 24) {
-            Spacer()
-
+        StepLayout {
             Image(systemName: isAuthenticated ? "person.crop.circle.badge.checkmark" : "person.crop.circle")
                 .resizable()
                 .aspectRatio(contentMode: .fit)
                 .frame(width: 80, height: 80)
                 .foregroundColor(isAuthenticated ? .green : .accentColor)
                 .animation(.easeInOut, value: isAuthenticated)
+                .accessibilityHidden(true)
 
-            VStack(spacing: 8) {
-                Text(NSLocalizedString("Apple ID", comment: ""))
-                    .font(.system(size: 28, weight: .bold))
-
-                Text(NSLocalizedString("AleStore requires an Apple ID to create development certificates and provisioning profiles for signing apps.", comment: ""))
-                    .font(.subheadline)
-                    .foregroundColor(.secondary)
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, 32)
-            }
+            StepTitle(
+                title: NSLocalizedString("Apple ID", comment: ""),
+                explanation: NSLocalizedString("AleStore requires an Apple ID to create development certificates and provisioning profiles for signing apps.", comment: "")
+            )
 
             if isAuthenticated {
                 HStack(spacing: 8) {
                     Image(systemName: "checkmark.circle.fill")
                         .foregroundColor(.green)
+                        .accessibilityHidden(true)
                     Text(AuthManager.shared.currentAppleID ?? NSLocalizedString("Signed in", comment: ""))
                         .font(.footnote)
-                        .foregroundColor(.secondary)
+                        .foregroundColor(.explanation)
                 }
                 .padding(.vertical, 8)
             } else {
@@ -593,31 +599,10 @@ private struct AppleIDStep: View {
                         .padding(.horizontal, 16)
                 }
             }
-
-            Spacer()
-
-            VStack(spacing: 12) {
-                SwiftUI.Button(action: onNext) {
-                    Text(NSLocalizedString("Continue", comment: ""))
-                        .font(.headline)
-                        .foregroundColor(.white)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 14)
-                        .background(isAuthenticated ? Color.accentColor : Color.gray.opacity(0.4))
-                        .cornerRadius(14)
-                }
-                .disabled(!isAuthenticated && !isSigningIn)
-
-                SwiftUI.Button(action: onNext) {
-                    Text(NSLocalizedString("Set Up Later", comment: ""))
-                        .font(.footnote)
-                        .foregroundColor(.secondary)
-                }
+        } actions: {
+            StepButton(title: NSLocalizedString("Continue", comment: ""), isReady: isAuthenticated, action: onNext)
+            LaterButton(action: onNext)
                 .disabled(isSigningIn)
-            }
-            .frame(maxWidth: 420)
-            .padding(.horizontal, 24)
-            .padding(.bottom, 16)
         }
     }
 }
@@ -634,29 +619,22 @@ private struct CompleteStep: View {
     }
 
     var body: some View {
-        VStack(spacing: 24) {
-            Spacer()
-
+        StepLayout {
             Image(systemName: hasPairingFile ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
                 .resizable()
                 .aspectRatio(contentMode: .fit)
                 .frame(width: 80, height: 80)
                 .foregroundColor(hasPairingFile ? .green : .orange)
+                .accessibilityHidden(true)
 
-            VStack(spacing: 8) {
-                Text(hasPairingFile
+            StepTitle(
+                title: hasPairingFile
                     ? NSLocalizedString("You're All Set!", comment: "")
-                    : NSLocalizedString("Setup Incomplete", comment: ""))
-                    .font(.system(size: 28, weight: .bold))
-
-                Text(hasPairingFile
+                    : NSLocalizedString("Setup Incomplete", comment: ""),
+                explanation: hasPairingFile
                     ? NSLocalizedString("AleStore setup is complete. You can now install and refresh apps.", comment: "")
-                    : NSLocalizedString("You can enter AleStore, but a pairing file is required before you can install or refresh apps.", comment: ""))
-                    .font(.subheadline)
-                    .foregroundColor(.secondary)
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, 32)
-            }
+                    : NSLocalizedString("You can enter AleStore, but a pairing file is required before you can install or refresh apps.", comment: "")
+            )
 
             VStack(spacing: 12) {
                 summaryRow(
@@ -678,21 +656,8 @@ private struct CompleteStep: View {
             .cornerRadius(16)
             .frame(maxWidth: 420)
             .padding(.horizontal, 24)
-
-            Spacer()
-
-            SwiftUI.Button(action: onFinish) {
-                Text(NSLocalizedString("Open AleStore", comment: ""))
-                    .font(.headline)
-                    .foregroundColor(.white)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 14)
-                    .background(Color.accentColor)
-                    .cornerRadius(14)
-            }
-            .frame(maxWidth: 420)
-            .padding(.horizontal, 24)
-            .padding(.bottom, 16)
+        } actions: {
+            StepButton(title: NSLocalizedString("Open AleStore", comment: ""), action: onFinish)
         }
     }
 
@@ -701,25 +666,21 @@ private struct CompleteStep: View {
             Image(systemName: isConfigured ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
                 .foregroundColor(isConfigured ? .green : .orange)
                 .font(.system(size: 20))
+                .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
                     .font(.subheadline)
                     .fontWeight(.semibold)
 
-                if isConfigured {
-                    Text(NSLocalizedString("Configured", comment: ""))
-                        .font(.caption)
-                        .foregroundColor(.green)
-                } else {
-                    Text(NSLocalizedString("Not Configured", comment: ""))
-                        .font(.caption)
-                        .fontWeight(.medium)
-                        .foregroundColor(.orange)
+                // el color lo lleva el ícono: en letra chica, el verde y el naranja no se leen sobre un fondo claro
+                Text(isConfigured ? NSLocalizedString("Configured", comment: "") : NSLocalizedString("Not Configured", comment: ""))
+                    .font(.footnote.weight(.medium))
 
+                if !isConfigured {
                     Text(warning)
-                        .font(.caption2)
-                        .foregroundColor(.secondary)
+                        .font(.footnote)
+                        .foregroundColor(.explanation)
                 }
             }
 

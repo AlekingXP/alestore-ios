@@ -147,8 +147,13 @@ final class StageBackupAppOperation: BasePipelineOperation<InstallAppOperationCo
                 guard await self.context.handler.backupHandler.restoreUnknownBackup(origin, appName: targetApp.name) else { throw OperationError.cancelled }
             }
         case .backup?, .deactivate?:
-            // guardar ahora sería guardar la app vacía encima de lo único que queda de sus datos
-            if Respaldo.sinDevolver(backups, app: app) { throw Firma.NoSePudo(codigo: "BACKUP-007", detalle: "Restaura primero el respaldo de \(targetApp.name), o bórralo si ya no lo quieres.") }
+            // guardar ahora puede ser guardar la app vacía encima de lo único que queda de sus datos. Si los tiene, lo sabe la persona, y el que hay se aparta
+            if Respaldo.sinDevolver(backups, app: app) {
+                guard await self.context.handler.backupHandler.saveAsItIsToday(appName: targetApp.name, doubt: .mayBeEmpty) else {
+                    throw Firma.NoSePudo(codigo: "BACKUP-007", detalle: "Restaura primero el respaldo de \(targetApp.name), o bórralo si ya no lo quieres.")
+                }
+                Respaldo.apuntarVuelta(backups, app: app, entera: false)
+            }
         default: break
         }
     }

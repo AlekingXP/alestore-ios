@@ -85,7 +85,7 @@ final class PerformBackupRestoreOperation: BasePipelineOperation<InstallAppOpera
             // preguntas: decir que sí a una no es decir que sí a la otra
             let (handler, isOldRestore) = (self.context.handler.backupHandler, self.action == .backup && result.codigo == Respaldo.Falla(motivo: .noVolvio).codigo)
             guard accepted.insert(isOldRestore ? .asItIsToday : .missingFiles).inserted else { break }
-            guard isOldRestore ? await handler.saveAsItIsToday(appName: name) : await handler.continueWithoutFiles(Firma.lista(result.omitidos), appName: name, isRestoring: self.action == .restore) else { break }
+            guard isOldRestore ? await handler.saveAsItIsToday(appName: name, doubt: .unfinishedRestore(backupIsStillThere: Respaldo.hay(backups, app: app))) : await handler.continueWithoutFiles(Firma.lista(result.omitidos), appName: name, isRestoring: self.action == .restore) else { break }
             (request, result) = try await self.ask(backups, app: app, name: name, openAppURL: openAppURL, accepted: accepted)
         }
         AppsApuntadas.yaContesto(app)

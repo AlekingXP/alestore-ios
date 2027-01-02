@@ -23,12 +23,9 @@ extension InstallAppOperationContext
     func ocupar(_ app: String, conElAyudante: Bool, _ instalar: () async throws -> Void) async throws
     {
         if conElAyudante { self.ponerAyudante(app) } else { try self.exigirQueSeTermine(app) }
-        // figuraba como desactivada y seguía puesta, con sus datos de hoy: no le falta nada del respaldo. Se guarda aparte al hacer el siguiente, por si acaso
-        let nuncaSeFue = !conElAyudante && self.figurabaInactiva && AppsApuntadas.enSuLugar(app) == .laApp
         try await instalar()
         guard !conElAyudante else { return }
         self.quitarAyudante(app)
-        if nuncaSeFue, self.vuelta == nil, let respaldos = FileManager.default.appBackupsDirectory { Respaldo.apuntarVuelta(respaldos, app: app, entera: false) }
         self.darPorDevuelto(app)
     }
     
@@ -37,6 +34,7 @@ extension InstallAppOperationContext
     {
         (self.ayudantePuesto, self.lugarDelAyudante) = (true, app)
         UserDefaults.standard.ayudantesPuestos[app] = self.queSeHace
+        if let respaldos = FileManager.default.appBackupsDirectory { Respaldo.olvidarResultado(respaldos, app: app) }
         AppsApuntadas.seAcabaDePoner(app)
     }
     
@@ -60,7 +58,8 @@ extension InstallAppOperationContext
     private func darPorDevuelto(_ app: String)
     {
         guard let vuelta = self.vuelta, let respaldos = FileManager.default.appBackupsDirectory else { return }
-        Respaldo.apuntarVuelta(respaldos, app: app, entera: !vuelta.omitidos.contains(where: \.necesario))
+        // lo que nunca tuvo no cuenta: si no, una app con un archivo que iOS no deja leer guardaría otro respaldo entero cada vez
+        Respaldo.apuntarVuelta(respaldos, app: app, entera: !vuelta.omitidos.contains { $0.necesario && $0.nuncaEstuvo != true })
     }
     
     /// La app volvió a su lugar, o ya no hay ninguna.

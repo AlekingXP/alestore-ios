@@ -67,7 +67,7 @@ final class Recorrido: XCTestCase {
         }
     }
 
-    /// La bienvenida tiene sus páginas cargadas a la vez, con botones que se llaman igual: vale el que se ve.
+    /// Mientras una página de la bienvenida cambia por otra, hay dos botones que se llaman igual: vale el que se ve.
     private func toca(_ nombre: String) -> Bool {
         let suyos = app.buttons.matching(NSPredicate(format: "label == %@", nombre))
         _ = suyos.firstMatch.waitForExistence(timeout: 10)
@@ -101,13 +101,17 @@ final class Recorrido: XCTestCase {
     }
 
     private func vuelve(de fila: String) {
-        for _ in 0..<4 where !app.navigationBars["Ajustes"].exists {
+        // debajo de una hoja, Ajustes sigue existiendo: está de vuelta cuando su pestaña se puede tocar
+        func deVuelta() -> Bool { app.navigationBars["Ajustes"].exists && app.tabBars.buttons["Ajustes"].isHittable }
+        for _ in 0..<4 where !deVuelta() {
+            let suyos = app.navigationBars.buttons
             if app.alerts.firstMatch.exists { app.alerts.buttons.firstMatch.tap() }
-            else if app.navigationBars.buttons.firstMatch.exists { app.navigationBars.buttons.firstMatch.tap() }
+            else if let boton = (0..<suyos.count).map({ suyos.element(boundBy: $0) }).first(where: { $0.isHittable }) { boton.tap() }
             else { app.swipeDown(velocity: .fast) }
             _ = app.navigationBars["Ajustes"].waitForExistence(timeout: 4)
+            sleep(1)
         }
-        if !app.navigationBars["Ajustes"].exists {
+        if !deVuelta() {
             foto("no volvió de \(fila)")
             XCTFail("De «\(fila)» no se vuelve a Ajustes")
             app.terminate()

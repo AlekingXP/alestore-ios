@@ -8,6 +8,24 @@
 
 @preconcurrency import UIKit
 
+/// Oscurece un color vivo por abajo, donde va el nombre: blanco sobre naranja o gris no se leía.
+private final class ShadeView: UIView
+{
+    override class var layerClass: AnyClass { CAGradientLayer.self }
+
+    override init(frame: CGRect)
+    {
+        super.init(frame: frame)
+
+        self.isUserInteractionEnabled = false
+        (self.layer as? CAGradientLayer)?.colors = [UIColor.clear.cgColor, UIColor.black.withAlphaComponent(0.6).cgColor]
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+}
+
 class LargeIconCollectionViewCell: UICollectionViewCell
 {
     let textLabel = UILabel(frame: .zero)
@@ -30,12 +48,20 @@ class LargeIconCollectionViewCell: UICollectionViewCell
         self.contentView.clipsToBounds = true
         self.contentView.layer.cornerRadius = 16
         self.contentView.layer.cornerCurve = .continuous
-        
-        self.contentView.addSubview(self.textLabel)
+
+        let shade = ShadeView(frame: self.contentView.bounds)
+        shade.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        self.contentView.addSubview(shade)
+
         self.contentView.addSubview(self.imageView)
-        
+        self.contentView.addSubview(self.textLabel)
+
+        self.textLabel.adjustsFontSizeToFitWidth = true
+        self.textLabel.minimumScaleFactor = 0.5
+
         NSLayoutConstraint.activate([
             self.textLabel.leadingAnchor.constraint(equalTo: self.contentView.layoutMarginsGuide.leadingAnchor, constant: 4),
+            self.textLabel.trailingAnchor.constraint(lessThanOrEqualTo: self.contentView.layoutMarginsGuide.trailingAnchor, constant: -4),
             self.textLabel.bottomAnchor.constraint(equalTo: self.contentView.layoutMarginsGuide.bottomAnchor, constant: -4),
             
             self.imageView.centerXAnchor.constraint(equalTo: self.contentView.trailingAnchor, constant: -30),

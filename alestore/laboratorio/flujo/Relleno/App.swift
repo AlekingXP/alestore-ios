@@ -209,6 +209,8 @@ enum AppsApuntadas
     enum Puesto: Equatable { case nadie, laApp, elAyudante }
     nonisolated(unsafe) private(set) static var sinVer: Set<String> = []
     static func seAcabaDePoner(_ id: String) { self.sinVer.insert(id) }
+    /// Solo está en memoria: al abrir AleStore otra vez, vacío.
+    static func alArrancar() { self.sinVer = [] }
     static func yaContesto(_ id: String) { if self.enSuLugar(id) == .elAyudante { self.sinVer.remove(id) } }
     /// Lo que anuncia el iPhone de mentira.
     static func enSuLugar(_ id: String) -> Puesto { Mundo.actual.telefono.apps[id] == nil ? .nadie : Mundo.actual.telefono.esElAyudante(id) ? .elAyudante : .laApp }

@@ -99,13 +99,17 @@ extension FileManager {
 }
 
 extension FileManager {
-    /// La app de verdad entró y AleStore no llegó a saberlo: se cerró, o se cortó la conexión, justo entonces. Si el ayudante ya no está no hay nada a medias, y
-    /// terminarlo cambiaría lo de hoy por lo del respaldo. Como no se sabe si volvió todo, ese respaldo se guarda al hacer el siguiente. Devuelve si era así.
+    /// La app de verdad entró y AleStore no llegó a saberlo, porque se cerró o se cortó la conexión justo entonces. O quien no llegó a entrar fue el ayudante. Si él
+    /// no está no hay nada a medias, y terminarlo cambiaría lo de hoy por lo del respaldo. Devuelve si era así.
     @discardableResult
     func olvidarAyudanteSiYaNoEsta(_ app: String) -> Bool {
         guard let hacia = UserDefaults.standard.ayudantesPuestos[app], !AppsApuntadas.sinVer.contains(app), AppsApuntadas.enSuLugar(app) == .laApp else { return false }
         UserDefaults.standard.ayudantesPuestos[app] = nil
-        if ["restaurar", "activar"].contains(hacia), let respaldos = self.appBackupsDirectory { Respaldo.apuntarVuelta(respaldos, app: app, entera: false) }
+        // sus datos volvieron solo si el ayudante dejó dicho que terminó. Aun así no se sabe si todos: ese respaldo se guarda al hacer el siguiente. Si no lo dijo,
+        // la app puede estar vacía, y la marca que tuviera se queda
+        if ["restaurar", "activar"].contains(hacia), let respaldos = self.appBackupsDirectory, let dicho = Respaldo.resultado(respaldos, app: app), dicho.terminado, dicho.codigo == nil {
+            Respaldo.apuntarVuelta(respaldos, app: app, entera: false)
+        }
         return true
     }
 }

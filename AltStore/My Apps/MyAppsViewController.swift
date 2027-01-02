@@ -313,7 +313,7 @@ class MyAppsViewController: UICollectionViewController
         {
             installedApp = app
             title = String(format: NSLocalizedString("“%@” has saved data", comment: ""), app.name)
-            message = NSLocalizedString("The app was installed again without the data AleStore saved when you deactivated it. Do you want to put it back?", comment: "")
+            message = NSLocalizedString("The app was removed or installed again, and AleStore still has the data it saved before. If the app is empty, put it back. What it has today is replaced.", comment: "")
             actionTitle = NSLocalizedString("Restore Backup", comment: "")
             action = { [weak self] in self?.restore(app) }
         }
@@ -1939,9 +1939,15 @@ private extension MyAppsViewController
     
     func deleteBackup(for installedApp: InstalledApp)
     {
+        // se borran todos: con más de uno hay que decirlo
+        let hasCurrent = FileManager.default.appBackupsDirectory.map { Respaldo.hay($0, app: installedApp.resignedBundleIdentifier) } ?? false
+        let count = self.previousBackups(of: installedApp).count + (hasCurrent ? 1 : 0)
+        let message = count > 1
+            ? String(format: NSLocalizedString("Every backup of this app is deleted, including the previous ones: %d in all. This action cannot be undone.", comment: ""), count)
+            : NSLocalizedString("Are you sure you want to delete the backup for this app? This action cannot be undone.", comment: "")
         let alertController = UIAlertController(
             title: String(format: NSLocalizedString("Delete Backup for “%@”?", comment: ""), installedApp.name),
-            message: NSLocalizedString("Are you sure you want to delete the backup for this app? This action cannot be undone.", comment: ""),
+            message: message,
             preferredStyle: .alert
         )
         alertController.addAction(UIAlertAction(title: UIAlertAction.cancel.title, style: UIAlertAction.cancel.style))
@@ -2536,6 +2542,8 @@ extension MyAppsViewController
         // have an option to restore the n-1 backup
         if !previousBackups.isEmpty {
             backupSubmenuActions.append(restorePreviousBackupElement)
+            // sin uno de ahora, también se tienen que poder borrar
+            if !backupSubmenuActions.contains(deleteBackupAction) { backupSubmenuActions.append(deleteBackupAction) }
         }
         
         let backupMenu = UIMenu(title: NSLocalizedString("Backup", comment: ""), image: UIImage(systemName: "archivebox"), children: backupSubmenuActions)

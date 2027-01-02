@@ -295,10 +295,19 @@ final class PipelineHandler: PipelineExecutionHandler,
                        yes: NSLocalizedString("Use the Backup's Data", comment: ""), unattended: false)
     }
 
-    func saveAsItIsToday(appName: String) async -> Bool {
-        await self.ask(title: String(format: NSLocalizedString("“%@” has an unfinished restore", comment: ""), appName),
-                       message: NSLocalizedString("It was cut short, and the app kept being used afterwards. If you continue, the app is saved as it is today, and what it had before that restore is discarded. The backup you were restoring is kept.", comment: ""),
-                       yes: NSLocalizedString("Save It as It Is Today", comment: ""), unattended: false)
+    func saveAsItIsToday(appName: String, doubt: DoubtAboutToday) async -> Bool {
+        let title: String, message: String
+        switch doubt {
+        case .unfinishedRestore(let backupIsStillThere):
+            title = NSLocalizedString("“%@” has an unfinished restore", comment: "")
+            message = NSLocalizedString("It was cut short, and the app changed afterwards. If you continue, the app is saved as it is today, and what it had before that restore is discarded.", comment: "") + " " + (backupIsStillThere
+                ? NSLocalizedString("The backup you were restoring is kept.", comment: "")
+                : NSLocalizedString("The backup you were restoring is no longer here.", comment: ""))
+        case .mayBeEmpty:
+            title = NSLocalizedString("Does “%@” have its data?", comment: "")
+            message = NSLocalizedString("It was removed from this iPhone or installed again, and its backup may be the only copy of its data. Open the app and check. If its data is there, save it as it is today, and that backup is set aside without being deleted. If it is not, cancel and restore the backup first.", comment: "")
+        }
+        return await self.ask(title: String(format: title, appName), message: message, yes: NSLocalizedString("Save It as It Is Today", comment: ""), unattended: false)
     }
 
     func requestBackgroundSuspension() async {

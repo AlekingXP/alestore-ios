@@ -48,7 +48,8 @@ final class Mundo: @unchecked Sendable
     /// Y si las firma todas con el perfil de la app, para gastar un solo identificador.
     var unSoloPerfil = false
     /// Lo que se le va diciendo a la persona mientras dura la última operación.
-    var dichos: [String] = []
+    private(set) var dichos: [String] = []
+    func dice(_ x: String) { self.candado.withLock { self.dichos.append(x) } }
     /// Lo que se le pregunta por el camino y lo que contesta: si acepta perder algo de lo que la app pide (nada, si AleStore trabaja sin nadie delante), y si
     /// sigue sin los archivos que no se dejan copiar.
     var (acepta, sigueSinArchivos): (Bool?, Bool) = (true, false)
@@ -57,6 +58,7 @@ final class Mundo: @unchecked Sendable
     private(set) var preguntas: [String] = []
     /// Con qué identificador sigue si el paquete no es el que anunciaba la fuente, y si quita las partes que no se pueden instalar. Nada: no hay a quién preguntar.
     var (decideFuente, quitaLoQueNoSirve): (SourceMismatchDecision?, Bool?) = (.usePackageID, true)
+    /// Para lo que se toca desde varias tareas cuando van varias apps a la vez.
     private let candado = NSLock()
     func pregunta(_ x: String) { self.candado.withLock { self.preguntas.append(x) } }
     func olvidarPreguntas() { self.candado.withLock { self.preguntas = [] } }
@@ -65,7 +67,8 @@ final class Mundo: @unchecked Sendable
     /// Los ajustes de mandar un IPA y de guardar copia de lo firmado, y si la base de datos no se deja guardar.
     var (mandaIPA, exporta, noGuarda) = (false, false, false)
     /// Quien lleva la última operación: su barra es la que se cancela en «Mis apps».
-    private(set) var encargado: Encargado!
+    private(set) var encargado: Encargado! { get { self.candado.withLock { self.suyo.encargado } } set { self.candado.withLock { self.suyo.encargado = newValue } } }
+    private var suyo: (encargado: Encargado?, ultimo: InstallAppOperationContext?) = (nil, nil)
     
     init(_ cuenta: Cuenta = Mundo.gratuita) throws
     {
@@ -140,7 +143,8 @@ final class Mundo: @unchecked Sendable
     private func hacer(_ ops: [AppOperation], _ comun: SharedPipelineContext, _ decide: @escaping (InstallAppOperationContext) -> Void) async throws -> InstallAppOperationContext?
     {
         let e = Encargado(decide), grupo = RefreshGroup(dbContext: NSManagedObjectContext(), sharedContext: comun)
-        (self.encargado, self.dichos) = (e, [])
+        self.encargado = e
+        self.candado.withLock { self.dichos = [] }
         // lo que no se llegó a guardar se pierde con su contexto
         defer { grupo.dbContext.descartar() }
         try await PipelineRunner(progress: e, context: e, logger: e).perform(ops, handler: Manejador(e), group: grupo)
@@ -150,7 +154,7 @@ final class Mundo: @unchecked Sendable
         return e.contexto
     }
     /// Lo que averiguó la última operación, también si falló.
-    private(set) var ultimo: InstallAppOperationContext!
+    private(set) var ultimo: InstallAppOperationContext! { get { self.candado.withLock { self.suyo.ultimo } } set { self.candado.withLock { self.suyo.ultimo = newValue } } }
     
     /// Lo que quedó en los temporales de AleStore. Tiene que ser nada, salga bien o salga mal.
     var temporales: [String] { (try? FileManager.default.contentsOfDirectory(atPath: Self.raiz.appendingPathComponent("tmp").path)) ?? [] }
@@ -280,9 +284,13 @@ final class Manejador: PipelineExecutionHandler, PreflightChecksHandler, Entitle
         return Mundo.actual.acepta == true
     }
     
-    func saveAsItIsToday(appName: String) async -> Bool
+    func saveAsItIsToday(appName: String, doubt: DoubtAboutToday) async -> Bool
     {
-        Mundo.actual.pregunta("guarda lo de hoy")
+        switch doubt
+        {
+        case .unfinishedRestore(let sigue): Mundo.actual.pregunta("guarda lo de hoy" + (sigue ? "" : ", y aquel respaldo ya no está"))
+        case .mayBeEmpty: Mundo.actual.pregunta("tiene sus datos")
+        }
         return Mundo.actual.acepta == true
     }
     

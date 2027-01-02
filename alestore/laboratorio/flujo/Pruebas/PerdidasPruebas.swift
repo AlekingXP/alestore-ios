@@ -74,7 +74,9 @@ import Testing
         m.antesDe = { _, _, _ in }
         try await m.hacer(.resign(app))
         #expect(app.isActive && m.telefono.todo(self.id) != datos)
-        for op in [AppOperation.backup(app), .deactivate(app)] { #expect(await self.codigo(m, op) == "BACKUP-007", "\(op)") }
+        m.acepta = false
+        for op in [AppOperation.backup(app), .deactivate(app)] { #expect(await self.codigo(m, op) == "BACKUP-007" && m.preguntas.last == "tiene sus datos", "\(op)") }
+        m.acepta = true
         try await m.hacer(.restore(app))
         #expect(m.telefono.todo(self.id) == datos && !Respaldo.sinDevolver(self.respaldos(m), app: self.id))
         try await m.hacer(.backup(app))
@@ -93,7 +95,9 @@ import Testing
         // en vez de activarla, la vuelve a firmar
         try await m.hacer(.resign(app))
         FileManager.default.marcarDesactivadas(m.instaladas)
-        for op in [AppOperation.backup(app), .deactivate(app)] { #expect(await self.codigo(m, op) == "BACKUP-007", "\(op)") }
+        m.acepta = false
+        for op in [AppOperation.backup(app), .deactivate(app)] { #expect(await self.codigo(m, op) == "BACKUP-007" && m.preguntas.last == "tiene sus datos", "\(op)") }
+        m.acepta = true
         try await m.hacer(.restore(app))
         #expect(m.telefono.todo(self.id) == datos)
     }
@@ -265,8 +269,8 @@ import Testing
             try FileManager.default.deleteBackup(for: app)
             m.olvidarPreguntas()
             for op in [AppOperation.resign(app), .backup(app)] { try await m.hacer(op) }
-            // lo de la otra app es de un día, y lo demás, de otro: el segundo corte no lo hace olvidar
-            #expect(m.preguntas.contains("guarda lo de hoy") == escribe, "escribe: \(escribe), \(m.preguntas)")
+            // lo de la otra app se queda, lo demás vuelve, y no hay nada que preguntar
+            #expect(m.preguntas == ["extensiones"], "escribe: \(escribe), \(m.preguntas)")
             #expect(self.lee(self.sitio(m, "Documents/notas.txt")) == "de hoy" && self.lee(self.sitio(m, "Documents/fotos/hoy.jpg")) == "foto de hoy", "escribe: \(escribe)")
             #expect(self.lee(compartido) == (escribe ? "escrito por otra app" : "de los dos"), "escribe: \(escribe)")
             #expect(try Respaldo.comprobar(m.respaldo(self.id), app: self.id).completo)
@@ -276,10 +280,11 @@ import Testing
     /// La app volvió por otro camino con una restauración cortada, y lo nuevo trae fecha de antes: una foto copiada con la suya, o un archivo que cambió de nombre.
     @Test func loNuevoConFechaDeAntesTambienCuenta() async throws
     {
-        for como in ["recién escrito", "copiado con su fecha", "cambiado de nombre", "con otro tamaño", "nada"]
+        for como in ["recién escrito", "copiado con su fecha", "cambiado de nombre", "con otro tamaño", "abierto con ella", "nada"]
         {
             let m = try Mundo()
             let app = try await self.puesta(m)
+            try m.telefono.poner("Documents/Inbox/viejo.pdf", "un documento", en: self.id)
             try await m.hacer(.backup(app))
             m.telefono.ayudante = .muereSiempre
             _ = await self.codigo(m, .restore(app))
@@ -291,6 +296,7 @@ import Testing
             switch como
             {
             case "nada": break
+            case "abierto con ella": try m.telefono.poner("Documents/Inbox/contrato.pdf", "el contrato", en: self.id)
             case "cambiado de nombre": try FileManager.default.moveItem(at: foto, to: boda)
             case "con otro tamaño":
                 try Data("retocada".utf8).write(to: foto)
@@ -299,11 +305,12 @@ import Testing
                 try m.telefono.poner("Documents/fotos/boda.jpg", "la boda", en: self.id)
                 try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: como == "recién escrito" ? 3600 : -86400 * 300)], ofItemAtPath: boda.path)
             }
-            let antes = m.telefono.todo(self.id).filter { $0.key.contains("fotos") }
+            let antes = m.telefono.todo(self.id).filter { $0.key.contains("fotos") || $0.key.contains("Inbox") }
             m.olvidarPreguntas()
             try await m.hacer(.backup(app))
-            #expect(m.preguntas.contains("guarda lo de hoy") == (como != "nada"), "\(como): \(m.preguntas)")
-            #expect(m.telefono.todo(self.id).filter { $0.key.contains("fotos") } == antes, "\(como)")
+            // el respaldo que se restauraba ya lo borró la persona, y la pregunta no dice que siga ahí
+            #expect(m.preguntas == (como == "nada" ? [] : ["guarda lo de hoy, y aquel respaldo ya no está"]), "\(como): \(m.preguntas)")
+            #expect(m.telefono.todo(self.id).filter { $0.key.contains("fotos") || $0.key.contains("Inbox") } == antes, "\(como)")
         }
     }
     
@@ -318,9 +325,44 @@ import Testing
         m.acepta = false
         #expect(await self.codigo(m, .activate(app)) != nil && m.preguntas.last == "cambia los datos de hoy")
         m.acepta = true
+        m.olvidarPreguntas()
         for op in [AppOperation.resign(app), .backup(app), .deactivate(app), .activate(app)] { #expect(await self.codigo(m, op) == nil, "\(op)") }
-        #expect(self.lee(self.sitio(m, "Documents/notas.txt")) == "de hoy")
+        // si tiene sus datos solo lo sabe la persona, y se le pregunta una vez
+        #expect(m.preguntas == ["extensiones", "tiene sus datos"] && self.lee(self.sitio(m, "Documents/notas.txt")) == "de hoy", "\(m.preguntas)")
         #expect(self.lee(Respaldo.lugarDelDeAntes(self.respaldos(m), self.id).appendingPathComponent("App/Documents/notas.txt")) == "hola")
+    }
+    
+    /// Una app que se instaló vacía. El ayudante no llega a entrar para devolverle los datos, y se abre AleStore otra vez: no hay nada a medias, pero sus datos siguen solo
+    /// en el respaldo. Lo mismo si quedó en la lista como desactivada y se vuelve a firmar.
+    @Test func siElAyudanteNoEntroLaMarcaSigue() async throws
+    {
+        for firmandola in [false, true]
+        {
+            let m = try Mundo()
+            let app = try await self.puesta(m)
+            try await m.hacer(.deactivate(app))
+            try await m.hacer(.install(self.paquete(m)))
+            #expect(app.isActive && self.lee(self.sitio(m, "Documents/notas.txt")) == nil)
+            if firmandola
+            {
+                app.isActive = false
+                try await m.hacer(.resign(app))
+            }
+            else
+            {
+                m.telefono.rechaza = "InvalidVPN: broken pipe"
+                #expect(await self.codigo(m, .restore(app)) == "BACKUP-008")
+                m.telefono.rechaza = nil
+                AppsApuntadas.alArrancar()
+                #expect(FileManager.default.olvidarAyudanteSiYaNoEsta(self.id))
+            }
+            #expect(Respaldo.sinDevolver(self.respaldos(m), app: self.id) && UserDefaults.standard.ayudantesPuestos.isEmpty, "firmándola: \(firmandola)")
+            m.acepta = false
+            #expect(await self.codigo(m, .backup(app)) == "BACKUP-007")
+            m.acepta = true
+            try await m.hacer(.restore(app))
+            #expect(self.lee(self.sitio(m, "Documents/notas.txt")) == "hola" && !Respaldo.sinDevolver(self.respaldos(m), app: self.id), "firmándola: \(firmandola)")
+        }
     }
     
     /// Un archivo que iOS no deja leer, dentro de una carpeta. El respaldo se aceptó sin él: al restaurar se queda donde está, y no lo impide.
@@ -334,10 +376,16 @@ import Testing
             m.telefono.cerrados = ["bloqueado.db"]
             defer { m.telefono.cerrados = [] }
             m.sigueSinArchivos = true
-            try await m.hacer(.backup(app))
-            try m.telefono.poner("Documents/notas.txt", "de hoy", en: self.id)
-            try await m.hacer(.restore(app))
-            #expect(self.lee(self.sitio(m, "Documents/notas.txt")) == "hola" && self.lee(self.sitio(m, ruta)) == "cerrado", "\(ruta)")
+            for vez in 1 ... 3
+            {
+                try m.telefono.poner("Documents/notas.txt", "hola", en: self.id)
+                try await m.hacer(.backup(app))
+                try m.telefono.poner("Documents/notas.txt", "de hoy", en: self.id)
+                try await m.hacer(.restore(app))
+                #expect(self.lee(self.sitio(m, "Documents/notas.txt")) == "hola" && self.lee(self.sitio(m, ruta)) == "cerrado", "\(ruta), \(vez)")
+                // ese archivo nunca estuvo en el respaldo: no hay por qué guardar uno más cada vez
+                #expect(Respaldo.deAntes(self.respaldos(m), app: self.id).isEmpty, "\(ruta), \(vez)")
+            }
         }
     }
     
@@ -392,7 +440,7 @@ import Testing
             (m.acepta, m.sigueSinArchivos) = (true, acepta)
             m.olvidarPreguntas()
             #expect((await self.codigo(m, .backup(app)) == nil) == acepta)
-            #expect(m.preguntas.contains("guarda lo de hoy") && m.preguntas.contains { $0.contains("tesis.doc") }, "\(m.preguntas)")
+            #expect(m.preguntas.contains { $0.hasPrefix("guarda lo de hoy") } && m.preguntas.contains { $0.contains("tesis.doc") }, "\(m.preguntas)")
             #expect(Respaldo.hay(self.respaldos(m), app: self.id) == acepta)
         }
     }

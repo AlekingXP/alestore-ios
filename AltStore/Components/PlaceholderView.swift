@@ -42,7 +42,8 @@ public class PlaceholderView: UIView {
         textLabel.textAlignment = .center
         textLabel.numberOfLines = 0
         textLabel.font = .preferredFont(forTextStyle: .title1)
-        textLabel.textColor = UIColor(red: 0.6, green: 0.6, blue: 0.6, alpha: 1)
+        // un gris fijo no se leía: 2.5 a 1 sobre el fondo claro
+        textLabel.textColor = .label.withAlphaComponent(0.7)
         
         activityIndicatorView.translatesAutoresizingMaskIntoConstraints = false
         activityIndicatorView.hidesWhenStopped = true
@@ -56,7 +57,7 @@ public class PlaceholderView: UIView {
         } else {
             detailTextLabel.font = .preferredFont(forTextStyle: .callout)
         }
-        detailTextLabel.textColor = UIColor(red: 0.6, green: 0.6, blue: 0.6, alpha: 1)
+        detailTextLabel.textColor = .label.withAlphaComponent(0.7)
         
         let detailTextWidthConstraint = detailTextLabel.widthAnchor.constraint(equalTo: stackView.widthAnchor)
         detailTextWidthConstraint.priority = UILayoutPriority(750)

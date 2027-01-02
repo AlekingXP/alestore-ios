@@ -81,7 +81,7 @@ grep -q identificadorDeAntes "$F"
 mete() { grep -q "$2" "paquete/Sources/SideStore/$1" || { echo "correr.sh: en $1 ya no está «$2»" >&2; exit 1; }; sed -i "s#$2#$3#" "paquete/Sources/SideStore/$1"; }
 E=PipelineExecutor.swift
 mete $E '^            try await self\.executeStep($' '            try await Mundo.actual.antesDelPaso(step, context); defer { Mundo.actual.despuesDelPaso() }; return &'
-mete $E '^            operationProgress?\.step = title$' '&; Mundo.actual.dichos.append(title)'
+mete $E '^            operationProgress?\.step = title$' '&; Mundo.actual.dice(title)'
 mete $E '^                context\.targetAppBundle = downloadedAppBundle$' '&; try Mundo.actual.apuntarDescarga(appOperation, context)'
 mete $E '^                context\.resignedAppBundle = resignedAppBundle$' '&; try Mundo.actual.segundaOpinion(context)'
 # en Linux ese texto no se puede poner: es el que avisa a la pantalla

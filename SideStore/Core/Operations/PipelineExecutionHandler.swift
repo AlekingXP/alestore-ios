@@ -28,6 +28,14 @@ protocol SigningHandler: AnyObject, Sendable {
     func separateApp(appName: String) async -> Bool?
 }
 
+/// Por qué lo que tiene hoy una app puede no ser lo que la persona quiere guardar.
+enum DoubtAboutToday: Sendable {
+    /// Una restauración se cortó, y la app siguió usándose. Lo que tenía antes de aquella se olvida.
+    case unfinishedRestore(backupIsStillThere: Bool)
+    /// La app se quitó o se instaló de nuevo, y puede que sus datos solo estén en el respaldo.
+    case mayBeEmpty
+}
+
 protocol BackupHandler: AnyObject, Sendable {
     /// Al respaldo le faltan archivos que no se dejan leer, o a la restauración los que están dañados.
     func continueWithoutFiles(_ files: String, appName: String, isRestoring: Bool) async -> Bool
@@ -35,8 +43,8 @@ protocol BackupHandler: AnyObject, Sendable {
     func restoreUnknownBackup(_ origin: Respaldo.Origen, appName: String) async -> Bool
     /// La app que se va a activar sigue en el iPhone, y sus datos de hoy se cambiarían por los del respaldo. Sin nadie a quien preguntar, no.
     func replaceCurrentData(appName: String) async -> Bool
-    /// Una restauración se cortó, la app siguió usándose y ahora se va a respaldar. ¿Se guarda como está hoy? Lo que tenía antes de aquella restauración se olvida.
-    func saveAsItIsToday(appName: String) async -> Bool
+    /// Se va a respaldar, y hay una duda. ¿Se guarda como está hoy? Sin nadie a quien preguntar, no.
+    func saveAsItIsToday(appName: String, doubt: DoubtAboutToday) async -> Bool
 }
 
 

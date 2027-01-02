@@ -326,7 +326,9 @@ import Testing
         let grupo = [Firma.grupos: ["group.com.ejemplo.d"]]
         try await m.hacer(.install(m.app("com.ejemplo.d", grupo, [".widget": grupo])))
         #expect(app.isActive && m.telefono.todo(self.id) != datos)
-        for op in [AppOperation.backup(app), .deactivate(app)] { #expect(await self.codigo(m, op) == "BACKUP-007") }
+        m.acepta = false
+        for op in [AppOperation.backup(app), .deactivate(app)] { #expect(await self.codigo(m, op) == "BACKUP-007" && m.preguntas.last == "tiene sus datos") }
+        m.acepta = true
         try await m.hacer(.restore(app))
         #expect(m.telefono.todo(self.id) == datos)
         try await m.hacer(.backup(app))
@@ -347,7 +349,9 @@ import Testing
         #expect(Respaldo.sinDevolver(respaldos, app: self.id))
         let grupo = [Firma.grupos: ["group.com.ejemplo.d"]]
         try await m.hacer(.install(m.app("com.ejemplo.d", grupo, [".widget": grupo])))
+        m.acepta = nil // nadie delante
         for op in [AppOperation.backup(app), .deactivate(app)] { #expect(await self.codigo(m, op) == "BACKUP-007", "\(op)") }
+        m.acepta = true
         // vale, y se dice que es de antes
         try await m.hacer(.restore(app))
         #expect(m.telefono.todo(self.id) == datos && m.preguntas.last == "respaldo: viejo")
