@@ -42,10 +42,29 @@ echo "== y con todo en su sitio, sale"
 chmod 600 "$M/d/Documents/b.bin"; chown 65534:65534 "$M/d/Documents/b.bin"
 SIN_MIRAR_EL_SITIO=1 setpriv --reuid=65534 --regid=65534 --clear-groups "$B/corte" respaldar $APP "$M/d" "$M/r" 0 > /dev/null || falla "no salió"
 [ "$(huella)" != "$antes" ] || falla "no guardó lo nuevo"
+como() { SIN_MIRAR_EL_SITIO=1 TOLERA=1 setpriv --reuid=65534 --regid=65534 --clear-groups "$B/corte" "$1" $APP "$M/d" "$M/r" 0; }
+echo "== una carpeta de solo lectura: dos vueltas enteras, y no estorba a la siguiente"
+mkdir -p "$M/d/Documents/proyecto/paquete"; echo dentro > "$M/d/Documents/proyecto/paquete/a.txt"
+chown -R 65534:65534 "$M/d/Documents/proyecto"; chmod 555 "$M/d/Documents/proyecto/paquete"
+for vuelta in 1 2; do
+  for que in respaldar restaurar; do sale="$(como $que 2>&1)" || falla "en la vuelta $vuelta no dejó $que: $sale"; done
+done
+[ "$(cat "$M/d/Documents/proyecto/paquete/a.txt")" = dentro ] || falla "se perdió lo de dentro"
+[ -z "$(find "$M/d/Library" -name '.alestore*')" ] || falla "dejó restos en la app"
+
+echo "== una carpeta que no deja ver lo que tiene dentro: no se cambia por una vacía"
+mkdir "$M/d/Documents/cerrada"; echo "tres años" > "$M/d/Documents/cerrada/tesis.doc"
+chown -R 65534:65534 "$M/d/Documents/cerrada"; chmod 300 "$M/d/Documents/cerrada"
+# sin otro que esté entero: uno al que le falta algo nunca ocupa su lugar
+rm -r "$M/r"; mkdir "$M/r"; chown 65534:65534 "$M/r"
+for que in respaldar restaurar; do sale="$(como $que 2>&1)" || falla "no dejó $que: $sale"; done
+[ "$(cat "$M/d/Documents/cerrada/tesis.doc" 2>/dev/null)" = "tres años" ] || falla "se perdió lo que tenía dentro"
+rm -r "$M/d/Documents/cerrada"
+
 echo "== la operación entera, con un archivo cerrado dentro de la app"
 P="$(dirname "$(readlink -f "$CORTE")")"
 cp -r "$P"/Flujo-test-runner "$P"/Flujo.so "$P"/*.bundle "$B"/
 mkdir "$B/casa"; chown -R 65534:65534 "$B"
 sale="$(cd "$B" && HOME="$B/casa" TMPDIR="$B/casa" setpriv --reuid=65534 --regid=65534 --clear-groups ./Flujo-test-runner --testing-library swift-testing --no-parallel --filter unArchivoQueNoSeDejaLeer 2>&1)" || { tail -30 <<< "$sale"; falla "la operación entera"; }
 grep -q 'with 1 test' <<< "$sale" || falla "la prueba no corrió"
-echo "BIEN: cuatro de cuatro"
+echo "BIEN: seis de seis"

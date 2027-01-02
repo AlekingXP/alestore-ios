@@ -26,7 +26,8 @@ disco.escribir = { paso(); try $0.write(to: $1, options: .atomic); paso() }
 let raices = [("App/Documents", datos.appendingPathComponent("Documents")), ("App/Library", datos.appendingPathComponent("Library"))].map { (ruta: $0.0, carpeta: $0.1) }
 do
 {
-    let e = Respaldo.Encargo(app: app, raices: raices, respaldos: respaldos, taller: datos.appendingPathComponent("Library/\(Respaldo.carpetaDeTrabajo)"), disco: disco)
+    let e = Respaldo.Encargo(app: app, raices: raices, respaldos: respaldos, taller: datos.appendingPathComponent("Library/\(Respaldo.carpetaDeTrabajo)"),
+                             tolera: ProcessInfo.processInfo.environment["TOLERA"] != nil, disco: disco)
     switch que
     {
     case "respaldar": _ = try Respaldo.respaldar(e)

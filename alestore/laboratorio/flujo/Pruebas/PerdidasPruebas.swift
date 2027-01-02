@@ -269,8 +269,8 @@ import Testing
             try FileManager.default.deleteBackup(for: app)
             m.olvidarPreguntas()
             for op in [AppOperation.resign(app), .backup(app)] { try await m.hacer(op) }
-            // lo de la otra app se queda, lo demás vuelve, y no hay nada que preguntar
-            #expect(m.preguntas == ["extensiones"], "escribe: \(escribe), \(m.preguntas)")
+            // lo de la app vuelve. Del grupo, si otra escribió ahí, se queda lo suyo y se pregunta
+            #expect(m.preguntas == ["extensiones"] + (escribe ? ["guarda lo de hoy, y aquel respaldo ya no está"] : []), "escribe: \(escribe), \(m.preguntas)")
             #expect(self.lee(self.sitio(m, "Documents/notas.txt")) == "de hoy" && self.lee(self.sitio(m, "Documents/fotos/hoy.jpg")) == "foto de hoy", "escribe: \(escribe)")
             #expect(self.lee(compartido) == (escribe ? "escrito por otra app" : "de los dos"), "escribe: \(escribe)")
             #expect(try Respaldo.comprobar(m.respaldo(self.id), app: self.id).completo)

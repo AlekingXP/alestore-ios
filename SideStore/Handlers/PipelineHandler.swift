@@ -300,7 +300,7 @@ final class PipelineHandler: PipelineExecutionHandler,
         switch doubt {
         case .unfinishedRestore(let backupIsStillThere):
             title = NSLocalizedString("“%@” has an unfinished restore", comment: "")
-            message = NSLocalizedString("It was cut short, and the app changed afterwards. If you continue, the app is saved as it is today, and what it had before that restore is discarded.", comment: "") + " " + (backupIsStillThere
+            message = NSLocalizedString("It was cut short, and the app's data, or a folder it shares with another app, changed afterwards. If you continue, it is saved as it is today, and what was there before that restore is discarded.", comment: "") + " " + (backupIsStillThere
                 ? NSLocalizedString("The backup you were restoring is kept.", comment: "")
                 : NSLocalizedString("The backup you were restoring is no longer here.", comment: ""))
         case .mayBeEmpty:

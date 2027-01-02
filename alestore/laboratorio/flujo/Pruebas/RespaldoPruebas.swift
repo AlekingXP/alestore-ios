@@ -891,13 +891,14 @@ import Testing
         }
     }
     
-    /// Se apaga en cualquier paso de una restauración, y otra vez en cualquier paso de deshacerla. La siguiente vez queda todo como al principio: con algo que volvió de lo
-    /// apartado, y con otra app del grupo escribiendo entre medias en la misma carpeta que lo de hoy.
+    /// Se apaga en cualquier paso de una restauración, y otra vez en cualquier paso de deshacerla. Los datos de la app quedan como al principio, y los del grupo también.
+    /// Si entre medias escribió ahí otra app, el grupo se queda entero como ella lo dejó: ni un archivo de un día con otro de otro. Lo que el respaldo no tiene no se
+    /// mueve en ningún momento.
     @Test func dosApagonesNoDejanNadaAtascado() throws
     {
         for otraEscribe in [false, true]
         {
-            var casos = 0
+            var (casos, preguntas) = (0, 0)
             restaurando: for uno in 0 ... 200
             {
                 for dos in 0 ... 200
@@ -905,34 +906,37 @@ import Testing
                     for x in [self.respaldos, self.grupo] { try? FileManager.default.removeItem(at: x); try FileManager.default.createDirectory(at: x, withIntermediateDirectories: true) }
                     try self.vaciar()
                     for (r, que) in [("Documents/notas.txt", "hola"), ("Documents/libros/a.txt", "a"), ("Documents/libros/cerrado", "solo está aquí"), ("Library/Preferences/p.plist", "ajustes")] { try self.pon(r, que) }
-                    for (r, que) in [("datos/hoy.txt", "viejo"), ("datos/numero", "1")] { try self.pon(r, que, en: self.grupo) }
+                    for (r, que) in [("datos/hoy.txt", "viejo"), ("datos/base.sqlite", "tablas del día 1"), ("datos/base.sqlite-wal", "diario del día 1")] { try self.pon(r, que, en: self.grupo) }
                     try self.respalda(tolera: true, self.disco(copiar: { de, a in
                         if de.lastPathComponent == "cerrado" { throw CocoaError(.fileReadNoPermission) }
                         try FileManager.default.copyItem(at: de, to: a)
                     }))
                     try self.pon("Documents/notas.txt", "de hoy")
-                    try self.pon("datos/hoy.txt", "trabajo de hoy", en: self.grupo)
-                    try self.pon("datos/otro.txt", "creado hoy", en: self.grupo)
-                    let ahora = self.foto(self.datos)
+                    for (r, que) in [("datos/hoy.txt", "trabajo de hoy"), ("datos/otro.txt", "creado hoy"), ("datos/base.sqlite", "tablas de hoy"), ("datos/base.sqlite-wal", "diario de hoy")] { try self.pon(r, que, en: self.grupo) }
+                    let (ahora, compartido) = (self.foto(self.datos), self.foto(self.grupo))
                     
                     let primero = Apagon(en: uno)
                     let volvio = (try? self.restaura(primero.disco)) != nil
                     guard primero.muerto else { break restaurando }
-                    if otraEscribe { for (r, que) in [("datos/numero", "2"), ("datos/de otra.txt", "suyo")] { try self.pon(r, que, en: self.grupo) } }
+                    #expect(self.lee("Documents/libros/cerrado") == "solo está aquí", "\(uno)")
+                    // con su diario puesto, una base cambia en el diario y no en el archivo principal
+                    if otraEscribe { try self.pon("datos/base.sqlite-wal", "lo que escribió la otra app", en: self.grupo) }
+                    let conLoSuyo = self.foto(self.grupo)
                     let segundo = Apagon(en: dos)
                     self.deshace(segundo.disco)
                     let sale = self.deshace()
-                    #expect(sale.pendientes.isEmpty && sale.despues.isEmpty && !Respaldo.existe(self.taller), "\(uno), \(dos)")
-                    let hay = [self.lee("Documents/notas.txt"), self.lee("datos/hoy.txt", en: self.grupo), self.lee("datos/otro.txt", en: self.grupo)]
-                    // ya había terminado y solo quedaba recoger: queda lo del respaldo, o lo de antes si no llegó a decirlo. Nunca una mezcla
-                    if volvio { #expect([["hola", "viejo", nil], ["de hoy", "trabajo de hoy", "creado hoy"]].contains(hay), "\(uno), \(dos)") }
-                    else { #expect(hay == ["de hoy", "trabajo de hoy", "creado hoy"] && self.foto(self.datos) == ahora, "\(uno), \(dos)") }
-                    #expect(self.lee("datos/numero", en: self.grupo) == (otraEscribe ? "2" : "1") && self.lee("datos/de otra.txt", en: self.grupo) == (otraEscribe ? "suyo" : nil), "\(uno), \(dos)")
+                    #expect(sale.pendientes.isEmpty && self.lee("Documents/libros/cerrado") == "solo está aquí", "\(uno), \(dos)")
+                    if volvio { #expect(self.lee("Documents/notas.txt") == "hola" && !Respaldo.existe(self.taller), "\(uno), \(dos)") }
+                    else { #expect(self.foto(self.datos).filter { !$0.key.contains(".alestore") } == ahora, "\(uno), \(dos)") }
+                    if otraEscribe { #expect(self.foto(self.grupo) == conLoSuyo, "\(uno), \(dos)") } else if !volvio { #expect(self.foto(self.grupo) == compartido, "\(uno), \(dos)") }
+                    // solo se pregunta si al grupo ya se le había cambiado algo
+                    #expect(sale.despues.isEmpty != Respaldo.existe(self.taller) && (sale.despues.isEmpty || sale.despues.map(\.ruta) == ["group.com.ejemplo/datos/base.sqlite-wal"]), "\(uno), \(dos): \(sale.despues)")
+                    if !sale.despues.isEmpty { preguntas += 1 }
                     casos += 1
                     if !segundo.muerto { break }
                 }
             }
-            #expect(casos > 40, "\(casos)")
+            #expect(casos > 40 && (preguntas > 0) == otraEscribe, "\(casos), \(preguntas)")
         }
     }
     
@@ -952,8 +956,8 @@ import Testing
             let primero = Apagon(en: 9)
             _ = try? self.restaura(primero.disco)
             try #require(primero.muerto && Respaldo.existe(self.taller))
-            // lo que escribe, a veces algo que ya estaba y a veces solo algo nuevo, con su fecha de antes
-            if paso % 2 == 0 { try self.pon("Documents/base.sqlite", "y su base") }
+            // lo que escribe: algo que ya estaba, a veces sin que cambie de tamaño, o solo algo nuevo, con su fecha de antes
+            if paso % 2 == 0 { try self.pon("Documents/base.sqlite", paso % 4 == 0 ? "TABLA" : "y su base") }
             else
             {
                 try self.pon("Documents/nuevo.txt", "recién hecho")
@@ -1015,7 +1019,9 @@ import Testing
         for _ in 1 ... 3
         {
             try Respaldo.importar(fuera, app: self.app, en: self.respaldos)
-            #expect(Respaldo.deAntes(self.respaldos, app: self.app).contains { self.lee("App/Documents/notas.txt", en: $0.sitio) == "los únicos datos" })
+            let deAntes = Respaldo.deAntes(self.respaldos, app: self.app)
+            // se guarda ese, y no uno más por cada vez que se importa
+            #expect(deAntes.contains { self.lee("App/Documents/notas.txt", en: $0.sitio) == "los únicos datos" } && deAntes.count <= 2, "\(deAntes.count)")
         }
     }
     
@@ -1036,61 +1042,146 @@ import Testing
         #expect(Set(omitidos.map(\.ruta)).isSuperset(of: ["App/Documents/.oculto", "App/Documents/libros/.indice"]) && !omitidos.contains(where: \.necesario), "\(omitidos)")
     }
     
-    /// Un archivo que el respaldo no pudo guardar solo está en la app. Si al restaurar no se puede dejar en su sitio, todo vuelve a como estaba.
-    @Test func siLaUnicaCopiaNoSePuedeDejarNadaCambia() throws
+    /// Lo que el respaldo no tiene solo está en la app: un archivo que no se dejó leer, y lo oculto de una carpeta nueva con uno de la 0.1.7, que no lo guardaba. Se
+    /// apaga en cada paso, la app escribe, y se restaura otra vez. Nunca se mueve de su sitio, así que no hay de dónde perderlo.
+    @Test func loQueElRespaldoNoTieneNiSeMueve() throws
     {
-        try self.llenar()
-        try self.pon("Documents/libros/cerrado", "solo está aquí")
-        try self.respalda(tolera: true, self.disco(copiar: { de, a in
-            if de.lastPathComponent == "cerrado" { throw CocoaError(.fileReadNoPermission) }
-            try FileManager.default.copyItem(at: de, to: a)
-        }))
-        try self.pon("Documents/notas.txt", "de hoy")
-        let ahora = self.foto(self.datos)
-        #expect(self.motivo { try self.restaura(self.disco(copiar: { de, a in
-            try FileManager.default.copyItem(at: de, to: a)
-        }, mover: { de, a in
-            if de.path.contains("/antes/"), a.lastPathComponent == "cerrado" { throw CocoaError(.fileWriteUnknown) }
-            try FileManager.default.moveItem(at: de, to: a)
-        })) } == .noVolvio)
-        #expect(self.foto(self.datos) == ahora)
-        try self.restaura()
-        #expect(self.lee("Documents/libros/cerrado") == "solo está aquí" && self.lee("Documents/notas.txt") == "hola")
+        for sinLista in [false, true]
+        {
+            var casos = 0
+            for paso in 0 ... 200
+            {
+                try? FileManager.default.removeItem(at: self.respaldos)
+                try FileManager.default.createDirectory(at: self.respaldos, withIntermediateDirectories: true)
+                try self.vaciar()
+                try self.llenar()
+                try self.pon("Documents/libros/a.txt", "a")
+                try self.pon("Documents/libros/cerrado", "solo está aquí")
+                try self.respalda(tolera: true, self.disco(copiar: { de, a in
+                    if de.lastPathComponent == "cerrado" { throw CocoaError(.fileReadNoPermission) }
+                    try FileManager.default.copyItem(at: de, to: a)
+                }))
+                if sinLista { try self.envejecer(self.suyo) }
+                let suya = sinLista ? "Documents/juegos/nueva/.partida" : "Documents/libros/cerrado"
+                try self.pon("Documents/juegos/nueva/.partida", "nivel 9")
+                try self.pon("Documents/juegos/nueva/a la vista.txt", "sobra")
+                try self.pon("Documents/libros/a.txt", "de hoy")
+                let (unico, v) = (self.lee(suya), Apagon(en: paso))
+                _ = try? self.restaura(v.disco)
+                #expect(self.lee(suya) == unico, "\(paso), sin lista: \(sinLista)")
+                if !v.muerto { break }
+                // otra cosa cambia, y la siguiente va encima
+                try self.pon("Documents/otra.txt", "después del corte")
+                try self.restaura()
+                #expect(self.lee(suya) == unico && self.lee("Documents/libros/a.txt") == "a" && self.lee("Documents/otra.txt") == nil && !Respaldo.existe(self.taller), "\(paso), sin lista: \(sinLista)")
+                #expect(self.lee("Documents/juegos/nueva/a la vista.txt") == nil, "\(paso), sin lista: \(sinLista)")
+                casos += 1
+            }
+            #expect(casos > 10, "\(casos)")
+        }
     }
     
-    /// Lo que el respaldo no tenía ya volvió a su sitio, y entonces algo falla: al deshacer no se pierde, aunque esté dentro de una carpeta que se cambió entera.
-    @Test func loRescatadoTambienSeDeshace() throws
+    /// Se acepta que falte algo, y un archivo del respaldo no se deja poner ni deja volver al de hoy. El de hoy solo está en lo apartado: no se da por terminado.
+    @Test func elDeHoyNoSeQuedaEnLoApartado() throws
     {
         try self.llenar()
-        try self.pon("Documents/libros/cerrado", "solo está aquí")
-        try self.respalda(tolera: true, self.disco(copiar: { de, a in
-            if de.lastPathComponent == "cerrado" { throw CocoaError(.fileReadNoPermission) }
-            try FileManager.default.copyItem(at: de, to: a)
-        }))
+        try self.respalda()
         try self.pon("Documents/notas.txt", "de hoy")
         let ahora = self.foto(self.datos)
-        for seApaga in [false, true]
-        {
-            final class Estado: @unchecked Sendable { var muerto = false }
-            let v = Estado()
-            // justo después de devolverlo, el disco deja un archivo donde no va: la revisión del final lo nota. O se apaga todo
-            let malo = self.disco(mover: { de, a in
-                if v.muerto { throw CocoaError(.fileWriteUnknown) }
-                try FileManager.default.moveItem(at: de, to: a)
-                guard de.path.contains("/antes/"), a.lastPathComponent == "cerrado" else { return }
-                if seApaga { v.muerto = true; throw CocoaError(.fileWriteUnknown) }
-                try FileManager.default.removeItem(at: self.datos.appendingPathComponent("Documents/base.sqlite"))
-            })
-            #expect(throws: (any Error).self) { try self.restaura(malo) }
-            if seApaga
+        #expect(throws: (any Error).self) { try self.restaura(tolera: true, self.disco(mover: { de, a in
+            if a.lastPathComponent == "notas.txt" { throw CocoaError(.fileWriteUnknown) }
+            try FileManager.default.moveItem(at: de, to: a)
+        })) }
+        #expect(self.deshace().pendientes.isEmpty && self.foto(self.datos) == ahora && !Respaldo.existe(self.taller))
+    }
+    
+    /// Dos restauraciones cortadas, y la segunda no se deja deshacer entera. La primera no se toca: deshacerla antes revolvería las dos.
+    @Test func lasCortadasSeDeshacenEnOrden() throws
+    {
+        try self.llenar()
+        try self.respalda()
+        for (r, que) in [("Documents/notas.txt", "al empezar"), ("Documents/base.sqlite", "al empezar")] { try self.pon(r, que) }
+        let primera = Apagon(en: 16)
+        _ = try? self.restaura(primera.disco)
+        try self.pon("Documents/notas.txt", "entre las dos")
+        let hoy = self.foto(self.datos).filter { !$0.key.contains(".alestore") }, segunda = Apagon(en: 16)
+        _ = try? self.restaura(segunda.disco)
+        try #require(primera.muerto && segunda.muerto && Respaldo.existe(self.taller.appendingPathComponent("2/plan.json")))
+        let terco = self.deshace(self.disco(mover: { de, a in
+            if de.path.contains("/2/antes/"), a.lastPathComponent == "notas.txt" { throw CocoaError(.fileWriteUnknown) }
+            try FileManager.default.moveItem(at: de, to: a)
+        }))
+        #expect(!terco.pendientes.isEmpty && Respaldo.existe(self.taller.appendingPathComponent("1/plan.json")))
+        // en cuanto se deja, queda lo que había entre las dos, y se pregunta por eso
+        let sale = self.deshace()
+        #expect(sale.pendientes.isEmpty && sale.despues.map(\.ruta) == ["App/Documents/notas.txt"] && self.foto(self.datos).filter { !$0.key.contains(".alestore") } == hoy, "\(sale)")
+    }
+    
+    /// Donde la app tiene una carpeta con algo que el respaldo no tiene, el respaldo trae un archivo. Se queda la carpeta, y se dice.
+    @Test func unArchivoNoQuitaUnaCarpetaConAlgoUnico() throws
+    {
+        try self.llenar()
+        try self.pon("Documents/cosa", "era un archivo")
+        try self.respalda()
+        try self.envejecer(self.suyo)
+        try FileManager.default.removeItem(at: self.datos.appendingPathComponent("Documents/cosa"))
+        try self.pon("Documents/cosa/.llave", "solo está aquí")
+        let ahora = self.foto(self.datos)
+        let e = #expect(throws: Respaldo.Falla.self) { try self.restaura() }
+        #expect(e?.motivo == .noVolvio && e?.conTolera == true && e?.omitidos.contains { $0.ruta == "App/Documents/cosa" && $0.necesario } == true && self.foto(self.datos) == ahora)
+        try self.restaura(tolera: true)
+        #expect(self.lee("Documents/cosa/.llave") == "solo está aquí" && self.lee("Documents/notas.txt") == "hola")
+    }
+    
+    /// Algo falla, y justo entonces el plan no se deja leer. Lo apartado es lo único que queda de hoy: no se borra, y se dice que no se sabe.
+    @Test func conElPlanIlegibleNoSeBorraNada() throws
+    {
+        try self.llenar()
+        try self.respalda()
+        try self.pon("Documents/notas.txt", "de hoy")
+        final class Veces: @unchecked Sendable { var n = 0 }
+        let (v, plan) = (Veces(), self.taller.appendingPathComponent("1/plan.json"))
+        #expect(throws: (any Error).self) { try self.restaura(self.disco(mover: { de, a in
+            v.n += 1
+            if v.n >= 7
             {
-                #expect(Respaldo.existe(self.taller))
-                #expect(self.deshace().pendientes.isEmpty)
+                try Data("{".utf8).write(to: plan)
+                throw CocoaError(.fileWriteUnknown)
             }
-            #expect(self.foto(self.datos) == ahora, "se apaga: \(seApaga)")
-        }
+            try FileManager.default.moveItem(at: de, to: a)
+        })) }
+        let apartado = { self.foto(self.taller).filter { $0.key.contains("/antes/") } }, habia = apartado()
+        let sale = self.deshace()
+        #expect(!habia.isEmpty && sale.despues.map(\.ruta) == ["App"] && apartado() == habia, "\(habia.count), \(sale)")
+        // un respaldo lo pregunta, y otra restauración va encima
+        #expect(self.motivo { try self.respalda("dos") } == .noVolvio && apartado() == habia)
         try self.restaura()
-        #expect(self.lee("Documents/libros/cerrado") == "solo está aquí" && self.lee("Documents/notas.txt") == "hola")
+        #expect(self.lee("Documents/notas.txt") == "hola" && !Respaldo.existe(self.taller))
+    }
+    
+    /// Nadie tocó nada después del corte. Un archivo con fecha de mañana, o lo que quedara de una compilación de prueba con el plan suelto, no lo pueden confundir.
+    @Test func laHoraNoDiceSiAlguienEscribio() throws
+    {
+        for paso in 4 ... 14
+        {
+            try self.vaciar()
+            try self.llenar()
+            try self.respalda()
+            try self.pon("Documents/notas.txt", "de hoy")
+            for (r, horas) in [("Library/Application Support/partida.sav", 24.0), ("Documents/notas.txt", -24 * 365)]
+            {
+                try self.pon(r, "de hoy")
+                try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: 3600 * horas)], ofItemAtPath: self.datos.appendingPathComponent(r).path)
+            }
+            let ahora = self.foto(self.datos), v = Apagon(en: paso)
+            _ = try? self.restaura(v.disco)
+            try #require(v.muerto)
+            let sale = self.deshace()
+            #expect(sale.pendientes.isEmpty && sale.despues.isEmpty && self.foto(self.datos) == ahora, "\(paso): \(sale.despues)")
+        }
+        try self.pon("Library/.alestore-restauracion/plan.json", "{}")
+        try self.pon("Library/.alestore-restauracion/antes/0/notas.txt", "lo único que queda")
+        #expect(!self.deshace().despues.isEmpty && self.lee("Library/.alestore-restauracion/antes/0/notas.txt") == "lo único que queda")
     }
     
     /// Con varios guardados se elige cualquiera, haya o no uno de ahora, y falte o no el primero de los de antes. Nunca se pierde ninguno.
@@ -1193,18 +1284,26 @@ import Testing
         #expect(hay["dentro"] == "-> notas.txt" && hay["fuera"] == nil && hay["arriba"] == nil)
     }
     
-    /// Al terminar se borra primero el plan: un apagón mientras se borra lo demás, con el plan todavía ahí, desharía solo una parte.
-    @Test func elPlanEsLoPrimeroQueSeBorra() throws
+    /// Terminar es un solo paso: cuando se empieza a borrar lo apartado ya no hay plan que deshacer, y lo que no se deje borrar no detiene lo que sigue.
+    @Test func terminarEsUnSoloPaso() throws
     {
         try self.llenar()
         try self.respalda()
-        final class Borrado: @unchecked Sendable { var nombres: [String] = [] }
-        let b = Borrado()
-        try self.restaura(self.disco(borrar: { x in
-            b.nombres.append(x.lastPathComponent)
-            try FileManager.default.removeItem(at: x)
-        }))
-        #expect(b.nombres == ["plan.json", "1", Respaldo.carpetaDeTrabajo])
+        for vuelta in 1 ... 3
+        {
+            try self.pon("Documents/notas.txt", "de la vuelta \(vuelta)")
+            // lo apartado no se deja borrar, como una carpeta de solo lectura
+            try self.restaura(self.disco(borrar: { x in
+                #expect(!Respaldo.existe(self.taller))
+                throw CocoaError(.fileWriteNoPermission)
+            }))
+            let quedan = try FileManager.default.contentsOfDirectory(atPath: self.datos.appendingPathComponent("Library").path).filter { $0.hasPrefix(".alestore") }
+            #expect(self.lee("Documents/notas.txt") == "hola" && quedan.count == vuelta, "\(quedan)")
+        }
+        // no entran en el respaldo, y en cuanto se puede se van
+        let m = try self.respalda("dos")
+        #expect(m.completo && !m.fichas.contains { $0.ruta.contains(".alestore") })
+        #expect(try FileManager.default.contentsOfDirectory(atPath: self.datos.appendingPathComponent("Library").path).filter { $0.hasPrefix(".alestore") }.isEmpty)
     }
     
     // MARK: Lo que el ayudante deja dicho

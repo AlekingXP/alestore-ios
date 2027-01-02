@@ -2403,7 +2403,7 @@
 "Activating it replaces the data it has today with the data in its backup, and today's data is lost. To keep what it has today, re-sign it instead of activating it." = "Al activarla, lo que la app tiene hoy se cambia por lo de su respaldo, y lo de hoy se pierde. Si quieres quedarte con lo de hoy, vuelve a firmarla en vez de activarla.";
 "Use the Backup's Data" = "Poner lo del respaldo";
 "“%@” has an unfinished restore" = "«%@» tiene una restauración sin terminar";
-"It was cut short, and the app changed afterwards. If you continue, the app is saved as it is today, and what it had before that restore is discarded." = "Se cortó, y la app cambió después. Si sigues, se guarda como está hoy, y lo que tenía antes de aquella restauración se descarta.";
+"It was cut short, and the app's data, or a folder it shares with another app, changed afterwards. If you continue, it is saved as it is today, and what was there before that restore is discarded." = "Se cortó, y después cambiaron sus datos o los de una carpeta que comparte con otra app. Si sigues, se guarda como está hoy, y lo que había ahí antes de aquella restauración se descarta.";
 "The backup you were restoring is kept." = "El respaldo que estabas restaurando se conserva.";
 "The backup you were restoring is no longer here." = "El respaldo que estabas restaurando ya no está.";
 "Does “%@” have its data?" = "¿«%@» tiene sus datos?";
