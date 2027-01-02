@@ -133,8 +133,8 @@ private func lista(_ x: [String: Any]) -> Data { try! PropertyListSerialization.
         #expect(try mira(info: ["UIRequiredDeviceCapabilities": ["arm64", "nfc", "arkit"]]).aparato == ["nfc", "arkit"])
         #expect(try mira(info: ["UIRequiredDeviceCapabilities": ["arm64": true, "nfc": true, "gps": false]]).hallazgos.map(\.codigo) == ["IPA-014"])
         #expect(try mira(info: ["UIRequiredDeviceCapabilities": ["arm64", "metal"]]).hallazgos.isEmpty, "eso lo tienen todos")
-        let a = try mira { a in for x in ["ALTCertificate.p12", "ALTCertificate.der", "a/B.mobiledevicepairing", "raiz.der"] { try escribe(a, x, Data("x".utf8)) } }
-        #expect(a.llaves == ["ALTCertificate.der", "ALTCertificate.p12", "a/B.mobiledevicepairing"] && a.clasificacion == .corregible && a.impide == nil)
+        let a = try mira { a in for x in ["ALTCertificate.p12", "ALTCertificate.der", "datos/B.mobiledevicepairing", "raiz.der"] { try escribe(a, x, Data("x".utf8)) } }
+        #expect(a.llaves == ["ALTCertificate.der", "ALTCertificate.p12", "datos/B.mobiledevicepairing"] && a.clasificacion == .corregible && a.impide == nil)
     }
     
     /// Los permisos se leen sin el lector de CodeSignKit, y uno que se infla no se abre.

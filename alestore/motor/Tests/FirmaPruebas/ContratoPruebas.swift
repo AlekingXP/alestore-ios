@@ -194,7 +194,8 @@ private func losQueUsaLaApp() throws -> Set<String>
         {
             // lo mismo que hace `Firma.abrir`: primero el paquete sin abrirlo, y después cada lista que trae
             let suya = try Firma.Paquete.revisar(ipa).app
-            #expect(try Taller.corre(["unzip", "-qq", ipa.path, "-d", abierta.path]).bien)
+            // «-o»: en el disco de un Mac, dos nombres que solo cambian en las mayúsculas son el mismo, y preguntaría
+            #expect(try Taller.corre(["unzip", "-qqo", ipa.path, "-d", abierta.path]).bien)
             try Firma.revisarListas(de: abierta.appendingPathComponent(suya))
             #expect(Firma.leer(abierta, suya + "/Info.plist").flatMap(Firma.Valor.diccionario(plist:))?["CFBundleIdentifier"] == .texto("com.x.app"))
         }
