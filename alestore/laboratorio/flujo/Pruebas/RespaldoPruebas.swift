@@ -1437,6 +1437,24 @@ import Testing
         #expect(try Respaldo.restaurar(otra).entera && Respaldo.restaurar(esta).entera && self.lee("numero", en: self.grupo) == "7")
     }
     
+    /// Lo que la app borró a propósito no es algo que solo tenga su respaldo de ayer. Tampoco si la otra entra con la carpeta vacía y no trae nada.
+    @Test func loBorradoAPropositoNoDejaUnoDeMas() throws
+    {
+        try self.llenar()
+        try FileManager.default.removeItem(at: self.grupo.appendingPathComponent("numero"))
+        try self.guardaLaOtra("sin nada en el grupo")
+        try self.pon("numero", "7", en: self.grupo)
+        try self.respalda()
+        try self.confirma()
+        try FileManager.default.removeItem(at: self.grupo.appendingPathComponent("numero"))
+        var otra = try self.laOtra()
+        (otra.noEstaba, otra.deOtras) = (true, ["group.com.ejemplo"])
+        #expect(try Respaldo.restaurar(otra).entera)
+        try self.respalda("dos")
+        try self.confirma("dos")
+        #expect(self.deAntes.isEmpty)
+    }
+    
     /// La app perdió un grupo y ha vuelto a tenerlo: su carpeta entra vacía, y lo que guardaba solo está en un respaldo. Hacer otro no se lo lleva por delante.
     @Test(arguments: [true, false]) func unGrupoQueVuelveVacioNoCuestaLoDeAntes(conOtroEntreMedias: Bool) throws
     {

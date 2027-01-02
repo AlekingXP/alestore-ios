@@ -1588,10 +1588,10 @@ extension Respaldo
         {
             guard let carpeta = e.destinos[g] else { continue }
             let hoy = Self.foto([g: carpeta]), huella = Self.huella(hoy, g, carpeta)
-            if hoy.isEmpty { sale.vuelven[g] = (nil, huella); continue }
+            let (suLinea, deHoy) = (m.lineas?[g], registro.nombre(carpeta).map { registro.linea(de: $0, huella, en: registro.turno + 1) })
+            if hoy.isEmpty { sale.vuelven[g] = (deHoy, huella); continue }
             let suyas = m.fichas.filter { $0.clase != .carpeta && Self.esta($0.ruta, en: g) && !Self.delSistema($0.ruta) && !Self.seVuelveACrear($0.ruta) }
             if suyas.isEmpty { sale.siguen.append(g); continue }
-            let (suLinea, deHoy) = (m.lineas?[g], registro.nombre(carpeta).map { registro.linea(de: $0, huella, en: registro.turno + 1) })
             let fechas = Self.fechas(g, carpeta, e, m)
             if e.noEstaba, !e.aEseDia, deHoy?.tiene(suyas.map { Self.resto($0.ruta, de: g) }, de: suLinea) == true
             {

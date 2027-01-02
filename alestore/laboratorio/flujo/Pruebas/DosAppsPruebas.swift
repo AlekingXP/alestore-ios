@@ -291,7 +291,8 @@ import Testing
                 _ = try Respaldo.importar(self.exportados[app]!.randomElement(using: &azar)!, app: app, en: self.respaldos)
                 // el de antes se va con lo que tenía de la app, y eso se dice. Lo de un grupo, si es lo único que queda, no
                 self.escrito[app]?.formIntersection(self.guardado(de: app).union(self.lee(self.datos(app).appendingPathComponent("Documents/x"))))
-                self.motivo(app)
+                // el que había, y una copia más de algo que quizá ya estaba
+                for _ in 1 ... 2 { self.motivo(app) }
                 self.todoNormal = false
                 return "importa \(corto)"
             case 18 where seUsa:

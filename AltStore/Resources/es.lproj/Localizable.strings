@@ -151,6 +151,8 @@
 "Could not refresh %@ sources." = "No se pudieron actualizar %@ fuentes.";
 "Tap to view source errors." = "Toca para ver los errores.";
 "My Apps" = "Mis apps";
+"Connected to this device" = "Conectada con este aparato";
+"Not connected to this device" = "Sin conexión con este aparato";
 "Unsupported Updates Available" = "Hay actualizaciones que tu iOS no admite";
 "No Updates Available" = "Todo está al día";
 "%@ %@ update. Released on %@." = "Actualización de %@ a la %@. Salió el %@.";

@@ -376,7 +376,17 @@ class MyAppsViewController: UICollectionViewController
     {
         let sidebar = self.isSidebarLayout
         self.statusDotSidebarLayout = sidebar
-        
+
+        defer
+        {
+            // el color solo no le dice nada a quien usa VoiceOver
+            for dot in [self.statusDotView, self.inlineStatusDot].compactMap({ $0 })
+            {
+                dot.isAccessibilityElement = true
+                dot.accessibilityLabel = self.statusDotIsReady ? NSLocalizedString("Connected to this device", comment: "") : NSLocalizedString("Not connected to this device", comment: "")
+            }
+        }
+
         let targetColor: UIColor = self.statusDotIsReady ? .systemGreen : .systemRed
         
         if sidebar
