@@ -14,6 +14,8 @@ import sys
 DE_FUENTES = {"Novedades", "Fuentes", "Explorar", "Mis apps"}
 INGLES = re.compile(r"\b(?:the|and|with|your|you|this|that|from|not|are|was|were|will|can|cannot|failed|tap|installed|unknown|loading|settings|search|cancel|back|done|delete|edit|share|source|sources|refresh|sign|expires|enabled|disabled|"
                     r"connection|server|servers|certificate|certificates|profile|profiles|signer|status|name|type|key|keys|none|default|overview|ready|missing|details|app's|developer|options|customizations?|logs?|files?|folder|size)\b", re.I)
+# Una ruta, un identificador o el nombre de un archivo no son una frase, aunque vayan en la misma fila que una.
+NOMBRES = re.compile(r"\S*[/.]\S+")
 # Lo que dice el propio iPhone al leer la pantalla, y los nombres de cosas.
 NO_CUENTAN = re.compile(r"^(?:https?://\S+|[\w.\-/]+|.*\bMIT\b.*|.*(?:License|Copyright|Permission is hereby).*)$", re.S)
 
@@ -44,7 +46,7 @@ def main(adjuntos, salida):
                         else: avisos[(a["que"], p["pantalla"])].append((cual, a["quien"][:70] + (f" ({medido} a 1)" if medido else "")))
                     if p["pantalla"] in DE_FUENTES or p["pantalla"] == "Licencias": continue
                     for t in p["textos"]:
-                        if INGLES.search(t) and not NO_CUENTAN.match(t): mal.append(f"{cual}: inglés en «{p['pantalla']}»: {t[:140]!r}")
+                        if INGLES.search(NOMBRES.sub(" ", t)) and not NO_CUENTAN.match(t): mal.append(f"{cual}: inglés en «{p['pantalla']}»: {t[:140]!r}")
                 if cual == "oscuro" and (siguen := claras(de)):
                     print(f"En oscuro siguen claras {len(siguen)}: " + ", ".join(sorted(siguen)))
                     if siguen >= claras(os.path.join(salida, "normal-pantallas.json")): mal.append("oscuro: el teléfono no se puso en oscuro, o AleStore no le hace caso")

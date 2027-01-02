@@ -80,55 +80,65 @@ public struct StorageExplorerView: View {
         }
     }
     
+    /// The folders AleStore can show, each with the name a person would give it.
+    private nonisolated static func allLocations() -> [StorageLocation] {
+        var locs: [StorageLocation] = []
+        let fileManager = FileManager.default
+
+        // 1. Private Documents
+        if let docsURL = fileManager.urls(for: .documentDirectory, in: .userDomainMask).first {
+            locs.append(StorageLocation(
+                name: NSLocalizedString("AleStore's documents", comment: ""),
+                subtitle: docsURL.path,
+                iconName: "folder.badge.gearshape",
+                url: docsURL
+            ))
+        }
+
+        // 2. App Group Containers
+        var seenGroupPaths = Set<String>()
+        for groupID in Bundle.main.appGroups {
+            if let groupURL = fileManager.containerURL(forSecurityApplicationGroupIdentifier: groupID),
+               !seenGroupPaths.contains(groupURL.path) {
+                seenGroupPaths.insert(groupURL.path)
+                locs.append(StorageLocation(
+                    name: String(format: NSLocalizedString("Shared folder (%@)", comment: ""), groupID),
+                    subtitle: groupURL.path,
+                    iconName: "shippingbox",
+                    url: groupURL
+                ))
+            }
+        }
+
+        // 3. App Backups Directory
+        if let backupsURL = fileManager.appBackupsDirectory {
+            locs.append(StorageLocation(
+                name: NSLocalizedString("App backups", comment: ""),
+                subtitle: backupsURL.path,
+                iconName: "archivebox",
+                url: backupsURL
+            ))
+        }
+
+        // 4. Temporary Directory
+        let tmpURL = fileManager.temporaryDirectory
+        locs.append(StorageLocation(
+            name: NSLocalizedString("Temporary files", comment: ""),
+            subtitle: tmpURL.path,
+            iconName: "trash.circle",
+            url: tmpURL
+        ))
+        return locs
+    }
+
+    /// The title of an open folder. The shared one is a string of letters on disk, and the documents one is in English.
+    nonisolated static func title(of folder: URL) -> String {
+        return Self.allLocations().first { $0.url.standardizedFileURL.path == folder.standardizedFileURL.path }?.name ?? folder.lastPathComponent
+    }
+
     private func loadLocations() {
         Task.detached {
-            var locs: [StorageLocation] = []
-            let fileManager = FileManager.default
-            
-            // 1. Private Documents
-            if let docsURL = fileManager.urls(for: .documentDirectory, in: .userDomainMask).first {
-                locs.append(StorageLocation(
-                    name: NSLocalizedString("AleStore's documents", comment: ""),
-                    subtitle: docsURL.path,
-                    iconName: "folder.badge.gearshape",
-                    url: docsURL
-                ))
-            }
-            
-            // 2. App Group Containers
-            var seenGroupPaths = Set<String>()
-            for groupID in Bundle.main.appGroups {
-                if let groupURL = fileManager.containerURL(forSecurityApplicationGroupIdentifier: groupID),
-                   !seenGroupPaths.contains(groupURL.path) {
-                    seenGroupPaths.insert(groupURL.path)
-                    locs.append(StorageLocation(
-                        name: String(format: NSLocalizedString("Shared folder (%@)", comment: ""), groupID),
-                        subtitle: groupURL.path,
-                        iconName: "shippingbox",
-                        url: groupURL
-                    ))
-                }
-            }
-            
-            // 3. App Backups Directory
-            if let backupsURL = fileManager.appBackupsDirectory {
-                locs.append(StorageLocation(
-                    name: NSLocalizedString("App backups", comment: ""),
-                    subtitle: backupsURL.path,
-                    iconName: "archivebox",
-                    url: backupsURL
-                ))
-            }
-            
-            // 4. Temporary Directory
-            let tmpURL = fileManager.temporaryDirectory
-            locs.append(StorageLocation(
-                name: NSLocalizedString("Temporary files", comment: ""),
-                subtitle: tmpURL.path,
-                iconName: "trash.circle",
-                url: tmpURL
-            ))
-            
+            let locs = Self.allLocations()
             Task { @MainActor in
                 self.locations = locs
             }
@@ -247,9 +257,11 @@ private struct StorageLocationRowView: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(location.name)
                     .font(.headline)
+                // se ve, pero leerla en voz alta letra por letra no ayuda a nadie
                 Text(location.subtitle)
                     .font(.caption)
                     .foregroundColor(.explanation)
+                    .accessibilityHidden(true)
             }
             
             Spacer()

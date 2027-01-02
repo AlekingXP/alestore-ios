@@ -15,10 +15,12 @@ public struct DirectoryExplorerView: View {
     @StateObject private var viewModel: StorageExplorerViewModel
     @ObservedObject private var clipboard = StorageExplorerClipboard.shared
     public var onSelectFolder: ((URL) -> Void)?
-    
+    private let title: String
+
     public init(url: URL, onSelectFolder: ((URL) -> Void)? = nil) {
         _viewModel = StateObject(wrappedValue: StorageExplorerViewModel(url: url))
         self.onSelectFolder = onSelectFolder
+        self.title = StorageExplorerView.title(of: url)
     }
     
     private var folderSummaryString: String {
@@ -109,7 +111,7 @@ public struct DirectoryExplorerView: View {
                 BottomInformationBarView(viewModel: viewModel, clipboard: clipboard, folderSummaryString: folderSummaryString)
             }
         }
-        .navigationTitle(viewModel.currentURL.lastPathComponent)
+        .navigationTitle(title)
         #if !os(tvOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
@@ -627,11 +629,11 @@ private struct ItemRow: View {
                 HStack(spacing: 6) {
                     if item.isDirectory {
                         Text("\(item.itemCount) items")
-                        Text("•")
+                        Text("•").accessibilityHidden(true)
                         Text(item.formattedSize)
                     } else {
                         Text(item.formattedSize)
-                        Text("•")
+                        Text("•").accessibilityHidden(true)
                         Text(item.formattedDate)
                     }
                 }

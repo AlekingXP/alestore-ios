@@ -7,23 +7,27 @@ extension XCUIApplication {
         _ = elemento.waitForExistence(timeout: 3)
         for haciaAbajo in [true, false, true].prefix(pasadas) {
             for _ in 0..<12 {
+                while !(elemento.exists && elemento.isHittable), seAcerca(a: elemento) {}
                 if elemento.exists && elemento.isHittable { return true }
-                if seAcerca(a: elemento) { continue }
                 if haciaAbajo { swipeUp() } else { swipeDown() }
             }
         }
         return false
     }
     
-    /// Si ya se sabe que está a menos de una pantalla, un empujón hacia ahí. Un barrido entero se la salta cada vez en un iPhone chico.
+    /// Si ya se sabe que está a menos de una pantalla, un empujón hacia ahí. Un barrido entero se la salta cada vez en un iPhone chico. Dice si sirvió: una fila que
+    /// salió de la pantalla puede seguir diciendo el sitio de antes, y empujar hacia él no lleva a nada.
     private func seAcerca(a elemento: XCUIElement) -> Bool {
-        guard elemento.exists, case let (sitio, pantalla) = (elemento.frame, frame), !sitio.isEmpty, !pantalla.isEmpty else { return false }
-        let falta = (sitio.midY - pantalla.midY) / pantalla.height
-        guard (0.05...1).contains(abs(falta)) else { return false }
-        let empujon = max(-0.3, min(0.3, falta)) / 2
+        /// A cuánto está del centro, en pantallas.
+        func lejos() -> CGFloat? {
+            guard elemento.exists, case let (sitio, pantalla) = (elemento.frame, frame), !sitio.isEmpty, !pantalla.isEmpty else { return nil }
+            return (sitio.midY - pantalla.midY) / pantalla.height
+        }
+        guard let antes = lejos(), (0.05...1).contains(abs(antes)) else { return false }
+        let empujon = max(-0.3, min(0.3, antes)) / 2
         coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5 + empujon))
             .press(forDuration: 0.05, thenDragTo: coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5 - empujon)), withVelocity: .slow, thenHoldForDuration: 0.1)
-        return true
+        return lejos().map { abs($0) < abs(antes) - 0.02 } ?? false
     }
     
     /// Los textos que hay en la pantalla, para decir qué salió en lugar de lo que se esperaba.
