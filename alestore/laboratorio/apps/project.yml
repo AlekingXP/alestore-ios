@@ -171,6 +171,59 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: $(PREFIJO).pantalla
         GENERATE_INFOPLIST_FILE: YES
 
+  # El ayudante de respaldos de AleStore, con su motor de verdad: se pone encima de D, como hace AleStore. Guarda es otra app con su misma carpeta, para que iOS no la borre.
+  PruebaDAyudante:
+    type: application
+    platform: iOS
+    sources:
+      - path: ../../../Shared/Respaldo/Respaldo.swift
+      - path: ../../../Shared/Extensions/GruposDeRespaldo.swift
+      - path: ../../../Shared/Errors/ALTLocalizedError.swift
+      - path: ../../../Shared/Errors/UserInfoValue.swift
+      - path: ../../../SideBackup/BackupEngine.swift
+      - path: ../../../SideBackup/ConsoleLog.swift
+      - Fuentes/Apps/Ayudante.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(PREFIJO).d
+        CODE_SIGN_ENTITLEMENTS: Permisos/Ayudante.entitlements
+    scheme:
+      gatherCoverageData: false
+    info:
+      path: generado/PruebaDAyudante-Info.plist
+      properties:
+        LSRequiresIPhoneOS: true
+        UILaunchScreen: {}
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: true
+        ALTAppGroups: [$(GRUPO), group.com.ejemplo.alestorelab]
+
+  Guarda:
+    type: application
+    platform: iOS
+    sources:
+      - path: ../../../Shared/Respaldo/Respaldo.swift
+      - path: ../../../Shared/Extensions/GruposDeRespaldo.swift
+      - path: ../../../Shared/Errors/ALTLocalizedError.swift
+      - path: ../../../Shared/Errors/UserInfoValue.swift
+      - path: ../../../SideBackup/BackupEngine.swift
+      - path: ../../../SideBackup/ConsoleLog.swift
+      - Fuentes/Apps/Ayudante.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(PREFIJO).guarda
+        CODE_SIGN_ENTITLEMENTS: Permisos/Ayudante.entitlements
+    scheme:
+      gatherCoverageData: false
+    info:
+      path: generado/Guarda-Info.plist
+      properties:
+        LSRequiresIPhoneOS: true
+        UILaunchScreen: {}
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: true
+        ALTAppGroups: [$(GRUPO), group.com.ejemplo.alestorelab]
+
   # E. App que pide avisos push, una capacidad que el perfil de prueba no tiene.
   PruebaE:
     templates: [App]
