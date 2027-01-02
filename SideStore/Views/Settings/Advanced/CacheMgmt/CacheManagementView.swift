@@ -85,7 +85,7 @@ struct CacheManagementView: View {
                     .shadow(radius: 10)
             }
         }
-        .navigationTitle("Cache Management")
+        .readableTitle(NSLocalizedString("Cache Management", comment: ""))
         .onAppear {
             viewModel.loadCacheItems()
         }

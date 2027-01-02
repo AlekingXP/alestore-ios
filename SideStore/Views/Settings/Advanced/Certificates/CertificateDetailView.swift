@@ -309,7 +309,7 @@ struct CertificateDetailView: View {
             }
         }
         .tapadoAlSalir()
-        .navigationTitle("Certificate Details")
+        .readableTitle(NSLocalizedString("Certificate Details", comment: ""))
         #if !os(tvOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif

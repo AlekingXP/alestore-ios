@@ -117,7 +117,7 @@ private struct CertGroupHeaderView: View {
     }
 
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 0) {
             Text(headerTitle).foregroundColor(.apoyo)
             Spacer()
             #if !os(tvOS)
@@ -135,8 +135,9 @@ private struct CertGroupHeaderView: View {
                     }
                 }
             } label: {
-                Image(systemName: "arrow.up.arrow.down").font(.system(size: 13)).foregroundColor(.white)
+                headerIcon("arrow.up.arrow.down")
             }
+            .accessibilityLabel(Text("Sort Certificates"))
             Menu {
                 Picker("Group By", selection: $viewModel.currentGroup) {
                     ForEach(GroupOption.allCases) { option in
@@ -144,8 +145,9 @@ private struct CertGroupHeaderView: View {
                     }
                 }
             } label: {
-                Image(systemName: "rectangle.3.group").font(.system(size: 13)).foregroundColor(.white)
+                headerIcon("rectangle.3.group")
             }
+            .accessibilityLabel(Text("Group Certificates"))
             #else
             SwiftUI.Button {
                 showSortDialog = true
@@ -176,13 +178,21 @@ private struct CertGroupHeaderView: View {
             SwiftUI.Button {
                 viewModel.isSectionHideActive.toggle()
             } label: {
-                Image(systemName: viewModel.isSectionHideActive ? "eye.slash" : "eye")
-                    .font(.subheadline)
-                    .foregroundColor(.white.opacity(viewModel.isGlobalHideActive ? 0.4 : 1))
+                headerIcon(viewModel.isSectionHideActive ? "eye.slash" : "eye")
+                    .opacity(viewModel.isGlobalHideActive ? 0.4 : 1)
             }
             .buttonStyle(.plain)
             .disabled(viewModel.isGlobalHideActive)
+            .accessibilityLabel(Text(viewModel.isSectionHideActive ? "Reveal Details" : "Hide Details"))
         }
+    }
+
+    private func headerIcon(_ name: String) -> some View {
+        Image(systemName: name)
+            .font(.system(size: 15))
+            .foregroundColor(.white)
+            .frame(width: 44, height: 44)
+            .contentShape(Rectangle())
     }
 }
 

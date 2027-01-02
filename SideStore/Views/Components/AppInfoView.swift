@@ -406,7 +406,7 @@ struct ProvisioningProfileDetailView: View {
         #else
         .listStyle(GroupedListStyle())
         #endif
-        .navigationTitle("Profile Details")
+        .readableTitle(NSLocalizedString("Profile Details", comment: ""))
         .interactiveDismissDisabled(true)
     }
     
@@ -558,7 +558,7 @@ struct DeviceIDsView: View {
                 #endif
             }
         }
-        .navigationTitle("Device IDs")
+        .readableTitle(NSLocalizedString("Device IDs", comment: ""))
         .interactiveDismissDisabled(true)
     }
 }

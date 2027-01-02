@@ -9,22 +9,6 @@
 import SwiftUI
 import Network
 
-private extension View {
-    /// Estas pantallas se abren dentro de Ajustes, que en iOS 26 las deja con el título en blanco sobre su fondo claro.
-    @ViewBuilder func readableTitle(_ title: String) -> some View {
-        #if os(tvOS)
-        self.navigationTitle(title)
-        #else
-        if #available(iOS 26.0, *) {
-            self.navigationTitle(title)
-                .toolbar { ToolbarItem(placement: .principal) { Text(title).font(.headline).lineLimit(1) } }
-        } else {
-            self.navigationTitle(title)
-        }
-        #endif
-    }
-}
-
 // MARK: - Root View (Domains List)
 
 // Entry point: discovers and lists browsable Bonjour domains.

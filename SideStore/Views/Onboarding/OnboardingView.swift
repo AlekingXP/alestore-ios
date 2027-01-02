@@ -38,10 +38,11 @@ struct OnboardingView: View {
                     }
                 }
                 #if !os(tvOS)
-                // a la vez que el desplazamiento de cada paso: si tuviera prioridad, se quedaría con el toque
+                // a la vez que el desplazamiento de cada paso: si tuviera prioridad, se quedaría con el toque. Y solo desde el borde, donde no hay botones: si
+                // empezara sobre uno, también lo pulsaría
                 .simultaneousGesture(
                     DragGesture(minimumDistance: 24).onEnded { value in
-                        if canGoBack, value.translation.width > 50, value.translation.width > 2 * abs(value.translation.height) {
+                        if canGoBack, value.startLocation.x < 24, value.translation.width > 50, value.translation.width > 2 * abs(value.translation.height) {
                             go(to: currentStep - 1)
                         }
                     }
@@ -124,18 +125,53 @@ private struct StepLayout<Content: View, Actions: View>: View {
 private struct StepTitle: View {
     let title: String
     let explanation: String
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         VStack(spacing: 8) {
+            // con la letra máxima, «Emparejamiento» no cabe entero en un iPhone de 375 puntos y se partía
             Text(title)
                 .font(.title.bold())
+                .dynamicTypeSize(...DynamicTypeSize.accessibility2)
                 .accessibilityAddTraits(.isHeader)
             Text(explanation)
                 .font(.subheadline)
                 .foregroundColor(.explanation)
         }
         .multilineTextAlignment(.center)
-        .padding(.horizontal, 32)
+        .padding(.horizontal, typeSize.isAccessibilitySize ? 16 : 32)
+    }
+}
+
+/// Dos enlaces cortos, uno al lado del otro. Con letra grande no caben, y van uno debajo del otro.
+private struct LinkRow<Content: View>: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        if typeSize.isAccessibilitySize {
+            VStack(spacing: 4, content: content)
+        } else {
+            HStack(spacing: 24, content: content)
+        }
+    }
+}
+
+/// Por qué no salió algo. El color lo lleva el ícono: el rojo de iOS sobre blanco se queda en 3,5 a 1.
+private struct StepError: View {
+    let reason: String
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .foregroundColor(.orange)
+                .accessibilityHidden(true)
+            Text(reason)
+                .foregroundColor(.explanation)
+        }
+        .font(.footnote)
+        .multilineTextAlignment(.center)
+        .padding(.horizontal, 16)
     }
 }
 
@@ -148,7 +184,7 @@ private struct StepButton: View {
         SwiftUI.Button(action: action) {
             Text(title)
                 .font(.headline)
-                .foregroundColor(isReady ? .white : .explanation)
+                .foregroundColor(isReady ? .onAccent : .explanation)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 14)
                 .background(isReady ? Color.accentColor : Color.primary.opacity(0.08))
@@ -175,6 +211,9 @@ private struct LaterButton: View {
 private extension Color {
     /// El gris de iOS para lo secundario no llega a 4.5 a 1 sobre blanco, y aquí es lo que explica qué hacer.
     static var explanation: Color { .primary.opacity(0.7) }
+
+    /// La letra de un botón lleno. El color del botón lo elige cada quien en Temas, y sobre el dorado o el turquesa el blanco no se lee.
+    static var onAccent: Color { Color(uiColor: UIColor.altPrimary.readableText) }
 }
 
 private struct WelcomeStep: View {
@@ -318,13 +357,7 @@ private struct PairingFileStep: View {
                     }
                 #endif
 
-                if let errorMessage {
-                    Text(errorMessage)
-                        .font(.footnote)
-                        .foregroundColor(.red)
-                        .multilineTextAlignment(.center)
-                        .padding(.horizontal, 16)
-                }
+                if let errorMessage { StepError(reason: errorMessage) }
             }
             .frame(maxWidth: 420)
             .padding(.horizontal, 32)
@@ -426,7 +459,7 @@ private struct LocalDevVPNStep: View {
 
                 #if !os(tvOS)
                 if !isConnected {
-                    HStack(spacing: 24) {
+                    LinkRow {
                         SwiftUI.Button(action: { UIApplication.shared.open(appStoreURL) }) {
                             SwiftUI.Label(NSLocalizedString("Get WireGuard", comment: ""), systemImage: "arrow.down.app")
                                 .frame(minHeight: 44)
@@ -443,20 +476,7 @@ private struct LocalDevVPNStep: View {
                 }
                 #endif
 
-                if let errorMessage {
-                    VStack(spacing: 8) {
-                        HStack(spacing: 6) {
-                            Image(systemName: "exclamationmark.triangle.fill")
-                                .foregroundColor(.orange)
-                                .accessibilityHidden(true)
-                            Text(errorMessage)
-                                .font(.footnote)
-                                .foregroundColor(.explanation)
-                        }
-                        .multilineTextAlignment(.center)
-                    }
-                    .padding(.horizontal, 16)
-                }
+                if let errorMessage { StepError(reason: errorMessage) }
             }
             .frame(maxWidth: 420)
             .padding(.horizontal, 32)
@@ -573,7 +593,7 @@ private struct AppleIDStep: View {
                     HStack(spacing: 8) {
                         if isSigningIn {
                             ProgressView()
-                                .progressViewStyle(CircularProgressViewStyle(tint: .white))
+                                .progressViewStyle(CircularProgressViewStyle(tint: .onAccent))
                                 .padding(.trailing, 4)
                         } else {
                             Image(systemName: "key.fill")
@@ -581,7 +601,7 @@ private struct AppleIDStep: View {
                         Text(NSLocalizedString("Sign In with Apple ID", comment: ""))
                     }
                     .font(.headline)
-                    .foregroundColor(.white)
+                    .foregroundColor(.onAccent)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 14)
                     .background(Color.accentColor)
@@ -591,13 +611,7 @@ private struct AppleIDStep: View {
                 .frame(maxWidth: 420)
                 .padding(.horizontal, 32)
 
-                if let errorMessage {
-                    Text(errorMessage)
-                        .font(.footnote)
-                        .foregroundColor(.red)
-                        .multilineTextAlignment(.center)
-                        .padding(.horizontal, 16)
-                }
+                if let errorMessage { StepError(reason: errorMessage) }
             }
         } actions: {
             StepButton(title: NSLocalizedString("Continue", comment: ""), isReady: isAuthenticated, action: onNext)

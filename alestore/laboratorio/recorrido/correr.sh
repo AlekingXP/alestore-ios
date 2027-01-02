@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Compila la AleStore de verdad para un simulador de iPhone 15 Pro Max, la abre y entra en cada pantalla: con la letra de siempre, con letra grande y en oscuro.
+# Compila la AleStore de verdad para el simulador, la abre y entra en cada pantalla: en un iPhone 15 Pro Max, con la letra de siempre y en oscuro; y con letra
+# grande en un iPhone SE, el más angosto, que es donde algo deja de caber.
 # Falla si no abre, si se cierra sola, si falta una pantalla o si un ajuste enseña una frase en inglés. Lo de accesibilidad se cuenta y queda escrito, sin fallar.
 # Hacen falta un Mac con Xcode, xcodegen, los submódulos y alestore/parches/aplicar.sh. No usa ninguna cuenta de Apple.
 set -euo pipefail
@@ -16,8 +17,10 @@ suyos = [r for r in json.load(sys.stdin)["runtimes"] if r["name"].startswith("iO
 suyos.sort(key=lambda r: [int(x) for x in r["version"].split(".")])
 print(suyos[-1]["identifier"] if suyos else "")')"
 [ -n "$SISTEMA" ] || { echo "correr.sh: no hay ningún iOS para simuladores." >&2; exit 1; }
-ID="$(xcrun simctl create Recorrido com.apple.CoreSimulator.SimDeviceType.iPhone-15-Pro-Max "$SISTEMA")"
-trap 'xcrun simctl shutdown "$ID" 2>/dev/null || true; xcrun simctl delete "$ID" 2>/dev/null || true' EXIT
+crea() { xcrun simctl create "$1" "com.apple.CoreSimulator.SimDeviceType.$2" "$SISTEMA"; }
+ID="$(crea Recorrido iPhone-15-Pro-Max)"
+CHICO="$(crea Chico iPhone-SE-3rd-generation)"
+trap 'for x in "$ID" "$CHICO"; do xcrun simctl shutdown "$x" 2>/dev/null || true; xcrun simctl delete "$x" 2>/dev/null || true; done' EXIT
 xcrun simctl boot "$ID"
 
 aviso "Compilo la app de pruebas para $SISTEMA"
@@ -34,18 +37,25 @@ PERMISOS="$(find compilado/app/Build/Intermediates.noindex -name 'SideStore.app-
 [ -n "$PERMISOS" ] || { echo "correr.sh: Xcode no dejó los permisos de la app donde siempre." >&2; find compilado/app/Build/Intermediates.noindex -name '*.xcent' >&2; exit 1; }
 python3 permisos.py "$PERMISOS" compilado/permisos.plist
 codesign --force --sign - --preserve-metadata=identifier,flags --entitlements compilado/permisos.plist "$APP"
-hasta 900 xcrun simctl bootstatus "$ID" -b | tail -n 1
-hasta 180 xcrun simctl install "$ID" "$APP"
 
 xcodegen generate -q
-aviso "Recorro las pantallas"
 BIEN=0
-TEST_RUNNER_ALESTORE_ID="$SUYO" hasta 3000 xcodebuild test -project Recorrido.xcodeproj -scheme Recorrido -destination "id=$ID" -derivedDataPath compilado/prueba \
-  -resultBundlePath compilado/recorrido.xcresult -collect-test-diagnostics never CODE_SIGN_IDENTITY=- > salida/recorrido.log 2>&1 || BIEN=1
-grep -E "error:|Test Case.*(passed|failed)" salida/recorrido.log | sort -u | cut -c1-300 | head -40 || true
-# lo que la app apuntó mientras tanto: sin cuenta ni iPhone, no hay nada de nadie
-DATOS="$(xcrun simctl get_app_container "$ID" "$SUYO" data 2>/dev/null || true)"
-[ -z "$DATOS" ] || [ ! -d "$DATOS/Library/Logs" ] || cp -R "$DATOS/Library/Logs" salida/registros-de-la-app
-xcrun xcresulttool export attachments --path compilado/recorrido.xcresult --output-path compilado/fotos > /dev/null
-python3 mira.py compilado/fotos salida || BIEN=1
+recorre() { # en qué simulador, cómo se llama lo que deja, y qué pruebas
+  local en="$1" como="$2" datos; shift 2
+  hasta 900 xcrun simctl bootstatus "$en" -b | tail -n 1
+  hasta 180 xcrun simctl install "$en" "$APP"
+  aviso "Recorro las pantallas: $como"
+  TEST_RUNNER_ALESTORE_ID="$SUYO" hasta 3000 xcodebuild test -project Recorrido.xcodeproj -scheme Recorrido -destination "id=$en" -derivedDataPath compilado/prueba \
+    -resultBundlePath "compilado/$como.xcresult" -collect-test-diagnostics never CODE_SIGN_IDENTITY=- "$@" > "salida/$como.log" 2>&1 || BIEN=1
+  grep -E "error:|Test Case.*(passed|failed)" "salida/$como.log" | sort -u | cut -c1-300 | head -40 || true
+  # lo que la app apuntó mientras tanto: sin cuenta ni iPhone, no hay nada de nadie
+  datos="$(xcrun simctl get_app_container "$en" "$SUYO" data 2>/dev/null || true)"
+  [ -z "$datos" ] || [ ! -d "$datos/Library/Logs" ] || cp -R "$datos/Library/Logs" "salida/registros-de-la-app-$como"
+  xcrun xcresulttool export attachments --path "compilado/$como.xcresult" --output-path "compilado/fotos-$como" > /dev/null
+  python3 mira.py "compilado/fotos-$como" salida || BIEN=1
+  xcrun simctl shutdown "$en" 2>/dev/null || true # de uno en uno: dos a la vez no caben en la memoria del Mac
+}
+GRANDE=RecorridoEnPantalla/Recorrido/testConLetraGrande
+recorre "$ID" recorrido "-skip-testing:$GRANDE"
+recorre "$CHICO" letra-grande "-only-testing:$GRANDE"
 exit $BIEN

@@ -41,6 +41,25 @@ extension View
             .background(Color.black.opacity(0.25))
     }
 
+    /// El título de una pantalla de fondo claro que se abre dentro de Ajustes. En iOS 26 esa barra no tiene color propio, y los deja todos en blanco.
+    @ViewBuilder func readableTitle(_ title: String) -> some View
+    {
+        #if os(tvOS)
+        self.navigationTitle(title)
+        #else
+        if #available(iOS 26.0, *)
+        {
+            self.navigationTitle(title)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement: .principal) { Text(title).font(.headline).lineLimit(1) } }
+        }
+        else
+        {
+            self.navigationTitle(title)
+        }
+        #endif
+    }
+
     /// Vale igual para el fondo de una lista, de un formulario y de un editor de texto.
     @ViewBuilder private func sinFondoDeLista() -> some View
     {

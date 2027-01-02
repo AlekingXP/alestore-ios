@@ -137,7 +137,7 @@ struct WirelessPairView: View {
                 .padding(.horizontal, 32)
                 .padding(.bottom, 32)
         }
-        .navigationTitle("Wireless Pairing")
+        .readableTitle(NSLocalizedString("Wireless Pairing", comment: ""))
         #if !os(tvOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
