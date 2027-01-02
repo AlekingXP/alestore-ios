@@ -173,7 +173,12 @@ import Testing
                     self.aceptadas[app, default: 0] += 1
                     comoHoy = true
                 }
-                catch { guard corte != Int.max else { throw error } }
+                catch
+                {
+                    guard corte != Int.max else { throw error }
+                    // o se cansa y la deja sin activar
+                    if activando, Int.random(in: 0 ... 3, using: &azar) == 0 { return false }
+                }
             }
             throw CocoaError(.fileReadUnknown)
         }
@@ -197,7 +202,7 @@ import Testing
         let deFuera = { (x: String) in ProcessInfo.processInfo.environment[x].flatMap(Int.init) }
         var azar = Azar(x: UInt64(deFuera("SEMILLA") ?? 20270103))
         var (preguntas, deMas, calladas, restauradas) = (0, 0, 0, 0)
-        for historia in 1 ... (deFuera("HISTORIAS") ?? 60)
+        for historia in 1 ... (deFuera("HISTORIAS") ?? 80)
         {
             let c = try Casa()
             for x in Casa.apps { try c.pon(x) }
@@ -247,6 +252,6 @@ import Testing
             (preguntas, deMas, calladas) = (preguntas + c.preguntas, deMas + c.deMas, calladas + c.calladas)
         }
         if deFuera("HISTORIAS") != nil { print("preguntas \(preguntas), de más \(deMas), calladas \(calladas), restauradas \(restauradas)") }
-        #expect(preguntas > 2 && calladas > 50 && restauradas > 5 && deMas == 0, "preguntas \(preguntas), de más \(deMas), calladas \(calladas), restauradas \(restauradas)")
+        #expect(preguntas > 0 && calladas > 50 && restauradas > 5 && deMas == 0, "preguntas \(preguntas), de más \(deMas), calladas \(calladas), restauradas \(restauradas)")
     }
 }

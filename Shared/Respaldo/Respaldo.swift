@@ -924,6 +924,10 @@ extension Respaldo
             if vez == 4
             {
                 for x in cambiaron { omite(x, "no dejó de cambiar mientras se copiaba") }
+                // los que ya no están, y no se llegaron a copiar, no son algo que le falte
+                let sinCopia = Set(faltan.filter { van[$0] == nil })
+                previas.removeAll { sinCopia.contains($0.ruta) }
+                for x in sinCopia { omitidos[x] = nil }
                 break
             }
             for x in faltan.sorted(by: >)

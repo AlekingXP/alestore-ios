@@ -1382,6 +1382,32 @@ import Testing
         }
     }
     
+    /// Una activación se cortó con lo del grupo a medio poner, y la persona la dejó. Lo de hoy tiene una parte de lo suyo, y eso no es continuarlo.
+    @Test func loQueQuedoAMedioPonerNoCuentaComoDevuelto() throws
+    {
+        try self.llenar()
+        for x in ["a", "b", "c"] { try self.pon(x, "de aquel día", en: self.grupo) }
+        try self.respalda()
+        // la otra lo borró todo: la carpeta es la misma, y está vacía
+        for x in ["a", "b", "c", "numero"] { try FileManager.default.removeItem(at: self.grupo.appendingPathComponent(x)) }
+        try self.vaciar()
+        var e = self.encargo()
+        e.noEstaba = true
+        final class Apagado: @unchecked Sendable { var ya = false }
+        let (apagado, primero) = (Apagado(), self.grupo.appendingPathComponent("a"))
+        e.disco = self.disco(mover: { de, a in
+            if apagado.ya { throw CocoaError(.fileWriteUnknown) }
+            try FileManager.default.moveItem(at: de, to: a)
+            if a == primero { apagado.ya = true; throw CocoaError(.fileWriteUnknown) }
+        }, borrar: { if apagado.ya { throw CocoaError(.fileWriteUnknown) }; try FileManager.default.removeItem(at: $0) })
+        #expect(throws: (any Error).self) { try Respaldo.restaurar(e) }
+        try #require(apagado.ya && self.lee("a", en: self.grupo) != nil && self.lee("b", en: self.grupo) == nil)
+        // se quita el ayudante, y con él lo que dejó en la carpeta de la app
+        try self.vaciar()
+        e.disco = .deVerdad
+        #expect(self.falla { _ = try Respaldo.restaurar(e) }?.deOtra?.map(\.grupo) == ["group.com.ejemplo"])
+    }
+    
     /// Ese día la app no guardaba nada en el grupo: no hay nada que devolverle, y lo que tiene hoy es de la otra.
     @Test func sinNadaSuyoElGrupoSeQuedaComoEsta() throws
     {
@@ -1498,6 +1524,18 @@ import Testing
         try self.respalda("dos")
         try self.confirma("dos")
         #expect(self.deAntes.isEmpty && self.lee("group.com.ejemplo/numero", en: self.suyo) == (cambia ? "9" : "7"))
+    }
+    
+    /// En un iPhone recién pasado desde otro, la carpeta es otra y lo de dentro es lo mismo. El respaldo de antes no guarda nada que no esté en el nuevo.
+    @Test func otraCarpetaConLoMismoNoDejaUnoDeMas() throws
+    {
+        try self.llenar()
+        try self.respalda()
+        try self.confirma()
+        try self.otraCarpeta(["numero": "7"])
+        try self.respalda("dos")
+        try self.confirma("dos")
+        #expect(self.deAntes.isEmpty)
     }
     
     /// La última copia de un archivo que esta app no pudo guardar está en el respaldo de la otra. Lo de hoy viene de un respaldo sin él, así que no lo tiene todo.
@@ -1671,26 +1709,30 @@ import Testing
     
     // MARK: Lo que no se está quieto
     
-    /// Otra app reescribe un archivo en cada vuelta, y a la última ya no está o no se deja leer. Falta ese, y se dice: no es que el respaldo esté dañado.
+    /// Otra app reescribe dos archivos en cada vuelta, y a la última uno no se deja leer. Falta ese, y se dice: no es que el respaldo esté dañado. Si ya no está, no
+    /// falta nada.
     @Test(arguments: [true, false]) func unArchivoQueNoParaYDesapareceNoLoEstropea(desaparece: Bool) throws
     {
         try self.llenar()
         final class Veces: @unchecked Sendable { var n = 0 }
-        let (v, suyo) = (Veces(), self.grupo.appendingPathComponent("j-journal"))
-        try self.pon("j-journal", "0", en: self.grupo)
+        let (v, diario, otro) = (Veces(), self.grupo.appendingPathComponent("j-journal"), self.grupo.appendingPathComponent("zz"))
+        for x in [diario, otro] { try Data("0".utf8).write(to: x) }
+        // cada uno cambia mientras se copia el otro: su copia es buena, y a la vuelta siguiente ya es otro
         let disco = self.disco(copiar: { de, a in
-            if de == suyo
+            if de == diario { v.n += 1 }
+            if de == diario, v.n > 3
             {
-                v.n += 1
-                // la primera vez cada vuelta entra bien; a la tercera vuelta, no
-                if v.n > 2 { if desaparece { try? FileManager.default.removeItem(at: suyo) }; throw CocoaError(.fileReadNoPermission) }
+                if desaparece { try? FileManager.default.removeItem(at: diario) }
+                throw CocoaError(.fileReadNoPermission)
             }
             try FileManager.default.copyItem(at: de, to: a)
-            if de.lastPathComponent == "numero" || de == suyo { try? Data(String(repeating: "x", count: 30 + v.n).utf8).write(to: suyo) }
+            if de == diario || (de == otro && !(desaparece && v.n > 3)) { try Data(String(repeating: "x", count: 30 + v.n * 2 + (de == otro ? 1 : 0)).utf8).write(to: de == diario ? otro : diario) }
         })
-        let falla = self.falla { try self.respalda(disco) }
-        #expect(falla?.motivo != .danado, "\(falla?.explicacion ?? "")")
-        if let falla { #expect(falla.motivo == .incompleto && falla.conTolera && falla.omitidos.filter(\.necesario).map(\.ruta) == ["group.com.ejemplo/j-journal"]) }
+        var m: Respaldo.Manifiesto?
+        let falla = self.falla { m = try self.respalda(disco) }
+        #expect(v.n > 3)
+        if desaparece { #expect(m?.omitidos.isEmpty == true && m?.fichas.contains { $0.ruta.hasSuffix("j-journal") } == false && self.lee("group.com.ejemplo/zz", en: self.suyo) != nil, "\(falla?.explicacion ?? "") \(m?.omitidos ?? [])") }
+        else { #expect(falla?.motivo == .incompleto && falla?.conTolera == true && falla?.omitidos.filter(\.necesario).map(\.ruta) == ["group.com.ejemplo/j-journal"], "\(falla?.explicacion ?? "")") }
     }
     
     /// Otra app aparta un archivo un momento, justo cuando le toca, y lo vuelve a poner con su fecha de antes. Parece que no cambió nada, pero no se había copiado.
