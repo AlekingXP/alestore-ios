@@ -1336,10 +1336,7 @@ extension Respaldo
 
         // la carpeta de un grupo puede usarla también otra app: devolverla le quitaría lo que guardó después del respaldo
         let compartidas = Self.compartidas(e, m)
-        guard compartidas.cambiaron.isEmpty || e.gruposComoHoy else
-        {
-            throw Falla(motivo: .noVolvio, detalle: "También usa esa carpeta otra app, y hoy no está como en el respaldo: \(compartidas.cambiaron.map(\.grupo).joined(separator: ", ")).", deOtra: compartidas.cambiaron)
-        }
+        guard compartidas.cambiaron.isEmpty || e.gruposComoHoy else { throw Self.chocan(compartidas.cambiaron) }
         let quietas = Set(compartidas.siguen + compartidas.cambiaron.map(\.grupo))
 
         var omitidos = (danado?.omitidos ?? []).filter { !quietas.contains(Self.raiz(de: $0.ruta)) }
@@ -1455,6 +1452,9 @@ extension Respaldo
             return sale
         }
         let enteras = Set((m.omitidos + omitidos).map(\.ruta)).union(quietas)
+        // copiar tarda, y mientras tanto la otra app pudo escribir algo que el respaldo ya no tiene
+        let ahoraChocan = compartidas.vuelven.sorted { $0.key < $1.key }.compactMap { g, x in destinos[g].flatMap { Self.ultimoToque(g, $0) != x.toque ? Self.fechas(g, $0, e) : nil } }
+        guard ahoraChocan.isEmpty else { throw Self.chocan(ahoraChocan) }
         // se apunta antes de tocar un grupo que lo que tiene ya no continúa lo de antes: si esto se corta, más vale preguntar de más
         let cambian = e.grupos.filter { enLista.contains($0) && !enteras.contains($0) }.compactMap { g in e.destinos[g].flatMap(Self.identidad).map { (grupo: g, carpeta: $0) } }
         var registro = Self.lineas(e.respaldos)
@@ -1522,7 +1522,7 @@ extension Respaldo
             for x in cambian
             {
                 let huecos = omitidos.filter { $0.necesario && Self.esta($0.ruta, en: x.grupo) }.map { Self.resto($0.ruta, de: x.grupo) }
-                registro.devuelve(a: x.carpeta, m.lineas?[x.grupo], sin: huecos, puesta: e.noEstaba ? Self.ultimoToque(x.grupo, destinos[x.grupo]!) : nil, sobre: compartidas.vuelven[x.grupo], ahora)
+                registro.devuelve(a: x.carpeta, m.lineas?[x.grupo], sin: huecos, puesta: e.noEstaba ? Self.ultimoToque(x.grupo, destinos[x.grupo]!) : nil, sobre: compartidas.vuelven[x.grupo]?.linea, ahora)
             }
             try? Self.apuntar(registro, e.respaldos, disco)
         }
@@ -1537,16 +1537,18 @@ extension Respaldo
         return Vuelta(manifiesto: m, omitidos: omitidos + nunca + dejadas, sinSitio: sinSitio)
     }
 
-    /// Las carpetas de grupos que usa también otra app y hoy tienen algo. `siguen`: no hay nada que devolverles, porque están igual que en el respaldo, porque este no
+    /// Las carpetas de grupos que usa también otra app. `siguen`: no hay nada que devolverles, porque están igual que en el respaldo, porque este no
     /// trae nada suyo, o porque la app no estaba puesta y lo de hoy continúa lo que ella dejó: es como si no se hubiera ido. `cambiaron`: las dos partes tienen algo
-    /// que la otra no, y devolverlas quitaría lo de hoy. `vuelven`: es el respaldo el que continúa lo de hoy. Se devuelven, y nadie pierde nada.
-    private static func compartidas(_ e: Encargo, _ m: Manifiesto) -> (siguen: [String], cambiaron: [Compartida], vuelven: [String: Linea])
+    /// que la otra no, y devolverlas quitaría lo de hoy. `vuelven`: hoy no hay nada, o es el respaldo el que lo continúa. Se devuelven, y nadie pierde nada.
+    private static func compartidas(_ e: Encargo, _ m: Manifiesto) -> (siguen: [String], cambiaron: [Compartida], vuelven: [String: (linea: Linea?, toque: Int64)])
     {
-        var sale = (siguen: [String](), cambiaron: [Compartida](), vuelven: [String: Linea]())
+        var sale = (siguen: [String](), cambiaron: [Compartida](), vuelven: [String: (linea: Linea?, toque: Int64)]())
         let registro = Self.lineas(e.respaldos)
         for g in e.grupos.sorted() where e.noEstaba || e.deOtras.contains(g)
         {
-            guard let carpeta = e.destinos[g], case let hoy = Self.foto([g: carpeta]), !hoy.isEmpty else { continue }
+            guard let carpeta = e.destinos[g] else { continue }
+            let hoy = Self.foto([g: carpeta])
+            if hoy.isEmpty { sale.vuelven[g] = (nil, 0); continue }
             let suyas = m.fichas.filter { $0.clase != .carpeta && Self.esta($0.ruta, en: g) && !Self.delSistema($0.ruta) && !Self.seVuelveACrear($0.ruta) }
             func igual(_ f: Ficha) -> Bool
             {
@@ -1554,18 +1556,22 @@ extension Respaldo
                 return f.clase != .archivo || (x.bytes == f.bytes && (try? Self.resumen(carpeta.appendingPathComponent(Self.resto(f.ruta, de: g))).sha256) == f.sha256)
             }
             // un registro más viejo que el respaldo no es el de entonces
-            let (suLinea, deHoy) = (m.lineas?[g].flatMap { $0.toque <= registro.ultima ? $0 : nil }, Self.identidad(carpeta).map { registro.linea(de: $0, toque: Self.ultimoToque(g, carpeta)) })
+            let toque = Self.ultimoToque(g, carpeta)
+            let (suLinea, deHoy) = (m.lineas?[g].flatMap { $0.toque <= registro.ultima ? $0 : nil }, Self.identidad(carpeta).map { registro.linea(de: $0, toque: toque) })
             func tieneTodo(_ esta: Linea?, loDe otra: Linea?, _ rutas: some Sequence<String>) -> Bool
             {
                 guard let esta, esta.continua(otra), case let huecos = Set(esta.huecos) else { return false }
                 return huecos.isEmpty || !rutas.contains { Self.esta(Self.resto($0, de: g), enAlguna: huecos) }
             }
             if suyas.isEmpty || (e.noEstaba && tieneTodo(deHoy, loDe: suLinea, suyas.lazy.map(\.ruta))) || (suyas.count == hoy.count && suyas.allSatisfy(igual)) { sale.siguen.append(g); continue }
-            if tieneTodo(suLinea, loDe: deHoy, hoy.keys) { sale.vuelven[g] = deHoy; continue }
-            sale.cambiaron.append(Compartida(grupo: g, hoy: Self.ultimaFecha(g, carpeta), respaldo: Self.ultimaFecha(g, e.suyo.appendingPathComponent(g))))
+            if let deHoy, tieneTodo(suLinea, loDe: deHoy, hoy.keys) { sale.vuelven[g] = (deHoy, toque); continue }
+            sale.cambiaron.append(Self.fechas(g, carpeta, e))
         }
         return sale
     }
+
+    private static func fechas(_ grupo: String, _ carpeta: URL, _ e: Encargo) -> Compartida { Compartida(grupo: grupo, hoy: Self.ultimaFecha(grupo, carpeta), respaldo: Self.ultimaFecha(grupo, e.suyo.appendingPathComponent(grupo))) }
+    private static func chocan(_ x: [Compartida]) -> Falla { Falla(motivo: .noVolvio, detalle: "También usa esa carpeta otra app, y hoy no está como en el respaldo: \(x.map(\.grupo).joined(separator: ", ")).", deOtra: x) }
 }
 
 // MARK: - Traer uno de fuera

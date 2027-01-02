@@ -1322,7 +1322,19 @@ import Testing
         (esta.noEstaba, otra.noEstaba, otra.deOtras) = (true, true, ["group.com.ejemplo"])
         #expect(try Respaldo.restaurar(esta).entera && self.lee("numero", en: self.grupo) == "7")
         #expect(try Respaldo.restaurar(otra).entera && self.lee("numero", en: self.grupo) == "8" && self.lee("foto", en: self.grupo) == "de la otra")
-        // si hoy hay algo que el respaldo no tiene, ya no
+        // si mientras se copia alguien escribe en lo de hoy, eso ya no está en el respaldo. También si hoy no había nada
+        for vacia in [true, false]
+        {
+            try self.otraCarpeta()
+            if !vacia { #expect(try Respaldo.restaurar(esta).entera) }
+            otra.disco = self.disco(copiar: { [grupo] de, a in
+                try FileManager.default.copyItem(at: de, to: a)
+                try Data("justo ahora".utf8).write(to: grupo.appendingPathComponent("del widget"))
+            })
+            #expect(self.falla { _ = try Respaldo.restaurar(otra) }?.deOtra?.map(\.grupo) == ["group.com.ejemplo"] && self.lee("del widget", en: self.grupo) == "justo ahora" && self.lee("numero", en: self.grupo) == (vacia ? nil : "7"), "\(vacia)")
+        }
+        otra.disco = .deVerdad
+        // y si hoy hay algo que el respaldo no tiene, tampoco
         try self.otraCarpeta()
         #expect(try Respaldo.restaurar(esta).entera)
         self.unRato()
