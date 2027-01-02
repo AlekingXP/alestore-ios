@@ -3,6 +3,8 @@
 # La app, el certificado y los permisos son inventados: esto mira la forma de la firma, no que un iPhone la instale.
 set -uo pipefail
 AQUI=$(cd "$(dirname "$0")" && pwd)
+# la auditoría de la tienda no acepta este registro para otro commit
+echo "commit $(git -C "$AQUI" rev-parse HEAD 2>/dev/null || echo desconocido)"
 D=$(mktemp -d); cd "$D"
 FALLAS=0
 

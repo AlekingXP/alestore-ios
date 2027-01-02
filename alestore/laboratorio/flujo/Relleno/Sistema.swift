@@ -17,7 +17,18 @@ open class NSManagedObject: NSObject
 public final class NSManagedObjectContext: NSObject, @unchecked Sendable
 {
     var hasChanges: Bool { true }
-    func save() throws { if Mundo.actual.noGuarda { throw CocoaError(.fileWriteOutOfSpace) } }
+    /// Lo que se cambió aquí y todavía no está guardado: con qué se deja cada app como estaba.
+    var sinGuardar: [() -> Void] = []
+    func save() throws
+    {
+        if Mundo.actual.noGuarda { throw CocoaError(.fileWriteOutOfSpace) }
+        self.sinGuardar = []
+    }
+    func descartar()
+    {
+        self.sinGuardar.reversed().forEach { $0() }
+        self.sinGuardar = []
+    }
     func perform<T>(_ b: @escaping () throws -> T) async rethrows -> T { try b() }
     func performAndWait<T>(_ b: () throws -> T) rethrows -> T { try b() }
     func performAsync<T>(_ b: @escaping () throws -> T) async throws -> T { try b() }

@@ -28,7 +28,6 @@ final class RefreshGroup: NSObject
     // so they don't die out from under us.
     private(set) var retainedContexts = Set<NSManagedObjectContext>()
     
-    var activeTask: Task<Void, Never>?
     private let lock = NSLock()
     
     init(dbContext: NSManagedObjectContext, sharedContext: SharedPipelineContext = SharedPipelineContext())
@@ -51,10 +50,5 @@ final class RefreshGroup: NSObject
                 self.retainedContexts.insert(context)
             }
         }
-    }
-    
-    func cancel()
-    {
-        self.activeTask?.cancel()
     }
 }

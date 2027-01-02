@@ -3,7 +3,7 @@
 Las llaves y los emparejamientos los busca buscar_secretos.py.
 Uso: revisar_ipa.py AleStore.ipa
      revisar_ipa.py --beta 1 AleStore.ipa   la de pruebas, que no puede parecerse en nada a la de siempre"""
-import argparse, io, plistlib, re, struct, sys, zipfile
+import argparse, io, os, plistlib, re, struct, subprocess, sys, zipfile
 
 SONIDOS = [f"son-{n}.wav" for n in ("toque", "clic", "roce", "enciende", "apaga", "bien", "mal", *(f"gota-{k}" for k in range(5)))]
 # el ajuste para no contar el tope de apps de una cuenta gratuita. La 0.1.8 borra lo que dejó guardado, y por eso esos tres nombres sí están en el programa
@@ -113,11 +113,20 @@ def revisar(ruta, beta=""):
     return visto
 
 
+def commit():
+    """De qué código es lo que se revisa: el paquete se compila y se mira en la misma copia. La auditoría de la tienda no acepta este registro para otro."""
+    try:
+        return subprocess.run(["git", "-C", os.path.dirname(os.path.abspath(__file__)), "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
+    except (OSError, subprocess.CalledProcessError):
+        return "desconocido"
+
+
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--beta", default="", metavar="NÚMERO")
     p.add_argument("ipa")
     a = p.parse_args()
+    print("commit " + commit())
     visto = revisar(a.ipa, a.beta)
     for bien, que in visto:
         print(("bien   " if bien else "FALLA  ") + que)

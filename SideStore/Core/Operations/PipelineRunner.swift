@@ -71,7 +71,7 @@ final class PipelineRunner: Sendable
             }
         }
         debugLog("[AppManager] performSingleOperation started for: \(operation.bundleIdentifier)")
-        group.activeTask = Task.detached {
+        Task.detached {
             do {
                 debugLog("[AppManager] performSingleOperation executing task for: \(operation.bundleIdentifier)")
                 try await self.perform([operation], handler: handler, group: group)

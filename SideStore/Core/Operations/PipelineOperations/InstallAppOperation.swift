@@ -200,8 +200,14 @@ final class InstallAppOperation: BasePipelineOperation<InstallAppOperationContex
         
         // Phase 3: Post-install CoreData write — update refreshedDate
         if !isDifferentSideStore && !isSelfReinstall && !isSideBackup {
-            await backgroundContext.perform {
-                installedApp.refreshedDate = Date()
+            do {
+                try await backgroundContext.perform {
+                    installedApp.refreshedDate = Date()
+                    // ya está en el teléfono: si falla un paso de después, la lista tiene que saberlo. Una recién activada seguiría como desactivada
+                    try backgroundContext.save()
+                }
+            } catch {
+                debugLog("[InstallAppOperation] Failed to save the installed app: \(error.localizedDescription)")
             }
         }
         

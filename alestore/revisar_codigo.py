@@ -41,6 +41,7 @@ SIN_USO = ("InstalledAppsCollectionHeaderView.xib",)
 # outlets de UIKit que no están en ninguna clase nuestra
 MOTOR = ("SideStore/Core/Firma/", "Shared/Respaldo/", "SideStore/Core/Operations/AbrirPaquete.swift", "SideStore/Core/Operations/FirmaDeApps.swift", "SideStore/Core/Operations/Recorrido.swift")
 CONTRATO = "alestore/motor/Tests/FirmaPruebas/Contrato/firma.json"
+REPARTO = "SideStore/Core/Operations/PipelineExecutor.swift"
 PREGUNTAS, CONTESTA = "SideStore/Core/Operations/PipelineExecutionHandler.swift", "PipelineHandler"
 DE_UIKIT = {"view", "delegate", "dataSource", "tableView", "collectionView", "contentView", "backgroundView", "selectedBackgroundView", "accessoryView", "searchController", "navigationController", "prefetchDataSource"}
 
@@ -260,6 +261,19 @@ def preguntas(raiz):
     return [f"{CONTESTA} no tiene {x}, y la app no compila" for x in faltan]
 
 
+def reparto(raiz):
+    """Preguntar por los certificados, personalizar y cambiar el icono no corren en Linux: que se hagan solo se ve aquí."""
+    if not os.path.exists(os.path.join(raiz, REPARTO)):
+        return []
+    trozos = re.split(r"^ *case ((?:\.\w+(?:, )?)+):\n", sin_comentarios(leer(raiz, REPARTO)), flags=re.M)
+    males = []
+    for paso, hace in zip(trozos[1::2], trozos[2::2]):
+        suya = re.search(r"loggerType = (\w+)\.self", hace)
+        if not suya or not re.search(r"let step = try " + suya.group(1) + r"\(.*?\btry await step\.execute\(parentProgress: progress\)", hace, re.S):
+            males.append(f"{REPARTO}: el paso {paso} no hace su operación, y la app diría que sí")
+    return males
+
+
 REVISIONES = {
     "las acciones y los outlets de las pantallas existen": storyboards,
     "no queda nada para saltarse el tope de apps, ni fuentes de jailbreak, ni el modo que entrega el emparejamiento": prohibido,
@@ -271,6 +285,7 @@ REVISIONES = {
     "lo que tiene el motor lo usa la app": sin_llamar,
     "los códigos de diagnóstico son los del contrato, y salen todos": codigos,
     "la app contesta todas sus preguntas": preguntas,
+    "cada paso de una operación se hace": reparto,
 }
 
 
