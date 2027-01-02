@@ -175,6 +175,17 @@ private final class Servidor
         #expect(s.pedidos == ["/vieja.ipa"] && c.appVersion === vieja && m.instaladas.count == 1)
     }
     
+    /// La fuente anuncia una versión y el archivo trae otra: no es lo que la persona pidió.
+    @Test func siLaVersionNoEsLaAnunciadaNoSeInstala() async throws
+    {
+        let m = try Mundo(), s = try Servidor(), x = try s.publica(m.app("com.ejemplo.d", self.grupo), "d.ipa")
+        let suya = x.version
+        x.version = "99.0"
+        #expect(await self.porQue(m, .install(x)) == "mismatchedVersion" && self.limpio(m))
+        x.version = suya
+        try await m.hacer(.install(x))
+    }
+    
     /// AltStore bajaba bibliotecas de donde dijera el paquete. Aquí se instala lo que venía en él.
     @Test func noSeBajaNadaMasQueElPaquete() async throws
     {

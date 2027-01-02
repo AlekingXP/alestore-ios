@@ -65,7 +65,8 @@ class BaseOperation<Context: OperationContext, Result>: NSObject, AsyncOperation
                 }
             }
         }
-        if self.isCancelled {
+        // el aviso de que se canceló la barra llega por otra cola, y puede llegar tarde: se le pregunta a ella
+        if self.isCancelled || parentProgress?.isCancelled == true {
             throw OperationError.cancelled
         }
         if let error = self.context.error {

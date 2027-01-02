@@ -446,6 +446,22 @@ class ElCodigo(Carpeta):
         # contestar sí o no no es contestar sí, no o nada
         self.assertEqual(con(bien[0], bien[1].replace("Bool?", "Bool"), bien[2]), 1)
 
+    def test_el_paso_que_dice_que_si_y_no_hace_nada(self):
+        self.assertEqual(revisar_codigo.reparto(self.sitio), [])
+        with open(os.path.join(os.path.dirname(AQUI), revisar_codigo.REPARTO), encoding="utf-8") as f:
+            bueno = f.read()
+        pasos = re.findall(r"^ *case (\.[\w., ]+):\n *loggerType", bueno, re.M)
+        self.assertGreater(len(pasos), 30)
+        for paso in pasos:
+            desde = bueno.index(f"case {paso}:\n")
+            for quita, pone in ((" step.execute(parentProgress: progress)", " nada()"), ("let step = try ", "// let step = try ")):
+                i = bueno.index(quita, desde)
+                self.pon(revisar_codigo.REPARTO, bueno[:i] + pone + bueno[i + len(quita):])
+                salen = revisar_codigo.reparto(self.sitio)
+                self.assertTrue(len(salen) == 1 and f"el paso {paso} " in salen[0], (paso, quita, salen))
+        self.pon(revisar_codigo.REPARTO, bueno)
+        self.assertEqual(revisar_codigo.reparto(self.sitio), [])
+
     def test_este_repositorio_esta_bien(self):
         sale, dice = self.corre(lambda x: revisar_codigo.main(x[0]), os.path.dirname(AQUI))
         self.assertEqual(sale, 0, dice)

@@ -6,6 +6,8 @@
 #      ./simulador.sh datos      cierra la app, reinicia el simulador, y respalda, restaura, quita y pone la app como lo haría AleStore
 set -euo pipefail
 cd "$(dirname "$0")"
+# la auditoría de la tienda no acepta este registro para otro commit
+echo "commit $(git rev-parse HEAD 2>/dev/null || echo desconocido)"
 
 ./construir.sh proyecto >/dev/null
 ajuste() { sed -n 's|^[[:space:]]*'"$1"'[[:space:]]*=[[:space:]]*\([^[:space:]/]*\).*|\1|p' Ajustes.xcconfig | tail -n 1; }

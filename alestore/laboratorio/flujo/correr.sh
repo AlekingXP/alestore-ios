@@ -50,19 +50,19 @@ sed 's/Bundle\.main\.bundleIdentifier/Optional(Ayudante.abierta.id)/; s/FileMana
 # El código de la app, tal cual. Solo se le quitan los import de lo que en Linux no existe y una consulta a la base de datos.
 O=SideStore/Core/Operations
 for x in "$APP"/SideStore/Core/Firma/*.swift \
-         "$APP"/$O/{FirmaDeApps,Recorrido,AleStoreDeVerdad,AbrirPaquete,OperationContexts,OperationStepDefinition,OperationStep,AsyncOperation,AppOperation,PipelineExecutionHandler,Errors/OperationError}.swift \
+         "$APP"/$O/{PipelineRunner,PipelineExecutor,RefreshGroup,FirmaDeApps,Recorrido,AleStoreDeVerdad,AbrirPaquete,OperationContexts,OperationStepDefinition,OperationStep,AsyncOperation,AppOperation,PipelineExecutionHandler,Errors/OperationError}.swift \
          "$APP"/$O/PipelineOperations/{AnalizarPaquete,CacheApp,CacheResignedMetadata,CleanStagedApp,EmbedSigningCert,FetchProvisioningProfiles,PatchInfoPlist,PerformBackupRestore,PreflightChecks,PrepareAppExtensionBundleIDs,RefreshApp}Operation.swift \
          "$APP"/$O/PipelineOperations/{RemoveAppExtensions,RemoveBackupData,ResignApp,StageApp,StageBackupApp,UpdateAppCertificate}Operation.swift \
-         "$APP"/$O/PipelineOperations/{CacheSigningCert,CreateIpa,ExportResignedIpa,MarkAppInactive,SendApp,SwapSignedApp,UninstallApp}Operation.swift \
-         "$APP"/$O/StandaloneOperations/{ClearAppCache,DownloadApp,InjectBatchProfiles}Operation.swift "$APP"/$O/Errors/VerificationError.swift "$APP"/Shared/Extensions/OperatingSystemVersion+Comparable.swift "$APP"/Shared/Errors/{ALTLocalizedError,UserInfoValue}.swift \
+         "$APP"/$O/PipelineOperations/{CacheSigningCert,CreateIpa,ExportResignedIpa,InstallApp,MarkAppInactive,RemoveApp,SendApp,SwapSignedApp,UninstallApp,VerifyApp}Operation.swift \
+         "$APP"/$O/StandaloneOperations/{ClearAppCache,DeactivateApp,DownloadApp,InjectBatchProfiles}Operation.swift "$APP"/$O/Errors/VerificationError.swift "$APP"/Shared/Extensions/OperatingSystemVersion+Comparable.swift "$APP"/Shared/Errors/{ALTLocalizedError,UserInfoValue}.swift \
          "$APP"/Shared/Extensions/{FileManager+SharedDirectories,GruposDeRespaldo}.swift "$APP"/Shared/Respaldo/Respaldo.swift "$APP"/AltStore/Core/Extensions/FileManager+Backups.swift \
          "$APP"/SideStore/Core/Logging/{OperationLogging,SideStoreLogging}.swift \
          "$APP"/SideStore/Utils/{iostreams/AbstractClassError,concurrency/TaskChainCoalescer,common/AppBundleFingerprint}.swift \
-         "$APP"/AltStore/Core/{Types/AsyncManaged,Types/Managed,Protocols/AppProtocol}.swift \
+         "$APP"/AltStore/Core/{Types/{ALTAppPermissions,AsyncManaged,Managed},Protocols/AppProtocol,Extensions/{Regex+Permissions,URL+Normalized}}.swift \
          "$APP"/SideStore/Utils/dignostics/errors/ErrorProcessing.swift "$APP"/SideStore/Views/MyApps/TextosDeRespaldo.swift "$APP"/AltStore/Types/ImportedAccount.swift \
          "$APP"/alestore/motor/Tests/FirmaPruebas/{Taller,Inventos}.swift; do
   [ -f "$x" ] || { echo "no está $x"; continue; }
-  sed -E 's/^(@preconcurrency |@testable )?import (UIKit|CoreData|Network|Nuke|Firma|Minimuxer)$/import Foundation/; s/^import CryptoKit$/import Crypto/' "$x" > "paquete/Sources/SideStore/$(basename "$x")"
+  sed -E 's/^(@preconcurrency |@testable )?import (UIKit|CoreData|Network|Nuke|Firma|Minimuxer|UserNotifications)$/import Foundation/; s/^import CryptoKit$/import Crypto/' "$x" > "paquete/Sources/SideStore/$(basename "$x")"
 done
 # cómo se reconoce AleStore a sí misma
 { echo 'import Foundation'; sed -n '/^public extension String {/,$p' "$APP/Shared/Extensions/Bundle+AltStore.swift"; } > paquete/Sources/SideStore/IdDeAleStore.swift
@@ -76,7 +76,19 @@ awk '/private func getPreferredBundleID\(/ { print "    private func getPreferre
      /private func provisionAndFetchProfile\(/ { salta = 0 }
      !salta' "$F" > f.swift && mv f.swift "$F"
 grep -q identificadorDeAntes "$F"
-cp "$AQUI"/Relleno/{App,Archivos,Errores,Sistema,Portal,Telefono,Mundo,LlavesALaVista}.swift paquete/Sources/SideStore/
+# Dónde avisan al mundo de mentira los que reparten los pasos: antes y después de cada uno, lo descargado antes de mirarlo, y lo firmado, que revisa también la
+# tienda. Si uno de esos sitios cambia, aquí se nota: no se corre una prueba que ya no mira nada.
+mete() { grep -q "$2" "paquete/Sources/SideStore/$1" || { echo "correr.sh: en $1 ya no está «$2»" >&2; exit 1; }; sed -i "s#$2#$3#" "paquete/Sources/SideStore/$1"; }
+E=PipelineExecutor.swift
+mete $E '^            try await self\.executeStep($' '            try await Mundo.actual.antesDelPaso(step, context); defer { Mundo.actual.despuesDelPaso() }; return &'
+mete $E '^            operationProgress?\.step = title$' '&; Mundo.actual.dichos.append(title)'
+mete $E '^                context\.targetAppBundle = downloadedAppBundle$' '&; try Mundo.actual.apuntarDescarga(appOperation, context)'
+mete $E '^                context\.resignedAppBundle = resignedAppBundle$' '&; try Mundo.actual.segundaOpinion(context)'
+# en Linux ese texto no se puede poner: es el que avisa a la pantalla
+mete $E '^            self\.localizedAdditionalDescription = newValue$' ''
+mete Recorrido.swift '(3, 2\.0)' '(3, 0.01)'
+sed -Ei 's/#keyPath\(([A-Za-z.]+)\)/"\1"/' paquete/Sources/SideStore/InstallAppOperation.swift
+cp "$AQUI"/Relleno/{App,Archivos,Ejecutor,Errores,Sistema,Portal,Telefono,Mundo,LlavesALaVista}.swift paquete/Sources/SideStore/
 cp -R "$APP/alestore/motor/Tests/FirmaPruebas/Muestras" paquete/Sources/SideStore/
 cp "$AQUI"/Pruebas/*.swift paquete/Tests/Flujo/
 

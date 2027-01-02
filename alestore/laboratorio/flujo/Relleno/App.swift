@@ -73,7 +73,6 @@ public enum AppConstants
     enum Sources { static let aleStoreOwnDownloadsPrefix = "https://github.com/AlekingXP/alestore-ios/releases/download/" }
 }
 public enum CertificateStatus: Equatable, Sendable { case valid(isCrossSigned: Bool), revoked, expired }
-enum PermissionReviewMode { case none, all, added }
 enum OperationsLoggingControl { static func isLoggingEnabled(for: Any.Type) -> Bool { false } }
 func getOperationsLogTag(level: String) -> String { "" }
 
@@ -112,6 +111,7 @@ final class DatabaseManager: @unchecked Sendable
     struct Contenedor { func performBackgroundTask<T>(_ b: @escaping (NSManagedObjectContext) throws -> T) async rethrows -> T { try b(NSManagedObjectContext()) } }
     static let shared = DatabaseManager()
     let persistentContainer = Contenedor()
+    let viewContext = NSManagedObjectContext()
 }
 
 final class AppManager: @unchecked Sendable
@@ -169,6 +169,8 @@ extension NSError { func withLocalizedFailure(_ x: String) -> NSError { NSError(
 final class CellularRefreshManager: @unchecked Sendable
 {
     static let shared = CellularRefreshManager()
+    /// Con datos móviles, varias renovaciones a la vez mandan sus perfiles juntos.
+    var isCellularMode = false
     func turnOffDataIfNeeded() async {}
     func turnOnDataIfNeeded() async {}
 }
@@ -189,19 +191,19 @@ func sendIpaAfc(_ id: String, _ ipa: Data) async throws { try Mundo.actual.telef
 // MARK: - Lo que la app guarda de cada app instalada
 
 public class ReleaseTrack: NSManagedObject {}
-public enum ALTAppPermissionType: String { case unknown, entitlement, privacy; var localizedName: String? { nil } }
 public protocol ALTAppPermission: Hashable { var rawValue: String { get }; var type: ALTAppPermissionType { get }; var localizedName: String? { get } }
 public class AppVersion: NSManagedObject
 {
     public var app: StoreApp?
     public var (appBundleID, version, downloadURL) = ("", "", URL(fileURLWithPath: "/"))
+    var buildVersion: String?
     /// Lo que dice la fuente del archivo.
     public var (sha256, size): (String?, Int64) = (nil, 0)
     var (minOSVersion, maxOSVersion): (OperatingSystemVersion?, OperatingSystemVersion?)
     var releaseTrack: ReleaseTrack?
     var localizedVersion: String { self.version }
 }
-public class StoreApp: NSManagedObject { static let altstoreAppID = Bundle.Info.appbundleIdentifier; public var (name, bundleIdentifier) = ("", ""); public var latestAvailableVersion: AppVersion?; var latestSupportedVersion: AppVersion?; var installedApp: InstalledApp? }
+public class StoreApp: NSManagedObject { static let altstoreAppID = Bundle.Info.appbundleIdentifier; public var (name, bundleIdentifier) = ("", ""); public var latestAvailableVersion: AppVersion?; var latestSupportedVersion: AppVersion?; var installedApp: InstalledApp?; var (source, permissions): (Source?, [AppPermission]) = (nil, []) }
 enum AppsApuntadas
 {
     enum Puesto: Equatable { case nadie, laApp, elAyudante }
@@ -240,6 +242,7 @@ extension InstalledAppProtocol
 public class InstalledExtension: NSManagedObject, InstalledAppProtocol
 {
     public var (bundleIdentifier, resignedBundleIdentifier) = ("", "")
+    var customBundleIdentifier: String?
     var expirationDate = Date.distantPast
     func update(provisioningProfile x: ALTProvisioningProfile) { self.expirationDate = x.expirationDate }
 }
@@ -255,7 +258,8 @@ public class InstalledApp: NSManagedObject, InstalledAppProtocol
     public var (version, hasUpdate) = ("", false)
     var localizedVersion: String { self.version }
     public var team: ALTTeam?
-    var expirationDate = Date.distantPast
+    var releaseTrack: ReleaseTrack?
+    var (expirationDate, refreshedDate) = (Date.distantPast, Date.distantPast)
     
     public var fileURL: URL { Self.payloadURL(forSignature: self.appBundleFingerprint ?? "") }
     public var alternateIconURL: URL { self.directoryURL.appendingPathComponent("icono.png") }
@@ -273,18 +277,10 @@ public class InstalledApp: NSManagedObject, InstalledAppProtocol
     class func installedAppUTI(forBundleIdentifier x: String) -> String { "io.altstore.Installed." + x }
 }
 
-// MARK: - Los pasos que no firman: aquí solo están sus nombres
+// MARK: - Lo que no es un paso de ninguna operación: aquí solo están sus nombres
 
-final class DeactivateAppOperation {}
-final class InstallAppOperation {}
-final class ChangeAppIconOperation {}
-final class RemoveAppOperation {}
-final class UserCustomizationOperation {}
-final class VerifyAppOperation {}
-final class VerifyCertificateOperation {}
 final class SignInOperation {}
 final class BackgroundRefreshAppsOperation {}
 final class EnableJITOperation {}
 final class SyncAppIDsOperation {}
 final class FetchSourceOperation {}
-final class ScheduleExpirationWarningNotificationOperation {}

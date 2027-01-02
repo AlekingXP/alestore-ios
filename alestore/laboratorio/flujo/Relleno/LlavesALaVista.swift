@@ -53,6 +53,7 @@ extension Mundo
         let ipa = c.temporaryDirectory.appendingPathComponent("App.ipa")
         try FileManager.default.moveItem(at: FileManager.default.zipAppBundle(at: op.app.url!, compressionLevel: .none), to: ipa)
         if self.version?.sha256 == "la suya" { self.version?.sha256 = Firma.sha256(ipa.path)!.hex }
+        if let x = self.version, x.version.isEmpty { x.version = c.targetAppBundle!.version }
         (c.ipaURL, c.appVersion) = (ipa, self.version)
     }
     

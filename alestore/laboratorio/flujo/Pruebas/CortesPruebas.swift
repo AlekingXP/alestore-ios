@@ -104,6 +104,67 @@ import Testing
         #expect(m.telefono.todo(self.id) == datos)
     }
     
+    /// Con la app ya en el teléfono, un fallo al guardar algo no la saca de la lista. Y si no llegó a entrar, no aparece.
+    @Test func laQueYaEntroSeQuedaEnLaLista() async throws
+    {
+        for (paso, esta) in [(PipelineStep.installApp, false), (.cacheSigningCert, true), (.cleanStagedApp, true)]
+        {
+            let m = try Mundo()
+            m.antesDe = { x, _, _ in if x == paso { throw Self.corte } }
+            #expect(await self.codigo(m, .install(try m.app("com.ejemplo.d", [:]))) != nil)
+            #expect(m.instaladas.map(\.resignedBundleIdentifier) == (esta ? [self.id] : []) && (m.telefono.apps[self.id] != nil) == esta, "\(paso)")
+        }
+    }
+    
+    // MARK: Cancelar de verdad
+    
+    /// Por dónde se cancela: la tarea entera, o la barra de la app, que es lo que toca el botón de «Mis apps».
+    private enum Freno { case tarea, barra }
+    private final class Vista: @unchecked Sendable { var (tarea, pasos): (Task<Void, Error>?, [PipelineStep]) = (nil, []) }
+    
+    @Test func cancelarLaTareaEnCadaPaso() async throws { try await self.cancelarEnCadaPaso(.tarea) }
+    @Test func cancelarConElBotonEnCadaPaso() async throws { try await self.cancelarEnCadaPaso(.barra) }
+    
+    /// Antes de que entre el ayudante se detiene ahí mismo, sin tocar el teléfono. Después no se queda a medias: termina, o lo deshace, y la app acaba puesta.
+    private func cancelarEnCadaPaso(_ freno: Freno) async throws
+    {
+        for cual in AppOperation.Prueba.allCases
+        {
+            let pasos = PipelineStepDefinition.steps(for: cual.op(InstalledApp())).map(\.step)
+            let m = try Mundo(), app = try await self.puesta(m)
+            if cual == .restaurar { try await m.hacer(.backup(app)) }
+            let datos = m.telefono.todo(self.id), toca = pasos.firstIndex { [.sendApp, .refreshApp].contains($0) }!
+            for n in pasos.indices
+            {
+                let (paso, vez, v) = (pasos[n], pasos[...n].filter { $0 == pasos[n] }.count, Vista())
+                let entraElAyudante = pasos.firstIndex(of: .useBackupApp) ?? pasos.endIndex, intentos = m.telefono.intentos
+                m.antesDe = { x, van, _ in
+                    v.pasos.append(x)
+                    guard x == paso, van == vez else { return }
+                    while v.tarea == nil { await Task.yield() }
+                    if freno == .tarea { v.tarea!.cancel() } else { m.encargado.progress(for: cual.op(app))!.cancel() }
+                }
+                v.tarea = Task { try await m.hacer(cual.op(app)) }
+                let salio = await v.tarea!.result, donde = "\(cual), \(freno), paso \(n) \(paso): \(salio), \(v.pasos.dropFirst(n))"
+                if n < entraElAyudante, n + 1 < pasos.count
+                {
+                    #expect(throws: CancellationError.self, "\(donde)") { try salio.get() }
+                    #expect(v.pasos.count == n + 1 && (n >= toca || m.telefono.intentos == intentos), "\(donde)")
+                }
+                if n >= entraElAyudante, freno == .tarea
+                {
+                    #expect(throws: Never.self, "\(donde)") { try salio.get() }
+                    #expect(v.pasos == pasos, "\(donde)")
+                }
+                #expect(throws: Never.self, "\(donde)") { try m.telefono.abrir(self.id) }
+                #expect(!m.telefono.esElAyudante(self.id) && app.isActive && UserDefaults.standard.ayudantesPuestos.isEmpty, "\(donde)")
+                #expect(m.telefono.todo(self.id) == datos && m.temporales.isEmpty, "\(donde)")
+                m.antesDe = { _, _, _ in }
+                if cual == .restaurar, !Respaldo.existe(m.respaldo(self.id)) { try await m.hacer(.backup(app)) }
+            }
+        }
+    }
+    
     /// Si la app ni siquiera se puede volver a firmar, se sabe antes de tocar el teléfono: no se manda nada.
     @Test func siLaAppNoSePuedeFirmarElAyudanteNiEntra() async throws
     {
