@@ -146,7 +146,7 @@ import Testing
                 if tapa { self.escrito[de]?.subtract(self.lee(x)) }
                 let que = Data((tapa ? [] : self.lee(x)).union([self.numero]).sorted().map(String.init).joined(separator: " ").utf8)
                 self.escrito[de, default: []].insert(self.numero)
-                if archivo == "mudada/x", x == compartido, !self.fm.fileExists(atPath: x.path)
+                if archivo == "mudada/x", x == compartido, !self.fm.fileExists(atPath: x.deletingLastPathComponent().path)
                 {
                     // una carpeta suya que se muda entera, con archivos de hace meses
                     let fuera = self.datos(app).appendingPathComponent("Documents/mudanza")
@@ -217,7 +217,7 @@ import Testing
         func restaura(_ app: String, vacia: Bool, elige: Bool, acepta: Bool, deja: Bool = false, terco: URL? = nil, _ azar: inout Azar) throws -> Fin
         {
             let suyo = self.respaldos.appendingPathComponent(app), trae = self.contenido(suyo)
-            var (comoHoy, tolera) = (false, false)
+            var (comoHoy, tolera, cortada) = (false, false, false)
             for vez in 1 ... 30
             {
                 let corte = deja || (vez < 6 && Int.random(in: 0 ... 3, using: &azar) == 0) ? Int.random(in: 0 ... 30, using: &azar) : Int.max
@@ -230,6 +230,8 @@ import Testing
                 defer
                 {
                     if quedan.n < 0 { self.todoNormal = false }
+                    // de lo que se cortó ya no se sabe de dónde viene: cada app que lo comparte puede guardar uno más
+                    if quedan.n < 0, !cortada { cortada = true; Self.apps.forEach(self.motivo) }
                     // se va con su permiso solo lo que ya no está en ningún respaldo
                     if elige
                     {
@@ -272,7 +274,7 @@ import Testing
                     guard acepta else { return .no }
                     comoHoy = true
                 }
-                catch let f as Respaldo.Falla where f.conTolera && terco != nil && !tolera
+                catch let f as Respaldo.Falla where f.conTolera && !tolera && quedan.n >= 0
                 {
                     (tolera, self.todoNormal) = (true, false)
                 }
@@ -365,7 +367,7 @@ import Testing
             case 18 where seUsa || !puesta:
                 // con la app puesta o sin ella. El día que elige tiene que seguir entero hasta que vuelva
                 guard let cual = Respaldo.deAntes(self.respaldos, app: app).map(\.sitio).randomElement(using: &azar) else { return nil }
-                self.pedidos[app, default: []].append(self.contenido(cual))
+                if case let suyo = self.contenido(cual), self.pedidos[app]?.contains(suyo) != true { self.pedidos[app, default: []].append(suyo) }
                 let seCambio = try Respaldo.intercambiar(self.respaldos, app: app, con: cual)
                 self.motivo(app)
                 self.todoNormal = false
