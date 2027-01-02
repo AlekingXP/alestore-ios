@@ -173,14 +173,17 @@ extension Firma
         /// ¿Hizo la llave de este certificado esta firma? Solo RSA, que es lo que Apple da para apps de iPhone.
         fileprivate func hizo(_ sello: Data, de mensaje: Data, conSHA1: Bool = false) -> Bool
         {
+            // la llave, sin su envoltorio
+            guard let r = Der.leer(self.clave, 0 ..< self.clave.count), let partes = Der.hijos(self.clave, r.dentro), partes.count == 2, partes[1].marca == 3, partes[1].dentro.count > 1 else { return false }
             #if canImport(CryptoKit)
-            // Security pide la llave sin su envoltorio
-            guard let r = Der.leer(self.clave, 0 ..< self.clave.count), let partes = Der.hijos(self.clave, r.dentro), partes.count == 2, partes[1].marca == 3, partes[1].dentro.count > 1,
-                  let llave = SecKeyCreateWithData(Data(self.clave[partes[1].dentro].dropFirst()) as CFData, [kSecAttrKeyType: kSecAttrKeyTypeRSA, kSecAttrKeyClass: kSecAttrKeyClassPublic] as CFDictionary, nil)
+            guard let llave = SecKeyCreateWithData(Data(self.clave[partes[1].dentro].dropFirst()) as CFData, [kSecAttrKeyType: kSecAttrKeyTypeRSA, kSecAttrKeyClass: kSecAttrKeyClassPublic] as CFDictionary, nil)
             else { return false }
             return SecKeyVerifySignature(llave, conSHA1 ? .rsaSignatureMessagePKCS1v15SHA1 : .rsaSignatureMessagePKCS1v15SHA256, mensaje as CFData, sello as CFData, nil)
             #else
-            guard let llave = try? _RSA.Signing.PublicKey(derRepresentation: self.clave) else { return false }
+            // con una llave que no entiende, swift-crypto suelta dos veces la misma memoria y tumba el programa: se le dan ya sus dos números
+            guard let suya = Der.leer(self.clave, partes[1].dentro.dropFirst()), let numeros = Der.hijos(self.clave, suya.dentro), numeros.map(\.marca) == [2, 2],
+                  let llave = try? _RSA.Signing.PublicKey(n: Data(self.clave[numeros[0].dentro]), e: Data(self.clave[numeros[1].dentro])), llave.keySizeInBits >= 2048
+            else { return false }
             let suyo = _RSA.Signing.RSASignature(rawRepresentation: sello)
             return conSHA1 ? llave.isValidSignature(suyo, for: Insecure.SHA1.hash(data: mensaje), padding: .insecurePKCS1v1_5) : llave.isValidSignature(suyo, for: SHA256.hash(data: mensaje), padding: .insecurePKCS1v1_5)
             #endif

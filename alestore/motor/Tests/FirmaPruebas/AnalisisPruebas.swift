@@ -88,6 +88,7 @@ private func lista(_ x: [String: Any]) -> Data { try! PropertyListSerialization.
         try casos("cifrada", "IPA-007") { try self.extension_($0, widget, .init(clase: 2, cifrado: true)) }
         try casos("del simulador", "IPA-011") { try self.extension_($0, widget, .init(clase: 2, plataforma: 7)) }
         try casos("ajena", "IPA-002") { try self.extension_($0, widget, id: "com.otra.widget") }
+        try casos("igual que otra", "IPA-018") { try self.extension_($0, "PlugIns/V.appex") }
         try casos("con un hueco", "IPA-013") { try self.extension_($0, widget, id: "com.prueba.app.${NOMBRE}") }
         try casos("sin programa", "IPA-006") { try FileManager.default.removeItem(at: $0.appendingPathComponent(widget + "/W")) }
         try casos("sin lista", "IPA-006") { try escribe($0, widget + "/Info.plist", Data("nada".utf8)) }

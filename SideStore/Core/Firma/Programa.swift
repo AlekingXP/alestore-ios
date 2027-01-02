@@ -89,31 +89,38 @@ extension Firma
         init?(_ datos: Data, comprobar: Bool, resumir: Bool = true)
         {
             guard let trozos = Self.arquitecturas(datos) else { return nil }
-            var suma = SHA256()
+            var (suma, sinFirma) = (SHA256(), false)
             for t in trozos
             {
                 guard let m = Macho(datos, t) else { return nil }
                 self.cabeceras.append(m.cabecera)
                 if resumir { m.sumarSecciones(a: &suma) }
-                guard let firma = m.firma else { continue }
+                guard let firma = m.firma else { sinFirma = true; continue }
+                // cada lector se quedaría con una distinta
+                if m.variasFirmas { self.alterar("trae dos firmas en su cabecera") }
                 self.leer(firma, de: datos, t, comprobar: comprobar)
             }
+            if self.firmado, sinFirma { self.alterar("una de sus arquitecturas no lleva firma") }
+            if !comprobar { self.alterado = nil }
             if resumir { self.contenido = suma.finalize().hex }
         }
         
         /// La cabecera con que lo abre un iPhone. Nada si no trae código para uno.
         var delIphone: Cabecera? { self.cabeceras.first { $0.cpu == "arm64" } ?? self.cabeceras.first { $0.cpu == "arm64e" } }
         
+        /// Se queda el primer porqué: lo demás suele venir de lo mismo.
+        private mutating func alterar(_ porque: String?) { self.alterado = self.alterado ?? porque }
+        
         private mutating func leer(_ firma: Range<Int>, de datos: Data, _ trozo: Range<Int>, comprobar: Bool)
         {
-            guard let piezas = Self.piezas(datos, firma) else { return }
+            self.firmado = true
+            let piezas = Self.piezas(datos, firma) ?? [:]
             // el directorio que iOS prefiere: el de resumen más fuerte
             let directorios = piezas.filter { $0.key == 0 || (0x1000...0x1004).contains($0.key) }.sorted { $0.key < $1.key }.compactMap { Directorio($0.value) }
-            guard let cd = directorios.max(by: { $0.fuerza < $1.fuerza }) else { return }
+            guard let cd = directorios.max(by: { $0.fuerza < $1.fuerza }) else { self.alterar("los largos de la firma no cuadran"); return }
             let mensaje = piezas[0x10000].flatMap { $0.count > 8 && $0.u32(0, grande: true) == 0xfade_0b01 ? Mensaje(Data($0.dropFirst(8))) : nil }
-            let primera = !self.firmado
-            self.firmado = true
-            self.sellos.append((cd.tipo, cd.casilla(1), cd.casilla(3)))
+            // una para un iOS viejo lleva dos directorios, y cada iPhone mira el suyo: lo que digan los dos tiene que cuadrar
+            self.sellos += directorios.map { ($0.tipo, $0.casilla(1), $0.casilla(3)) }
             
             if comprobar
             {
@@ -123,15 +130,24 @@ extension Firma
                 {
                     porque = mensaje.map { $0.porQueNo(principal: piezas[0] ?? Data(), huellas: directorios.map(\.huella)) } ?? "el mensaje firmado no se puede leer"
                 }
-                self.alterado = self.alterado ?? porque
+                self.alterar(porque)
                 // los permisos y los requisitos van dentro de la firma: si su resumen no cuadra, los cambiaron después
                 for (casilla, nombre) in [(2, "Requirements"), (5, "Entitlements"), (7, "EntitlementsDer")]
                 {
-                    if directorios.contains(where: { d in piezas[UInt32(casilla)].map(d.resumir) != d.casilla(casilla) }) { self.casillasRotas.append(nombre) }
+                    if directorios.contains(where: { d in piezas[UInt32(casilla)].map(d.resumir) != d.casilla(casilla) }), !self.casillasRotas.contains(nombre) { self.casillasRotas.append(nombre) }
                 }
             }
-            guard primera else { return }
             
+            let permisos = piezas[5].flatMap { $0.count > 8 ? Valor.diccionario(plist: Data($0.dropFirst(8))) : [:] }, enDer = piezas[7].flatMap { Firma.permisos(der: Data($0.dropFirst(8))) }
+            let derIgual = enDer != nil && enDer?.permisos == permisos
+            if !self.cdhash.isEmpty
+            {
+                // lo que se dice del programa sale de la primera. Un iPhone elige la suya: si las demás no llevan lo mismo, lo dicho no vale
+                if permisos != self.permisos { self.alterar("sus arquitecturas llevan permisos distintos") }
+                else if mensaje?.firmante?.der != self.certificado?.der || cd.equipo != self.equipo || (cd.banderas & 0x2 != 0) != self.local { self.alterar("sus arquitecturas no las firmó el mismo") }
+                (self.der, self.derIgual) = (self.der && piezas[7] != nil, self.derIgual && derIgual)
+                return
+            }
             self.identificador = cd.identificador
             self.equipo = cd.equipo
             self.version = cd.version
@@ -139,20 +155,9 @@ extension Firma
             self.local = cd.banderas & 0x2 != 0
             self.principal = cd.segmento & 0x1 != 0
             self.cdhash = cd.huella.hex
-            if let x = piezas[5]
-            {
-                self.permisos = x.count > 8 ? Valor.diccionario(plist: Data(x.dropFirst(8))) : [:]
-                self.permisosPeligrosos = self.permisos == nil && !Valor.sana(Data(x.dropFirst(8)))
-            }
-            if let x = piezas[7]
-            {
-                self.der = true
-                if let y = Firma.permisos(der: Data(x.dropFirst(8)))
-                {
-                    self.derFormato = y.formato
-                    self.derIgual = y.permisos == self.permisos
-                }
-            }
+            self.permisos = permisos
+            self.permisosPeligrosos = permisos == nil && piezas[5].map { !Valor.sana(Data($0.dropFirst(8))) } ?? false
+            (self.der, self.derIgual, self.derFormato) = (piezas[7] != nil, derIgual, enDer?.formato ?? "")
             self.certificado = mensaje?.firmante
         }
     }
@@ -215,7 +220,7 @@ private extension Firma.Programa
         return zip(enOrden, enOrden.dropFirst()).contains { $1.lowerBound < $0.upperBound } ? nil : salen
     }
     
-    /// Las piezas de una firma, por su casilla.
+    /// Las piezas de una firma, por su casilla. Con una repetida no vale: cada lector se quedaría con una distinta.
     static func piezas(_ d: Data, _ firma: Range<Int>) -> [UInt32: Data]?
     {
         let a = firma.lowerBound
@@ -227,7 +232,7 @@ private extension Firma.Programa
                   let largo = d.u32(a + Int(en) + 4, grande: true), largo >= 8, Int(en) + Int(largo) <= Int(total)
             else { return nil }
             let i = d.startIndex + a + Int(en)
-            salen[casilla] = Data(d[i ..< i + Int(largo)])
+            guard salen.updateValue(Data(d[i ..< i + Int(largo)]), forKey: casilla) == nil else { return nil }
         }
         return salen
     }
@@ -303,6 +308,7 @@ private extension Firma.Programa
     {
         private(set) var cabecera: Cabecera
         private(set) var firma: Range<Int>?
+        private(set) var variasFirmas = false
         private let datos: Data
         private let trozo: Range<Int>
         private var secciones: [(nombres: Range<Int>, desde: Int, largo: Int)] = []
@@ -334,6 +340,7 @@ private extension Firma.Programa
                 guard let orden = d.u32(en), let largo = d.u32(en + 4), largo >= 8, en + Int(largo) <= trozo.upperBound else { break }
                 if orden == 0x1d, let x = d.u32(en + 8), let n = d.u32(en + 12), a + Int(x) + Int(n) <= trozo.upperBound
                 {
+                    self.variasFirmas = self.firma != nil
                     self.firma = a + Int(x) ..< a + Int(x) + Int(n)
                 }
                 else if orden == 0x21 || orden == 0x2c, largo >= 20 { self.cabecera.cifrado = self.cabecera.cifrado || d.u32(en + 16) != 0 }
@@ -400,44 +407,89 @@ extension Firma.Programa
         guard let trozos = Self.arquitecturas(d) else { return "no es un programa de iPhone" }
         // los sitios van escritos en 32 bits, y la firma va detrás de todo
         if d.count > 0xf000_0000 { return "mide más de lo que cabe en un programa" }
-        for t in trozos
-        {
-            let a = t.lowerBound, de64 = d.u32(a) == 0xfeed_facf
-            guard let cuantas = d.u32(a + 16), let ocupan = d.u32(a + 20) else { return "está cortado" }
-            let (primera, fin) = (a + (de64 ? 32 : 28), a + (de64 ? 32 : 28) + Int(ocupan))
-            guard fin <= t.upperBound, Int(cuantas) * 8 <= Int(ocupan) else { return "su cabecera no cuadra" }
-            
-            var (en, ultimo, firma, codigo): (Int, Range<Int>?, Range<Int>?, Int) = (primera, nil, nil, t.count)
-            for _ in 0 ..< cuantas
-            {
-                guard let orden = d.u32(en), let largo = d.u32(en + 4), largo >= 8, en + Int(largo) <= fin else { return "su cabecera no cuadra" }
-                if orden == 0x19 || orden == 0x1
-                {
-                    let (cabeza, paso, grande) = orden == 0x19 ? (72, 80, true) : (56, 68, false)
-                    guard Int(largo) >= cabeza, let secciones = d.u32(en + (grande ? 64 : 48)), Int(secciones) * paso + cabeza <= Int(largo),
-                          let desde = grande ? d.u64(en + 40) : d.u32(en + 32).map(UInt64.init), let ocupa = grande ? d.u64(en + 48) : d.u32(en + 36).map(UInt64.init),
-                          desde <= t.count, ocupa <= UInt64(t.count) - desde
-                    else { return "una de sus partes se sale del archivo" }
-                    if d.palabra(en + 8, tope: 16) == "__LINKEDIT" { ultimo = Int(desde) ..< Int(desde + ocupa) }
-                    for i in 0 ..< Int(secciones)
-                    {
-                        let suya = Int(d.u32(en + cabeza + i * paso + (grande ? 48 : 40)) ?? 0)
-                        if suya > 0 { codigo = min(codigo, suya) }
-                    }
-                }
-                else if orden == 0x1d
-                {
-                    guard largo >= 16, let desde = d.u32(en + 8), let ocupa = d.u32(en + 12), Int(desde) + Int(ocupa) <= t.count else { return "su firma se sale del archivo" }
-                    firma = Int(desde) ..< Int(desde) + Int(ocupa)
-                }
-                en += Int(largo)
-            }
-            if let firma, let ultimo, firma.lowerBound < ultimo.lowerBound || firma.upperBound > ultimo.upperBound { return "su firma no está donde debe" }
-            // lo que se firma acaba donde empieza la firma, o donde acaba lo último que trae: ahí tiene que caber al menos la cabecera
-            if firma?.lowerBound ?? ultimo?.upperBound ?? t.count < fin - a { return "su firma no está donde debe" }
-            if firma == nil, fin - a + 16 > codigo { return "en su cabecera no queda sitio para la firma" }
-}
+        // detrás de la última no hay dónde guardarlos: la firma de cada una la alarga
+        if d.u32(0, grande: true) == 0xcafe_babe, d.dropFirst(trozos.map(\.upperBound).max() ?? 0).contains(where: { $0 != 0 }) { return "trae datos detrás de su última arquitectura" }
+        do { for t in trozos { _ = try Self.sitio(d, t) } } catch { return error.dice }
         return nil
+    }
+    
+    /// El programa como hay que dárselo al firmador, que corta donde acaba __LINKEDIT o donde empieza la firma vieja. Algunos llevan su contenido pegado detrás:
+    /// __LINKEDIT se estira hasta cubrirlo, y la firma nueva va después.
+    static func conLoDeDetras(_ d: Data) -> Data
+    {
+        var sale = d
+        func pon(_ x: Int, _ en: Int, _ bytes: Int) { for i in 0 ..< bytes { sale[sale.startIndex + en + i] = UInt8(truncatingIfNeeded: x >> (8 * i)) } }
+        for t in Self.arquitecturas(d) ?? []
+        {
+            guard let s = try? Self.sitio(d, t), s.llevaDetras else { continue }
+            if let (en, grande, desde) = s.ultimo
+            {
+                let suyo = t.count - desde
+                pon(suyo, en + (grande ? 48 : 36), grande ? 8 : 4)
+                pon((suyo + 0x3fff) / 0x4000 * 0x4000, en + (grande ? 32 : 28), grande ? 8 : 4)
+            }
+            if let en = s.firma
+            {
+                pon(t.count, en + 8, 4)
+                pon(0, en + 12, 4)
+            }
+        }
+        return sale
+    }
+    
+    private struct NoSeFirma: Error { let dice: String }
+    
+    /// Dónde están en la cabecera las dos órdenes que cambian al firmar, y si detrás de lo que nombran hay algo de la app.
+    private struct Sitio
+    {
+        var ultimo: (en: Int, grande: Bool, desde: Int)?
+        var firma: Int?
+        var llevaDetras = false
+    }
+    
+    private static func sitio(_ d: Data, _ t: Range<Int>) throws(NoSeFirma) -> Sitio
+    {
+        func no(_ x: String) -> NoSeFirma { NoSeFirma(dice: x) }
+        let a = t.lowerBound, de64 = d.u32(a) == 0xfeed_facf
+        guard let cuantas = d.u32(a + 16), let ocupan = d.u32(a + 20) else { throw no("está cortado") }
+        let (primera, fin) = (a + (de64 ? 32 : 28), a + (de64 ? 32 : 28) + Int(ocupan))
+        guard fin <= t.upperBound, Int(cuantas) * 8 <= Int(ocupan) else { throw no("su cabecera no cuadra") }
+        
+        var (sale, en, ultimo, firma, codigo): (Sitio, Int, Range<Int>?, Range<Int>?, Int) = (Sitio(), primera, nil, nil, t.count)
+        for _ in 0 ..< cuantas
+        {
+            guard let orden = d.u32(en), let largo = d.u32(en + 4), largo >= 8, en + Int(largo) <= fin else { throw no("su cabecera no cuadra") }
+            if orden == 0x19 || orden == 0x1
+            {
+                let (cabeza, paso, grande) = orden == 0x19 ? (72, 80, true) : (56, 68, false)
+                guard Int(largo) >= cabeza, let secciones = d.u32(en + (grande ? 64 : 48)), Int(secciones) * paso + cabeza <= Int(largo),
+                      let desde = grande ? d.u64(en + 40) : d.u32(en + 32).map(UInt64.init), let ocupa = grande ? d.u64(en + 48) : d.u32(en + 36).map(UInt64.init),
+                      desde <= t.count, ocupa <= UInt64(t.count) - desde
+                else { throw no("una de sus partes se sale del archivo") }
+                if d.palabra(en + 8, tope: 16) == "__LINKEDIT" { (ultimo, sale.ultimo) = (Int(desde) ..< Int(desde + ocupa), (en, grande, Int(desde))) }
+                for i in 0 ..< Int(secciones)
+                {
+                    let suya = Int(d.u32(en + cabeza + i * paso + (grande ? 48 : 40)) ?? 0)
+                    if suya > 0 { codigo = min(codigo, suya) }
+                }
+            }
+            else if orden == 0x1d
+            {
+                // cada lector se quedaría con una distinta
+                if firma != nil { throw no("trae dos firmas en su cabecera") }
+                guard largo >= 16, let desde = d.u32(en + 8), let ocupa = d.u32(en + 12), Int(desde) + Int(ocupa) <= t.count else { throw no("su firma se sale del archivo") }
+                (firma, sale.firma) = (Int(desde) ..< Int(desde) + Int(ocupa), en)
+            }
+            en += Int(largo)
+        }
+        if let firma, let ultimo, firma.lowerBound < ultimo.lowerBound || firma.upperBound > ultimo.upperBound { throw no("su firma no está donde debe") }
+        // lo que se firma acaba donde empieza la firma, o donde acaba lo último que trae: ahí tiene que caber al menos la cabecera
+        if firma?.lowerBound ?? ultimo?.upperBound ?? t.count < fin - a { throw no("su firma no está donde debe") }
+        if firma == nil, fin - a + 16 > codigo { throw no("en su cabecera no queda sitio para la firma") }
+        // el relleno y lo que quedó de otra firma no son de la app
+        let resto = d[(d.startIndex + a + (firma?.upperBound ?? ultimo?.upperBound ?? t.count)) ..< (d.startIndex + t.upperBound)].drop { $0 == 0 }
+        sale.llevaDetras = !resto.isEmpty && !resto.starts(with: [0xfa, 0xde, 0x0c, 0xc0])
+        return sale
     }
     
     static func resumir(_ x: some DataProtocol, tipo: UInt8) -> Data

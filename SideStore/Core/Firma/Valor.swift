@@ -174,27 +174,66 @@ extension Firma.Valor
         return contar(raiz, 0) != nil
     }
     
-    private static func escritaSana(_ b: UnsafeRawBufferPointer, _ maxValores: Int, _ maxHondo: Int) -> Bool
+    /// Una escrita con etiquetas. Quien la abre después se salta los comentarios, lo que va en un CDATA y lo de dentro de cada etiqueta: aquí tampoco cuenta.
+    private static func escritaSana(_ todo: UnsafeRawBufferPointer, _ maxValores: Int, _ maxHondo: Int) -> Bool
     {
-        let esXML = b.first { ![0x20, 0x09, 0x0a, 0x0d, 0xef, 0xbb, 0xbf].contains($0) } == UInt8(ascii: "<")
-        var (hondo, valores, i) = (0, 0, 0)
-        while i < b.count
+        // los ceros del final son relleno
+        let b = UnsafeRawBufferPointer(rebasing: todo[..<(todo.lastIndex { $0 != 0 }.map { $0 + 1 } ?? 0)])
+        guard b.first(where: { ![0x20, 0x09, 0x0a, 0x0d, 0xef, 0xbb, 0xbf, 0xfe, 0xff, 0].contains($0) }) == UInt8(ascii: "<") else { return Self.antiguaSana(b, maxHondo) }
+        
+        /// Dónde acaba lo próximo que se lea igual que `marca`. Si no está, el final.
+        func tras(_ marca: String, _ desde: Int) -> Int
         {
-            defer { i += 1 }
-            if !esXML
+            let m = Array(marca.utf8)
+            var i = desde
+            while i + m.count <= b.count
             {
-                // las de antes del XML: listas entre paréntesis y grupos entre llaves
-                if b[i] == UInt8(ascii: "(") || b[i] == UInt8(ascii: "{") { hondo += 1 } else if b[i] == UInt8(ascii: ")") || b[i] == UInt8(ascii: "}") { hondo -= 1 }
+                if b[i] == m[0], b[i...].starts(with: m) { return i + m.count }
+                i += 1
             }
-            else if b[i] == UInt8(ascii: "<"), i + 1 < b.count
-            {
-                valores += 1
-                let cierra = b[i + 1] == UInt8(ascii: "/"), nombre = b[min(i + (cierra ? 2 : 1), b.count)...]
-                if nombre.starts(with: "array".utf8) || nombre.starts(with: "dict".utf8) { hondo += cierra ? -1 : 1 }
-                // «<array/>» se abre y se cierra a la vez
-                if !cierra, let fin = nombre.prefix(8).firstIndex(of: UInt8(ascii: ">")), b[fin - 1] == UInt8(ascii: "/"), nombre.starts(with: "array".utf8) || nombre.starts(with: "dict".utf8) { hondo -= 1 }
-            }
+            return b.count
+        }
+        // ninguna herramienta de Apple la escribe en UTF-16 ni en otra codificación rara: así sus etiquetas no se reconocen, y el iPhone sí la abre
+        if b.starts(with: [0xff, 0xfe]) || b.starts(with: [0xfe, 0xff]) || b.contains(0) { return false }
+        // la codificación solo cuenta en su primera línea, si la trae
+        let cabeza = b.firstIndex(of: UInt8(ascii: "<")).map { b[$0...].starts(with: "<?xml".utf8) } == true ? String(decoding: b[..<tras("?>", 0)], as: UTF8.self).lowercased() : ""
+        if let dice = cabeza.range(of: "encoding")
+        {
+            let usa = cabeza[dice.upperBound...].drop { !$0.isLetter && !$0.isNumber }.prefix { $0.isLetter || $0.isNumber || $0 == "-" }
+            guard ["utf-8", "utf8", "us-ascii", "ascii", "iso-8859-1", "windows-1252"].contains(usa) else { return false }
+        }
+        
+        var (hondo, valores, i) = (0, 0, 0)
+        while let abre = b[i...].firstIndex(of: UInt8(ascii: "<"))
+        {
+            let esto = b[abre...]
+            if esto.starts(with: "<!--".utf8) { i = tras("-->", abre + 4); continue }
+            if esto.starts(with: "<![CDATA[".utf8) { i = tras("]]>", abre + 9); continue }
+            if esto.starts(with: "<?".utf8) { i = tras("?>", abre + 2); continue }
+            let fin = esto.firstIndex(of: UInt8(ascii: ">")) ?? b.count
+            // una gramática propia puede traer dentro etiquetas que el lector se salta
+            if esto.starts(with: "<!".utf8), b[abre ..< fin].contains(UInt8(ascii: "[")) { return false }
+            
+            let cierra = esto.dropFirst().first == UInt8(ascii: "/"), nombre = esto.dropFirst(cierra ? 2 : 1)
+            valores += 1
+            // «<array/>» se abre y se cierra a la vez
+            if nombre.starts(with: "array".utf8) || nombre.starts(with: "dict".utf8), cierra || b[fin - 1] != UInt8(ascii: "/") { hondo += cierra ? -1 : 1 }
             if hondo > maxHondo || valores > maxValores * 2 { return false }
+            i = min(fin + 1, b.count)
+        }
+        return true
+    }
+    
+    /// Las de antes del XML: listas entre paréntesis y grupos entre llaves. Si trae comillas o comentarios, un cierre puede ser un texto: no se cuenta ninguno.
+    private static func antiguaSana(_ b: UnsafeRawBufferPointer, _ maxHondo: Int) -> Bool
+    {
+        let puedeEnganar = b.contains { [UInt8(ascii: "\""), UInt8(ascii: "'"), UInt8(ascii: "/")].contains($0) }
+        var hondo = 0
+        for x in b
+        {
+            if x == UInt8(ascii: "(") || x == UInt8(ascii: "{") { hondo += 1 }
+            else if !puedeEnganar, x == UInt8(ascii: ")") || x == UInt8(ascii: "}") { hondo -= 1 }
+            if hondo > maxHondo { return false }
         }
         return true
     }
