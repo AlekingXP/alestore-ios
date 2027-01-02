@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Pruebas de los guiones que revisan el código y lo que se entrega: buscar_secretos.py, revisar_ipa.py y revisar_codigo.py.
+"""Pruebas de los guiones que revisan el código, lo que se entrega y lo que dejó el recorrido: buscar_secretos.py, revisar_ipa.py, revisar_codigo.py y mira.py.
 Todas las llaves son inventadas y se hacen aquí. Uso: pruebas_guiones.py [-v]"""
 import base64, bz2, gzip, hashlib, io, json, lzma, os, plistlib, random, re, shutil, struct, subprocess, sys, tarfile, tempfile, unittest, zipfile
 from contextlib import redirect_stdout
@@ -7,7 +7,8 @@ from urllib.parse import quote
 
 AQUI = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, AQUI)
-import buscar_secretos, revisar_codigo, revisar_ipa
+sys.path.insert(0, os.path.join(AQUI, "laboratorio/recorrido"))
+import buscar_secretos, mira, revisar_codigo, revisar_ipa
 
 azar = random.Random(2026)
 bytes_al_azar = lambda n: bytes(azar.randrange(256) for _ in range(n))
@@ -465,6 +466,33 @@ class ElCodigo(Carpeta):
     def test_este_repositorio_esta_bien(self):
         sale, dice = self.corre(lambda x: revisar_codigo.main(x[0]), os.path.dirname(AQUI))
         self.assertEqual(sale, 0, dice)
+
+
+class ElRecorrido(Carpeta):
+    """Lo que dejó el recorrido por las pantallas, leído por mira.py."""
+
+    def lee(self, *pantallas, prueba="testCadaPantalla"):
+        salida = os.path.join(self.sitio, "salida")
+        os.makedirs(salida, exist_ok=True)
+        self.pon("adjuntos/uno", json.dumps([{"textos": [], "avisos": [], **p} for p in pantallas]))
+        self.pon("adjuntos/manifest.json", json.dumps([{"testIdentifier": f"Recorrido/{prueba}()", "attachments": [{"exportedFileName": "uno", "suggestedHumanReadableName": "pantallas_0_" + "A" * 36 + ".json"}]}]))
+        return self.corre(lambda x: mira.main(*x), os.path.join(self.sitio, "adjuntos"), salida)
+
+    def test_lo_que_falla_y_lo_que_solo_se_cuenta(self):
+        bien = {"pantalla": "Conexión", "textos": ["Usar la VPN local", "/var/mobile/the/files", "group.the.settings"], "fondo": 0.9}
+        poco = [{"que": "Letra que cuesta leer", "quien": "Copiar", "medido": "1.0"}, {"que": "Letra que cuesta leer", "quien": "Borrar", "medido": "8.0"}]
+        sale, dice = self.lee(bien, {"pantalla": "Conexión", "trozo": 2, "avisos": poco})
+        self.assertEqual(sale, 0, dice)
+        self.assertIn("1 pantallas abiertas, y 1 trozos más", dice)
+        self.assertIn("Copiar (1.0 a 1)", dice)
+        self.assertNotIn("Borrar", dice)
+        for que, mal in (("una frase en inglés más abajo", [bien, {"pantalla": "Conexión", "trozo": 2, "textos": ["Tap the button"]}]), ("se cerró sola", [bien, {"pantalla": "Perfiles", "cerrada": True}]), ("nada", [])):
+            self.assertEqual(self.lee(*mal)[0], 1, que)
+        # en las pestañas las noticias y las apps las escribe cada fuente
+        self.assertEqual(self.lee({"pantalla": "Novedades", "textos": ["Tap the button"]})[0], 0)
+        self.lee(bien)
+        self.assertEqual(self.lee(bien, prueba="testEnOscuro")[0], 1)
+        self.assertEqual(self.lee({**bien, "fondo": 0}, prueba="testEnOscuro")[0], 0)
 
 
 if __name__ == "__main__":

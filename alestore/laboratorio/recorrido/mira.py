@@ -20,25 +20,30 @@ NOMBRES = re.compile(r"\S*[/.]\S+")
 NO_CUENTAN = re.compile(r"^(?:https?://\S+|[\w.\-/]+|.*\bMIT\b.*|.*(?:License|Copyright|Permission is hereby).*)$", re.S)
 
 
+def lee(archivo):
+    with open(archivo, encoding="utf-8") as f: return json.load(f)
+
+
 def claras(archivo):
     """Las pantallas con el fondo claro."""
-    return {p["pantalla"] for p in json.load(open(archivo)) if p.get("fondo", 0) > 0.5} if os.path.exists(archivo) else set()
+    return {p["pantalla"] for p in lee(archivo) if p.get("fondo", 0) > 0.5} if os.path.exists(archivo) else set()
 
 
 def main(adjuntos, salida):
-    lista = json.load(open(os.path.join(adjuntos, "manifest.json")))
-    mal, cuantas, legibles, avisos = [], 0, 0, collections.defaultdict(list)
+    lista = lee(os.path.join(adjuntos, "manifest.json"))
+    mal, cuantas, trozos, legibles, avisos = [], 0, 0, 0, collections.defaultdict(list)
     for prueba in lista:
         cual = "grande" if "LetraGrande" in prueba["testIdentifier"] else "oscuro" if "EnOscuro" in prueba["testIdentifier"] else "normal"
         for x in prueba["attachments"]:
             de = os.path.join(adjuntos, x["exportedFileName"])
             nombre = re.sub(r"_\d+_[0-9A-F-]{36}(?=\.\w+$)", "", x["suggestedHumanReadableName"])
             if nombre.endswith(".json"):
-                for p in json.load(open(de)):
+                for p in lee(de):
                     if p.get("cerrada"):
                         mal.append(f"{cual}: la app se cerró sola en «{p['pantalla']}»")
                         continue
-                    cuantas += 1
+                    if "trozo" in p: trozos += 1
+                    else: cuantas += 1
                     for a in p["avisos"]:
                         # el contraste se mide en la foto: la revisión de Apple llama ilegible a una letra negra sobre blanco
                         medido = a.get("medido")
@@ -53,7 +58,7 @@ def main(adjuntos, salida):
                 shutil.copy(de, os.path.join(salida, f"{cual}-pantallas.json"))
             elif nombre.lower().endswith((".png", ".jpg", ".jpeg", ".heic")):
                 shutil.copy(de, os.path.join(salida, f"{cual}-{nombre}".replace("/", "-")))
-    print(f"{cuantas} pantallas abiertas")
+    print(f"{cuantas} pantallas abiertas" + (f", y {trozos} trozos más de las que no caben enteras" if trozos else ""))
     print("Accesibilidad, según Xcode:")
     for (que, pantalla), quien in sorted(avisos.items()):
         print(f"  {pantalla}: {que} ({len(quien)}): " + "; ".join(sorted({q or '(sin nombre)' for _, q in quien})[:4]))

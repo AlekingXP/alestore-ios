@@ -23,6 +23,8 @@ final class Recorrido: XCTestCase {
     func testEnOscuro() throws { try recorre(letra: nil) }
 
     private func recorre(letra: String?) throws {
+        // con letra grande serían el triple de trozos, y los colores son los mismos
+        let entera = letra == nil
         let deSiempre = ["-AppleLanguages", "(es)", "-AppleLocale", "es_GT"] + (letra.map { ["-UIPreferredContentSizeCategoryName", $0] } ?? [])
         // la bienvenida sale una sola vez por instalación: aquí, una en cada pasada
         app.launchArguments = deSiempre + ["-hasCompletedOnboarding", "NO"]
@@ -39,11 +41,13 @@ final class Recorrido: XCTestCase {
             guard app.recorre(hasta: suya) else { XCTFail("No está «\(fila)» en Ajustes"); continue }
             suya.tap()
             mira(fila)
+            if entera { miraAbajo(fila) }
             for otra in dentro[fila] ?? [] {
                 let suya = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", otra)).firstMatch
                 guard app.recorre(hasta: suya) else { XCTFail("No está «\(otra)» en «\(fila)»"); continue }
                 suya.tap()
                 mira("\(fila), \(otra)")
+                if entera { miraAbajo("\(fila), \(otra)") }
                 app.navigationBars.buttons.firstMatch.tap()
                 sleep(1)
             }
@@ -92,20 +96,69 @@ final class Recorrido: XCTestCase {
             return
         }
         foto(nombre)
-        var textos: [String] = []
-        func baja(_ x: XCUIElementSnapshot) {
-            textos += [x.label, x.value as? String ?? "", x.placeholderValue ?? ""].filter { !$0.isEmpty }
-            x.children.forEach(baja)
-        }
-        if let todo = try? app.snapshot() { baja(todo) }
-        var avisos: [[String: String]] = []
+        var (textos, avisos): ([String], [[String: String]]) = ([], [])
+        if let todo = try? app.snapshot() { (textos, avisos) = (self.textos(todo), pocoContraste(todo)) }
         try? app.performAccessibilityAudit { aviso in
             var suyo = ["que": aviso.compactDescription, "detalle": aviso.detailedDescription, "quien": aviso.element?.label ?? ""]
             if aviso.auditType == .contrast, let sitio = aviso.element?.frame { suyo["medido"] = String(format: "%.1f", self.app.screenshot().contraste(en: sitio)) }
             avisos.append(suyo)
             return true
         }
-        pantallas.append(["pantalla": nombre, "textos": Array(NSOrderedSet(array: textos)) as? [String] ?? textos, "avisos": avisos, "fondo": app.screenshot().fondo])
+        pantallas.append(["pantalla": nombre, "textos": textos, "avisos": avisos, "fondo": app.screenshot().fondo])
+    }
+
+    /// El resto de una pantalla que no cabe entera, de trozo en trozo. Ahí abajo se habían quedado botones morados sobre morado sin que nadie los viera.
+    private func miraAbajo(_ nombre: String) {
+        guard nombre != "Licencias", !app.alerts.firstMatch.exists, var antes = try? app.snapshot() else { return }
+        var (trozos, sigue) = (0, true)
+        while trozos < 8 {
+            empuja(0.25)
+            guard let ahora = try? app.snapshot(), sitios(ahora) != sitios(antes) else { sigue = false; break }
+            antes = ahora
+            trozos += 1
+            foto("\(nombre) \(trozos + 1)")
+            pantallas.append(["pantalla": nombre, "trozo": trozos + 1, "textos": textos(ahora), "avisos": pocoContraste(ahora)])
+        }
+        if sigue { pantallas.append(["pantalla": nombre, "trozo": trozos + 1, "textos": [String](), "avisos": [["que": "No se llegó hasta abajo", "detalle": "", "quien": ""]]]) }
+        for _ in 0..<trozos { empuja(-0.25) }
+    }
+
+    /// Por la orilla, para no tocar nada de lo que hay en medio, y quieto al soltar: así no se salta ningún trozo.
+    private func empuja(_ cuanto: CGFloat) {
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.975, dy: 0.5 + cuanto))
+            .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.975, dy: 0.5 - cuanto)), withVelocity: .default, thenHoldForDuration: 0.2)
+        sleep(1)
+    }
+
+    /// Qué hay y a qué altura. Si después de empujar es lo mismo, ya no hay más abajo.
+    private func sitios(_ x: XCUIElementSnapshot) -> Set<String> { x.children.reduce(into: ["\(x.label) \(Int(x.frame.minY))"]) { $0.formUnion(sitios($1)) } }
+
+    private func textos(_ todo: XCUIElementSnapshot) -> [String] {
+        var suyos: [String] = []
+        func baja(_ x: XCUIElementSnapshot) {
+            for t in [x.label, x.value as? String ?? "", x.placeholderValue ?? ""] where !t.isEmpty && !suyos.contains(t) { suyos.append(t) }
+            x.children.forEach(baja)
+        }
+        baja(todo)
+        return suyos
+    }
+
+    /// Las letras que se quedan debajo de 4,5 a 1, medidas en la foto una por una, sin depender de lo que diga la revisión de Apple.
+    /// No cuentan las que tapa una barra ni las de un botón apagado.
+    private func pocoContraste(_ todo: XCUIElementSnapshot) -> [[String: String]] {
+        let (barra, pestanas, foto) = (app.navigationBars.firstMatch, app.tabBars.firstMatch, app.screenshot())
+        let (arriba, abajo) = (barra.exists ? barra.frame.maxY : 0, pestanas.exists ? pestanas.frame.minY : app.frame.maxY)
+        var mal: [[String: String]] = []
+        func baja(_ x: XCUIElementSnapshot) {
+            guard x.isEnabled else { return }
+            if x.elementType == .staticText || (x.elementType == .button && x.children.isEmpty), !x.label.isEmpty, !x.frame.isEmpty, x.frame.minY >= arriba, x.frame.maxY <= abajo {
+                let medido = foto.contraste(en: x.frame)
+                if medido < 4.5 { mal.append(["que": "Letra que cuesta leer", "detalle": "", "quien": x.label, "medido": String(format: "%.1f", medido)]) }
+            }
+            x.children.forEach(baja)
+        }
+        baja(todo)
+        return mal
     }
 
     private func vuelve(de fila: String) {
