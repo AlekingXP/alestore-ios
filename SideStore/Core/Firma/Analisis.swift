@@ -104,6 +104,9 @@ extension Firma
 
         let id = deLaApp["CFBundleIdentifier"]?.comoTexto ?? ""
         for p in a.partes { a.hallazgos += Self.queLePasa(a: p, app: id) }
+        // dos extensiones iguales lo siguen siendo al firmarlas: se ofrece quitar la segunda. Una biblioteca se mira al planear, que la app cambia de identificador
+        let extensiones = a.partes.filter { $0.tipo == "extension" && !$0.ruta.contains(".app/") }.map { ($0.ruta, $0.identificador ?? "") }
+        a.hallazgos += Self.repetidos(extensiones).map { Hallazgo("IPA-018", parte: $0.ruta, detalle: $0.porque) }
         if case .lista(let x)? = deLaApp["CFBundleSupportedPlatforms"], case let dice = x.compactMap(\.comoTexto), !dice.isEmpty, !dice.contains(Self.plataforma)
         {
             a.hallazgos.append(Hallazgo("IPA-011", detalle: "Dice que es para \(dice.joined(separator: ", "))."))
