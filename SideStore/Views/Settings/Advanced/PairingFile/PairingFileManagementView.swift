@@ -369,15 +369,15 @@ struct PairingFileManagementView: View {
 
             Text("Missing")
                 .font(.system(size: 12, weight: .semibold))
-                .foregroundColor(.red)
+                .foregroundColor(.mal)
                 .padding(.horizontal, 8)
                 .padding(.vertical, 3)
-                .background(Color.red.opacity(0.15))
+                .background(Color.black.opacity(0.25))
                 .cornerRadius(6)
 
             Image(systemName: "square.and.arrow.down")
                 .font(.system(size: 14, weight: .semibold))
-                .foregroundColor(.accentColor)
+                .foregroundColor(.white)
         }
         .padding(.horizontal, 16)
         .frame(height: 56)
@@ -512,10 +512,10 @@ struct PairingFileManagementView: View {
                     HStack(spacing: 12) {
                         Image(systemName: "arrow.counterclockwise.circle")
                             .font(.system(size: 18, weight: .semibold))
-                            .foregroundColor(.red)
+                            .foregroundColor(.mal)
                         Text("Reset Pairing Files")
                             .font(.system(size: 17, weight: .bold))
-                            .foregroundColor(.red)
+                            .foregroundColor(.mal)
                         Spacer()
                     }
                     .padding(.horizontal, 16)
@@ -528,10 +528,10 @@ struct PairingFileManagementView: View {
                         HStack(spacing: 12) {
                             Image(systemName: "trash")
                                 .font(.system(size: 18, weight: .semibold))
-                                .foregroundColor(.red)
+                                .foregroundColor(.mal)
                             Text("Delete Wireless Pairing Files (\(viewModel.wirelessLeftovers))")
                                 .font(.system(size: 17, weight: .bold))
-                                .foregroundColor(.red)
+                                .foregroundColor(.mal)
                             Spacer()
                         }
                         .padding(.horizontal, 16)

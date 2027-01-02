@@ -52,7 +52,7 @@ struct DeveloperOptionsView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("LOGGING & DIAGNOSTICS")
                         .font(.system(size: 13, weight: .semibold))
-                        .foregroundColor(Color.white.opacity(0.6))
+                        .foregroundColor(.apoyo)
                         .padding(.horizontal, 16)
                     
                     VStack(spacing: 0) {
@@ -165,7 +165,7 @@ struct DeveloperOptionsView: View {
                     #endif
                     Text(title)
                         .font(.system(size: 13, weight: .semibold))
-                        .foregroundColor(Color.white.opacity(0.6))
+                        .foregroundColor(.apoyo)
                         .padding(.horizontal, 16)
                     
                     VStack(spacing: 0) {
@@ -219,7 +219,7 @@ struct DeveloperOptionsView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("DATABASE OPTIONS")
                         .font(.system(size: 13, weight: .semibold))
-                        .foregroundColor(Color.white.opacity(0.6))
+                        .foregroundColor(.apoyo)
                         .padding(.horizontal, 16)
                     
                     VStack(spacing: 0) {
@@ -248,10 +248,10 @@ struct DeveloperOptionsView: View {
                             HStack(spacing: 12) {
                                 Image(systemName: "clock.arrow.circlepath")
                                     .font(.system(size: 18, weight: .semibold))
-                                    .foregroundColor(Color(red: 1.0, green: 0.27, blue: 0.27))
+                                    .foregroundColor(.mal)
                                 Text("Clear Refresh Attempts")
                                     .font(.system(size: 17, weight: .bold))
-                                    .foregroundColor(Color(red: 1.0, green: 0.27, blue: 0.27))
+                                    .foregroundColor(.mal)
                                 Spacer()
                             }
                             .padding(.horizontal, 16)
@@ -264,10 +264,10 @@ struct DeveloperOptionsView: View {
                             HStack(spacing: 12) {
                                 Image(systemName: "trash")
                                     .font(.system(size: 18, weight: .semibold))
-                                    .foregroundColor(Color(red: 1.0, green: 0.27, blue: 0.27))
+                                    .foregroundColor(.mal)
                                 Text("Delete Database")
                                     .font(.system(size: 17, weight: .bold))
-                                    .foregroundColor(Color(red: 1.0, green: 0.27, blue: 0.27))
+                                    .foregroundColor(.mal)
                                 Spacer()
                             }
                             .padding(.horizontal, 16)
@@ -280,10 +280,10 @@ struct DeveloperOptionsView: View {
                             HStack(spacing: 12) {
                                 Image(systemName: "key")
                                     .font(.system(size: 18, weight: .semibold))
-                                    .foregroundColor(Color(red: 1.0, green: 0.27, blue: 0.27))
+                                    .foregroundColor(.mal)
                                 Text("Clear Keychain Items")
                                     .font(.system(size: 17, weight: .bold))
-                                    .foregroundColor(Color(red: 1.0, green: 0.27, blue: 0.27))
+                                    .foregroundColor(.mal)
                                 Spacer()
                             }
                             .padding(.horizontal, 16)
@@ -308,7 +308,7 @@ struct DeveloperOptionsView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("WIREGUARD CONFIGURATION")
                         .font(.system(size: 13, weight: .semibold))
-                        .foregroundColor(Color.white.opacity(0.6))
+                        .foregroundColor(.apoyo)
                         .padding(.horizontal, 16)
                     
                     VStack(spacing: 0) {
@@ -359,7 +359,7 @@ struct DeveloperOptionsView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("BACKGROUND SERVICE")
                         .font(.system(size: 13, weight: .semibold))
-                        .foregroundColor(Color.white.opacity(0.6))
+                        .foregroundColor(.apoyo)
                         .padding(.horizontal, 16)
                     
                     VStack(spacing: 0) {
@@ -401,7 +401,7 @@ struct DeveloperOptionsView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("DEVICE (TCP) PROBE TIMEOUT")
                         .font(.system(size: 13, weight: .semibold))
-                        .foregroundColor(Color.white.opacity(0.6))
+                        .foregroundColor(.apoyo)
                         .padding(.horizontal, 16)
                     
                     VStack(spacing: 0) {
@@ -459,7 +459,7 @@ struct DeveloperOptionsView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("CONNECTION CONFIG")
                         .font(.system(size: 13, weight: .semibold))
-                        .foregroundColor(Color.white.opacity(0.6))
+                        .foregroundColor(.apoyo)
                         .padding(.horizontal, 16)
                     
                     VStack(spacing: 0) {
@@ -488,7 +488,7 @@ struct DeveloperOptionsView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("PROVISIONING PROFILES")
                         .font(.system(size: 13, weight: .semibold))
-                        .foregroundColor(Color.white.opacity(0.6))
+                        .foregroundColor(.apoyo)
                         .padding(.horizontal, 16)
 
                     VStack(spacing: 0) {
@@ -522,7 +522,7 @@ struct DeveloperOptionsView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("ONBOARDING")
                         .font(.system(size: 13, weight: .semibold))
-                        .foregroundColor(Color.white.opacity(0.6))
+                        .foregroundColor(.apoyo)
                         .padding(.horizontal, 16)
 
                     VStack(spacing: 0) {

@@ -89,4 +89,18 @@ public extension UIColor
         let isTooDark = brightness <= UIColor.brightnessMinThreshold
         return isTooDark
     }
+
+    /// La letra que se lee sobre este color: blanca, o negra si el blanco no llega a 3 a 1. Pasa con el verde, el amarillo y el naranja de los días que
+    /// quedan, y con el color de algunas apps.
+    var readableText: UIColor {
+        return UIColor { traits in
+            var (red, green, blue, alpha): (CGFloat, CGFloat, CGFloat, CGFloat) = (0, 0, 0, 0)
+            // debajo de uno casi transparente puede haber cualquier cosa
+            guard self.resolvedColor(with: traits).getRed(&red, green: &green, blue: &blue, alpha: &alpha), alpha > 0.5 else { return .white }
+
+            func linear(_ x: CGFloat) -> CGFloat { return x <= 0.03928 ? x / 12.92 : pow((x + 0.055) / 1.055, 2.4) }
+            let luminance = 0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue)
+            return 1.05 / (luminance + 0.05) < 3 ? .black : .white
+        }
+    }
 }

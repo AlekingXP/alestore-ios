@@ -329,9 +329,16 @@ private final class Caja: CajaDeSecretos
         #expect(!FileManager.default.fileExists(atPath: x.deletingLastPathComponent().path) && FileManager.default.fileExists(atPath: suyo.path))
         
         // al arrancar se va lo que quedó a medias hace rato, y lo que acaba de empezar no
+        #if canImport(Darwin)
+        // aquí cuenta cuándo llegó a la carpeta, y esa fecha no se puede inventar: se adelanta el reloj
+        #expect(ArchivoParaCompartir.vaciarTemporales(t.sitio).isEmpty)
+        #expect(ArchivoParaCompartir.vaciarTemporales(t.sitio, ahora: Date(timeIntervalSinceNow: 7200)).contains("suyo.txt"))
+        #expect(try FileManager.default.contentsOfDirectory(atPath: t.sitio.path).isEmpty)
+        #else
         try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -7200)], ofItemAtPath: suyo.path)
         #expect(ArchivoParaCompartir.vaciarTemporales(t.sitio) == ["suyo.txt"])
         #expect(try FileManager.default.contentsOfDirectory(atPath: t.sitio.path).count == 1)
+        #endif
     }
     
     @Test func losRegistrosViejosSeBorran() throws

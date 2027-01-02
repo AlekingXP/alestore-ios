@@ -88,9 +88,17 @@ extension Firma
         return lista[a...].prefix { $0.utf8.starts(with: suya.utf8) }.map { String(decoding: $0.utf8.dropFirst(suya.utf8.count), as: UTF8.self) }
     }
     
+    /// Cómo se lee un archivo grande: sin traerlo entero a la memoria. Así, cambiarle un byte al `Data` sin copiarlo antes cierra la app. Linux solo lo
+    /// hace si se le exige, y sin eso sus pruebas no lo verían.
+    #if canImport(Darwin)
+    static let sinTraerlo: Data.ReadingOptions = .mappedIfSafe
+    #else
+    static let sinTraerlo: Data.ReadingOptions = .alwaysMapped
+    #endif
+    
     static func leer(_ carpeta: URL, _ ruta: String) -> Data?
     {
-        return try? Data(contentsOf: carpeta.appendingPathComponent(ruta), options: .mappedIfSafe)
+        return try? Data(contentsOf: carpeta.appendingPathComponent(ruta), options: Self.sinTraerlo)
     }
     
     /// ¿Empieza este archivo como un programa? Se mira en todos los de la app, y no hace falta leer más que el principio.

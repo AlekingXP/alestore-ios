@@ -37,6 +37,7 @@ final class ErrorLogViewController: UITableViewController
     
     #if !os(tvOS)
     override var preferredStatusBarStyle: UIStatusBarStyle {
+        if #available(iOS 26.0, *) { return .default }
         return .lightContent
     }
     #endif
@@ -49,8 +50,10 @@ final class ErrorLogViewController: UITableViewController
         self.dataSource.contentView = self.tableView
         self.tableView.prefetchDataSource = self.dataSource
         
+        self.navigationItem.useReadableTitle()
         self.exportLogButton?.activityIndicatorView.color = .white
-        
+        if #available(iOS 26.0, *) { self.exportLogButton?.activityIndicatorView.color = .label }
+
         if #unavailable(iOS 15)
         {
             // Assign just clearLogButton to hide export button.

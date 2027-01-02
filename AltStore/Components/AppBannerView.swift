@@ -405,9 +405,15 @@ private extension AppBannerView
             self.iconImageView.style = .icon
             
             self.titleLabel.textColor = .label
-            
+            self.buttonLabel.textColor = .label.withAlphaComponent(0.7)
+
             self.button.style = .pill
-            
+
+            #if !os(tvOS)
+            // con el estilo tenue, el nombre de quien la hizo se quedaba en 3,3 a 1
+            self.vibrancyView.effect = UIVibrancyEffect(blurEffect: .init(style: .systemChromeMaterial), style: .label)
+            #endif
+
             self.backgroundEffectView.contentView.backgroundColor = UIColor(resource: .blurTint)
             self.backgroundEffectView.backgroundColor = tintColor
             
@@ -433,7 +439,7 @@ private extension AppBannerView
             else
             {
                 // Thinner == more dull
-                let textVibrancyEffect = UIVibrancyEffect(blurEffect: .init(style: .systemThinMaterialDark), style: .secondaryLabel)
+                let textVibrancyEffect = UIVibrancyEffect(blurEffect: .init(style: .systemThinMaterialDark), style: .label)
                 self.vibrancyView.effect = textVibrancyEffect
             }
             #else

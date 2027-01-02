@@ -443,7 +443,7 @@ extension Firma
                 recursos = lista
             }
             let suyos = p.esPaquete ? permisos[p.ruta] ?? [:] : [:]
-            let firmado = try MachOSigner(binaryData: Programa.conLoDeDetras(Data(contentsOf: programa, options: .mappedIfSafe)), bundleIdentifier: id, teamIdentifier: equipo, entitlementsXML: suyos.isEmpty ? nil : Valor.xml(suyos),
+            let firmado = try MachOSigner(binaryData: Programa.conLoDeDetras(Data(contentsOf: programa, options: Self.sinTraerlo)), bundleIdentifier: id, teamIdentifier: equipo, entitlementsXML: suyos.isEmpty ? nil : Valor.xml(suyos),
                                           infoPlistData: info, codeResourcesData: recursos, cmsSigner: firmante).sign()
             try firmado.write(to: programa, options: .atomic)
             try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: programa.path)

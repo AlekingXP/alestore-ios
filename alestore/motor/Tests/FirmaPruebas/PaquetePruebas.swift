@@ -286,7 +286,7 @@ import Testing
         func paquete(_ cambia: (inout ZipInventado) -> Void = { _ in }) throws -> String
         {
             var x = ZipInventado([Entrada("Payload/"), Entrada("Payload/App.app/")] + Firma.archivos(de: app).map {
-                var e = Entrada("Payload/App.app/" + $0, Firma.leer(app, $0)!)
+                var e = Entrada("Payload/App.app/" + $0, Data([UInt8](Firma.leer(app, $0)!))) // una copia: lo que devuelve `leer` no se puede cambiar
                 e.modo = $0 == "App" ? 0o100755 : 0o100644
                 return e
             })

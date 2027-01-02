@@ -106,7 +106,15 @@ final class TabBarController: UITabBarController
         
         let sourcesNavigationController = self.viewControllers![Tab.sources.rawValue] as! UINavigationController
         self.sourcesViewController = sourcesNavigationController.viewControllers.first as? SourcesViewController
-        
+
+        #if !os(tvOS)
+        if #available(iOS 26.0, *)
+        {
+            // sobre el morado de Ajustes la barra se vuelve oscura, y ahí el morado de la pestaña elegida se queda en 1,7 a 1
+            self.tabBar.tintColor = UIColor { $0.userInterfaceStyle == .dark ? .white : .altPrimary }
+        }
+        #endif
+
         self.configureSidebarIfNeeded()
     }
     

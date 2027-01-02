@@ -53,7 +53,7 @@ struct ProfileManagementView: View {
     var body: some View {
         ZStack {
             List {
-                Section(header: Text("Overview")) {
+                Section(header: Text("Overview").foregroundColor(.apoyo)) {
                     HStack {
                         VStack(alignment: .leading, spacing: 4) {
                             Text("Total")
@@ -98,8 +98,8 @@ struct ProfileManagementView: View {
                 }
 
                 Section(
-                    header: Text("Provisioning Profiles (\(filteredProfiles.count))"),
-                    footer: Text("Provisioning profiles dictate entitlements, device permissions, and expiration dates. Profiles sync automatically with your developer account.")
+                    header: Text("Provisioning Profiles (\(filteredProfiles.count))").foregroundColor(.apoyo),
+                    footer: Text("Provisioning profiles dictate entitlements, device permissions, and expiration dates. Profiles sync automatically with your developer account.").foregroundColor(.apoyo)
                 ) {
                     if filteredProfiles.isEmpty {
                         if viewModel.isLoading {

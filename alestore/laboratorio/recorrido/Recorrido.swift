@@ -10,8 +10,10 @@ final class Recorrido: XCTestCase {
     private let pestanas = ["Novedades", "Fuentes", "Explorar", "Mis apps"]
     private let filas = ["Entrar con la cuenta de Apple", "Cambiar ícono", "Revisión general", "Ver errores", "Explorar archivos", "Licencias", "Conexión", "Emparejamiento", "Servidores Anisette", "SideJITServer",
                          "Buscar en la red (mDNS)", "Portal de Apple", "Perfiles", "Certificados", "Respaldar y restaurar", "Personalización", "Ver renovaciones", "Opciones de desarrollo", "Funciones en prueba"]
-    /// Las que cuelgan de otra.
-    private let dentro = ["Personalización": ["Firma de apps"]]
+    /// Las que cuelgan de otra, de arriba abajo. Basta con cómo empieza su nombre.
+    private let dentro = ["Explorar archivos": ["Documentos de AleStore"], "Emparejamiento": ["Emparejar por Wi-Fi"], "Buscar en la red (mDNS)": ["local"],
+                          "Personalización": ["Temas", "Datos de Anisette", "Firma de apps", "Encabezados de SideSign"],
+                          "Opciones de desarrollo": ["Qué operaciones se registran"], "Funciones en prueba": ["Apps guardadas"]]
 
     override func setUp() { continueAfterFailure = true }
 
@@ -41,10 +43,12 @@ final class Recorrido: XCTestCase {
             suya.tap()
             mira(fila)
             for otra in dentro[fila] ?? [] {
-                let suya = app.buttons[otra].firstMatch
+                let suya = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", otra)).firstMatch
                 guard app.recorre(hasta: suya) else { XCTFail("No está «\(otra)» en «\(fila)»"); continue }
                 suya.tap()
-                mira(otra)
+                mira("\(fila), \(otra)")
+                app.navigationBars.buttons.firstMatch.tap()
+                sleep(1)
             }
             vuelve(de: fila)
         }

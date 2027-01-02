@@ -166,7 +166,7 @@ private let privado = ["Ana Pérez", "Ana P", "Taller Ejemplo", "Perfil de", "AB
         #expect(suyas == ["recibida=si", "analizada=si", "firmada=si", "instalada=no", "abre=pendiente", "funciona=pendiente"])
         
         for y in ["Agenda 1.2", "BLOQUEADO", "Identificador original: com.ejemplo.agenda", "Identificador firmado: com.ejemplo.agenda.<equipo que firma>", "Motor de firma: El de AleStore", "Versión del motor: AleStore 0.1.8, contrato 3", "Fecha:",
-                  "Vence:", "de 2027", "Revisión de la firma: Pasó entera", "Firmada: sí", "Instalada: no. El iPhone no la aceptó.", "Abre: sin comprobar", "Funciona: sin comprobar", "group.com.ejemplo.agenda, lo pide la app.",
+                  "Vence:", "2027", "Revisión de la firma: Pasó entera", "Firmada: sí", "Instalada: no. El iPhone no la aceptó.", "Abre: sin comprobar", "Funciona: sin comprobar", "group.com.ejemplo.agenda, lo pide la app.",
                   "En la cuenta se llama group.com.ejemplo.agenda.<equipo que firma>.", "Quedó en la firma: sí", "El perfil autoriza:", "Push Notifications: no queda en la firma.", "HealthKit, en W.appex: se conserva.",
                   "Se revisaron la app, 1 extensión y 1 biblioteca. Todas pasaron.", "W.appex", "application-identifier (cambió): antes <equipo original>.com.ejemplo.agenda; después <equipo que firma>.com.ejemplo.agenda",
                   "De quién es: La cuenta de Apple.", "Qué hacer:", "LO QUE DIJO EL IPHONE", "Archivos que quedaron iguales: 7."]

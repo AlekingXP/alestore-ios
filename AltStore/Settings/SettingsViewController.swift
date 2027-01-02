@@ -1237,6 +1237,7 @@ extension SettingsViewController
                         guard let self = self else { return }
                         verboseLog("[SettingsVC] Navigating to child folder: \(targetURL.path)")
                         let childVC = makeExplorerVC(url: targetURL)
+                        childVC.navigationItem.useReadableTitle()
                         self.navigationController?.pushViewController(childVC, animated: true)
                     }
                     if let url = url {
@@ -1250,6 +1251,7 @@ extension SettingsViewController
                     }
                 }
                 let vc = makeExplorerVC()
+                vc.navigationItem.useReadableTitle()
                 verboseLog("[SettingsVC] Pushing root StorageExplorerView controller onto navigationController")
                 navigationController?.pushViewController(vc, animated: true)
                 
@@ -1358,7 +1360,11 @@ extension SettingsViewController
                 )
                 
                 let vc = UIHostingController(rootView: anisetteServersView)
-                self.prepare(for: UIStoryboardSegue(identifier: "anisetteServers", source: self, destination: vc), sender: nil)
+                #if !os(tvOS)
+                vc.navigationItem.largeTitleDisplayMode = .always
+                #endif
+                vc.navigationItem.useReadableTitle()
+                self.navigationController?.pushViewController(vc, animated: true)
 
             case .connectionConfig:
                 let connectionConfigView = ConnectionConfigView()
@@ -1376,9 +1382,9 @@ extension SettingsViewController
             case .networkDiscovery:
                 let discoveryView = BonjourDiscoveryView()
                 let vc = UIHostingController(rootView: discoveryView)
-                vc.view.backgroundColor = .settingsBackground
                 vc.title = NSLocalizedString("Network Discovery", comment: "")
-                self.prepare(for: UIStoryboardSegue(identifier: "diagnostics", source: self, destination: vc), sender: nil)
+                vc.navigationItem.useReadableTitle()
+                self.navigationController?.pushViewController(vc, animated: true)
 
             case .developerServices:
                 let developerServicesView = DeveloperServicesView(presentingViewController: self)

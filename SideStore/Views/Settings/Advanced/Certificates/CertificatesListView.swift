@@ -22,7 +22,7 @@ struct CertificatesListView: View {
     
     var body: some View {
         if viewModel.certificates.isEmpty {
-            Section(header: Text("All Certificates")) {
+            Section(header: Text("All Certificates").foregroundColor(.apoyo)) {
                 if viewModel.isLoading {
                     Text("Fetching certificates...").foregroundColor(.secondary)
                 } else {
@@ -87,7 +87,7 @@ struct CertificatesListView: View {
                     CertGroupHeaderView(group: group, viewModel: viewModel)
                 } footer: {
                     if group.id == viewModel.groupedCertificatesList.last?.id {
-                        Text("Suffix (R) indicates the certificate is registered remotely on Apple's developer portal.")
+                        Text("Suffix (R) indicates the certificate is registered remotely on Apple's developer portal.").foregroundColor(.apoyo)
                     }
                 }
             }
@@ -118,7 +118,7 @@ private struct CertGroupHeaderView: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Text(headerTitle)
+            Text(headerTitle).foregroundColor(.apoyo)
             Spacer()
             #if !os(tvOS)
             Menu {
@@ -135,7 +135,7 @@ private struct CertGroupHeaderView: View {
                     }
                 }
             } label: {
-                Image(systemName: "arrow.up.arrow.down").font(.system(size: 13)).foregroundColor(.accentColor)
+                Image(systemName: "arrow.up.arrow.down").font(.system(size: 13)).foregroundColor(.white)
             }
             Menu {
                 Picker("Group By", selection: $viewModel.currentGroup) {
@@ -144,13 +144,13 @@ private struct CertGroupHeaderView: View {
                     }
                 }
             } label: {
-                Image(systemName: "rectangle.3.group").font(.system(size: 13)).foregroundColor(.accentColor)
+                Image(systemName: "rectangle.3.group").font(.system(size: 13)).foregroundColor(.white)
             }
             #else
             SwiftUI.Button {
                 showSortDialog = true
             } label: {
-                Image(systemName: "arrow.up.arrow.down").font(.system(size: 13)).foregroundColor(.accentColor)
+                Image(systemName: "arrow.up.arrow.down").font(.system(size: 13)).foregroundColor(.white)
             }
             .confirmationDialog("Sort Certificates", isPresented: $showSortDialog) {
                 ForEach(SortOption.allCases) { option in
@@ -163,7 +163,7 @@ private struct CertGroupHeaderView: View {
             SwiftUI.Button {
                 showGroupDialog = true
             } label: {
-                Image(systemName: "rectangle.3.group").font(.system(size: 13)).foregroundColor(.accentColor)
+                Image(systemName: "rectangle.3.group").font(.system(size: 13)).foregroundColor(.white)
             }
             .confirmationDialog("Group Certificates", isPresented: $showGroupDialog) {
                 ForEach(GroupOption.allCases) { option in
@@ -178,7 +178,7 @@ private struct CertGroupHeaderView: View {
             } label: {
                 Image(systemName: viewModel.isSectionHideActive ? "eye.slash" : "eye")
                     .font(.subheadline)
-                    .foregroundColor(viewModel.isGlobalHideActive ? .gray : .accentColor)
+                    .foregroundColor(.white.opacity(viewModel.isGlobalHideActive ? 0.4 : 1))
             }
             .buttonStyle(.plain)
             .disabled(viewModel.isGlobalHideActive)

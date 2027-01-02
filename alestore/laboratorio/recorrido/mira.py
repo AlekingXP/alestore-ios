@@ -13,7 +13,7 @@ import sys
 
 DE_FUENTES = {"Novedades", "Fuentes", "Explorar", "Mis apps"}
 INGLES = re.compile(r"\b(?:the|and|with|your|you|this|that|from|not|are|was|were|will|can|cannot|failed|tap|installed|unknown|loading|settings|search|cancel|back|done|delete|edit|share|source|sources|refresh|sign|expires|enabled|disabled|"
-                    r"connection|server|servers|certificate|certificates|profile|profiles|signer|status|name|type|key|keys|none|default|overview|ready|missing|total|details|app's|developer|options|customizations?|logs?|files?|folder|size)\b", re.I)
+                    r"connection|server|servers|certificate|certificates|profile|profiles|signer|status|name|type|key|keys|none|default|overview|ready|missing|details|app's|developer|options|customizations?|logs?|files?|folder|size)\b", re.I)
 # Lo que dice el propio iPhone al leer la pantalla, y los nombres de cosas.
 NO_CUENTAN = re.compile(r"^(?:https?://\S+|[\w.\-/]+|.*\bMIT\b.*|.*(?:License|Copyright|Permission is hereby).*)$", re.S)
 

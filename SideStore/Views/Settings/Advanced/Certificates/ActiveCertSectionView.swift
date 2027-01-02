@@ -15,7 +15,7 @@ struct ActiveCertSectionView: View {
     var onDeactivate: () -> Void
     
     var body: some View {
-        Section("Active Local Certificate") {
+        Section(header: Text("Active Local Certificate").foregroundColor(.apoyo)) {
             if let activeSerial = viewModel.activeSerialNumber {
                 HStack {
                     Image(systemName: "checkmark.seal.fill")

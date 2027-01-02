@@ -61,7 +61,7 @@ struct OperationsLoggingControlView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("STANDALONE STEPS")
                         .font(.system(size: 13, weight: .semibold))
-                        .foregroundColor(Color.white.opacity(0.6))
+                        .foregroundColor(.apoyo)
                         .padding(.horizontal, 16)
                     
                     VStack(spacing: 0) {
@@ -80,7 +80,7 @@ struct OperationsLoggingControlView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("PIPELINE STEPS")
                         .font(.system(size: 13, weight: .semibold))
-                        .foregroundColor(Color.white.opacity(0.6))
+                        .foregroundColor(.apoyo)
                         .padding(.horizontal, 16)
                     
                     VStack(spacing: 0) {

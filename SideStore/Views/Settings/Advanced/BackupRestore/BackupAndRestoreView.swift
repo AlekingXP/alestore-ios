@@ -75,7 +75,7 @@ struct BackupAndRestoreView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("SOURCES DATA")
                         .font(.system(size: 13, weight: .semibold))
-                        .foregroundColor(Color.white.opacity(0.6))
+                        .foregroundColor(.apoyo)
                         .padding(.horizontal, 16)
                     
                     VStack(spacing: 0) {

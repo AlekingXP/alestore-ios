@@ -31,7 +31,8 @@ final class RefreshAttemptsViewController: UITableViewController
     override func viewDidLoad()
     {
         super.viewDidLoad()
-        
+
+        self.navigationItem.useReadableTitle()
         self.tableView.dataSource = self.dataSource
         self.dataSource.contentView = self.tableView
     }

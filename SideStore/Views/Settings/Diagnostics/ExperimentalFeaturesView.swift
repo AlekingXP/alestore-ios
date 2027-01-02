@@ -55,7 +55,7 @@ struct ExperimentalFeaturesView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("STANDALONE FEATURES")
                         .font(.system(size: 13, weight: .semibold))
-                        .foregroundColor(Color.white.opacity(0.6))
+                        .foregroundColor(.apoyo)
                         .padding(.horizontal, 16)
                     
                     VStack(spacing: 0) {
@@ -99,7 +99,7 @@ struct ExperimentalFeaturesView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("SIDEBAR")
                         .font(.system(size: 13, weight: .semibold))
-                        .foregroundColor(Color.white.opacity(0.6))
+                        .foregroundColor(.apoyo)
                         .padding(.horizontal, 16)
                     
                     VStack(spacing: 0) {
@@ -126,7 +126,7 @@ struct ExperimentalFeaturesView: View {
                     
                     Text("Needs a relaunch. On: the sidebar rows can be dragged to reorder, but the tab bar shows a single AleStore group. Off: all tabs show in the tab bar.")
                         .font(.system(size: 13))
-                        .foregroundColor(Color.white.opacity(0.6))
+                        .foregroundColor(.apoyo)
                         .padding(.horizontal, 16)
                 }
 
@@ -134,7 +134,7 @@ struct ExperimentalFeaturesView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("MINIMUXER")
                         .font(.system(size: 13, weight: .semibold))
-                        .foregroundColor(Color.white.opacity(0.6))
+                        .foregroundColor(.apoyo)
                         .padding(.horizontal, 16)
                     
                     VStack(spacing: 0) {

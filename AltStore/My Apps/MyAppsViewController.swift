@@ -455,8 +455,14 @@ class MyAppsViewController: UICollectionViewController
         
         self.statusDotView?.removeFromSuperview()
         
+        // el título crece con el tamaño de letra de la persona: con 34 fijo, el punto caía encima de él
+        #if os(tvOS)
+        let titleSize: CGFloat = 34
+        #else
+        let titleSize = UIFont.preferredFont(forTextStyle: .largeTitle).pointSize
+        #endif
         let titleText = NSLocalizedString("My Apps", comment: "")
-        let font = UIFont.systemFont(ofSize: 34, weight: .bold)
+        let font = UIFont.systemFont(ofSize: titleSize, weight: .bold)
         let textWidth = titleText.size(withAttributes: [.font: font]).width
         let leftMargin: CGFloat = UIDevice.current.userInterfaceIdiom == .pad ? 24 : 20
         
@@ -471,7 +477,7 @@ class MyAppsViewController: UICollectionViewController
         
         NSLayoutConstraint.activate([
             dot.leadingAnchor.constraint(equalTo: largeTitleView.leadingAnchor, constant: leftMargin + textWidth - 2),
-            dot.bottomAnchor.constraint(equalTo: largeTitleView.bottomAnchor, constant: -32),
+            dot.bottomAnchor.constraint(equalTo: largeTitleView.bottomAnchor, constant: -32 * titleSize / 34),
             dot.widthAnchor.constraint(equalToConstant: 7),
             dot.heightAnchor.constraint(equalToConstant: 7)
         ])
