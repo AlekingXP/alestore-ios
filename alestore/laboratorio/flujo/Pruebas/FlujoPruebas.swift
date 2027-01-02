@@ -815,10 +815,12 @@ private let salud = "com.apple.developer.healthkit", casa = "com.apple.developer
         }
     }
     
-    /// Guarda informes de cada clase, para mirar con ellos las pantallas (`laboratorio/pantallas`): ALESTORE_INFORMES=carpeta.
-    @Test(.enabled(if: ProcessInfo.processInfo.environment["ALESTORE_INFORMES"] != nil)) func informesParaLasPantallas() async throws
+    /// Guarda informes de cada clase, para mirar con ellos las pantallas (`laboratorio/pantallas`): ALESTORE_INFORMES=carpeta. Sin decir cuál, en una que se tira.
+    @Test func informesParaLasPantallas() async throws
     {
-        let sitio = URL(fileURLWithPath: ProcessInfo.processInfo.environment["ALESTORE_INFORMES"]!)
+        let pedida = ProcessInfo.processInfo.environment["ALESTORE_INFORMES"].map { URL(fileURLWithPath: $0) }
+        let sitio = pedida ?? FileManager.default.temporaryDirectory.appendingPathComponent("informes-" + UUID().uuidString)
+        defer { if pedida == nil { try? FileManager.default.removeItem(at: sitio) } }
         // igual que en la app: lo que no llegó a instalarse va en su propia carpeta
         try FileManager.default.createDirectory(at: sitio.appendingPathComponent("intentos"), withIntermediateDirectories: true)
         func guarda(_ archivo: String, _ nombre: String, _ id: String) throws

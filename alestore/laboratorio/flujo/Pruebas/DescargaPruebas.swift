@@ -33,10 +33,13 @@ private final class Servidor
         let sale = Pipe()
         self.proceso.executableURL = URL(fileURLWithPath: "/usr/bin/env")
         (self.proceso.arguments, self.proceso.currentDirectoryURL, self.proceso.standardOutput) = (["python3", "-c", Self.guion], self.sitio, sale)
+        // con la salida de errores de las pruebas en la mano, «swift test» lo esperaría para siempre
+        self.proceso.standardError = FileHandle.nullDevice
         try self.proceso.run()
         self.puerto = String(decoding: sale.fileHandleForReading.availableData, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
     }
-    deinit { self.proceso.terminate() }
+    // el hilo que lo enciende puede tener bloqueada la señal de apagarse, y él la hereda: con `terminate()` algunos no se iban nunca
+    deinit { kill(self.proceso.processIdentifier, SIGKILL) }
     
     func enlace(_ ruta: String) -> URL { URL(string: "http://127.0.0.1:\(self.puerto)/\(ruta)")! }
     var pedidos: [String] { ((try? String(contentsOf: self.sitio.appendingPathComponent("pedidos.txt"), encoding: .utf8)) ?? "").split(separator: "\n").map(String.init) }

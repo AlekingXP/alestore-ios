@@ -2810,8 +2810,9 @@ import Testing
                 Respaldo.recuperar(self.respaldos, app: self.app)
                 vistos.insert(notas())
                 #expect([antes, despues].contains(notas()), "\(que), movimiento \(cual): \(notas())")
-                // y, si es lo que la persona pidió, apuntado cuál eligió
-                #expect(Set(self.enRespaldos).subtracting(que == "intercambiar" ? [".a-medias." + self.app] : []) == [".en-curso", self.app, self.app + ".bak"], "\(que), movimiento \(cual)")
+                #expect(Set(self.enRespaldos).subtracting([".a-medias." + self.app]) == [".en-curso", self.app, self.app + ".bak"], "\(que), movimiento \(cual)")
+                // y si el que entra ya está en su lugar, también está apuntado que no se puede ir solo
+                #expect(notas() == antes || self.lee(".a-medias." + self.app, en: self.respaldos)?.contains(que == "importar" ? "traido" : "falta") == true, "\(que), movimiento \(cual)")
                 for y in [self.suyo, bak] where conLista { #expect(throws: Never.self, "\(que), movimiento \(cual)") { try Respaldo.comprobar(y, app: self.app) } }
                 try cambia(self.respaldos, por: copia)
                 if x.bien { break }
