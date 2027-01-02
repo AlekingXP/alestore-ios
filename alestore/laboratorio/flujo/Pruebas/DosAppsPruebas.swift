@@ -61,8 +61,8 @@ import Testing
         /// Por qué puede tener una app respaldos de antes: cada motivo deja uno, como mucho. De los que se guardan por si acaso, uno en total.
         var motivos: [String: Int] = [:]
         var dudosos = Set<String>()
-        /// Lo que hace más de la cuenta en esta historia, para llegar a lo que pasa pocas veces.
-        var mania: Int?
+        /// Lo que hace más de la cuenta en esta historia, para llegar a lo que pasa pocas veces. O lo contrario: solo el uso de siempre, donde no puede sobrar nada.
+        var (manias, tranquila) = ([Int](), false)
         var faltaDeUnDia: [String] = []
         /// Después de un corte, o de volver a otro día, ya no se sabe de dónde viene todo, y preguntar está bien.
         var todoNormal = true
@@ -220,7 +220,7 @@ import Testing
             var (comoHoy, tolera, cortada) = (false, false, false)
             for vez in 1 ... 30
             {
-                let corte = deja || (vez < 6 && Int.random(in: 0 ... 3, using: &azar) == 0) ? Int.random(in: 0 ... 30, using: &azar) : Int.max
+                let corte = deja || (vez < 6 && !self.tranquila && Int.random(in: 0 ... 3, using: &azar) == 0) ? Int.random(in: 0 ... 30, using: &azar) : Int.max
                 let quedan = Quedan(corte, terco: terco)
                 var e = self.encargo(app, alVolver: true, quedan.disco)
                 (e.noEstaba, e.aEseDia, e.gruposComoHoy, e.tolera) = (vacia, elige, comoHoy, tolera)
@@ -311,9 +311,11 @@ import Testing
             let (corto, puesta, hay, seUsa) = (String(app.last!), self.puestas.contains(app), Respaldo.hay(self.respaldos, app: app), self.puestas.contains(app) && !self.aMedias.contains(app))
             let (grupo, archivo) = (self.suyos[app]!.keys.sorted().randomElement(using: &azar), Self.archivos.randomElement(using: &azar)!)
             let hora = relojLoco && Bool.random(using: &azar) ? Date(timeIntervalSinceNow: Double.random(in: -100_000 ... 100_000, using: &azar)) : nil
-            let terco = puesta && grupo != nil && Int.random(in: 0 ... 9, using: &azar) == 0 ? self.carpeta(app, grupo!).appendingPathComponent(archivo) : nil
-            let (azarosa, insiste) = (Int.random(in: 0 ... 19, using: &azar), Int.random(in: 0 ... 3, using: &azar) == 0)
-            switch insiste ? self.mania ?? azarosa : azarosa
+            let terco = puesta && grupo != nil && !self.tranquila && Int.random(in: 0 ... 9, using: &azar) == 0 ? self.carpeta(app, grupo!).appendingPathComponent(archivo) : nil
+            let (azarosa, insiste) = (Int.random(in: 0 ... (self.tranquila ? 12 : 19), using: &azar), Int.random(in: 0 ... 3, using: &azar) == 0)
+            let que = insiste ? self.manias.randomElement(using: &azar) ?? azarosa : azarosa
+            // para traer uno de fuera, antes hay que haberlo sacado
+            switch que == 17 && self.exportados[app] == nil ? 16 : que
             {
             case 0 ... 4 where seUsa && grupo != nil:
                 try self.escribe(app, grupo!, archivo, fecha: hora)
@@ -401,27 +403,34 @@ import Testing
         for historia in 1 ... (deFuera("HISTORIAS") ?? 200)
         {
             let c = try Casa(), cuantas = Int.random(in: 2 ... 3, using: &azar)
+            // a veces comparten los dos grupos, y a veces uno es solo de una
+            if Bool.random(using: &azar) { for x in Casa.apps { c.suyos[x] = Casa.grupos.filter { _ in Int.random(in: 0 ... 2, using: &azar) > 0 }.reduce(into: [:]) { $0[$1] = $1 } } }
             for x in Casa.apps.prefix(cuantas) { try c.pon(x) }
-            c.mania = [nil, 5, 13, 14, 15, 17, 18].randomElement(using: &azar)!
+            c.tranquila = Int.random(in: 0 ... 3, using: &azar) == 0
+            if !c.tranquila { c.manias = Array([5, 12, 13, 14, 15, 17, 17, 18, 18].shuffled(using: &azar).prefix(Int.random(in: 0 ... 3, using: &azar))) }
+            // a una le pasan más cosas que a las otras: en los mismos días llega más lejos
+            let principal = Casa.apps.prefix(cuantas).randomElement(using: &azar)!
             for _ in 1 ... (deFuera("DIAS") ?? 50)
             {
-                let app = Casa.apps.prefix(cuantas).randomElement(using: &azar)!
+                let app = Bool.random(using: &azar) ? principal : Casa.apps.prefix(cuantas).randomElement(using: &azar)!
                 guard let que = try c.dia(app, relojLoco: relojLoco, &azar) else { continue }
                 c.pasos.append(que)
                 if que.hasSuffix("volvio") { restauradas += 1 }
                 let perdido = c.perdido()
-                #expect(perdido.isEmpty, "\(historia): se perdió \(perdido). \(c.pasos)")
-                for x in Casa.apps
-                {
+                let sobran = Casa.apps.compactMap { x -> String? in
                     let (hay, tope) = (Respaldo.deAntes(c.respaldos, app: x).count, (c.motivos[x] ?? 0) + (c.dudosos.contains(x) ? 1 : 0))
-                    #expect(hay <= tope, "\(historia): \(hay) de \(x), y \(tope) motivos. \(c.pasos)")
+                    return hay <= tope ? nil : "\(hay) de \(x), y \(tope) motivos"
                 }
-                if !perdido.isEmpty { return }
+                // con un reloj como es debido no hay nada que guardar por si acaso
+                guard perdido.isEmpty, sobran.isEmpty, c.deMas == 0, relojLoco || c.dudosos.isEmpty else
+                {
+                    Issue.record("\(historia): se perdió \(perdido), sobran \(sobran), por si acaso \(c.dudosos), \(c.deMas) preguntas de más. \(c.pasos)")
+                    return
+                }
             }
-            if deFuera("CUENTA") != nil, c.deMas > 0 { print("\(historia): \(c.pasos)") }
             (preguntas, deMas, calladas) = (preguntas + c.preguntas, deMas + c.deMas, calladas + c.calladas)
         }
         if deFuera("HISTORIAS") != nil { print("preguntas \(preguntas), de más \(deMas), calladas \(calladas), restauradas \(restauradas)") }
-        #expect(preguntas > 0 && calladas > 20 && restauradas > 50 && (relojLoco || deMas == 0), "preguntas \(preguntas), de más \(deMas), calladas \(calladas), restauradas \(restauradas)")
+        #expect(preguntas > 0 && calladas > 20 && restauradas > 50, "preguntas \(preguntas), calladas \(calladas), restauradas \(restauradas)")
     }
 }
