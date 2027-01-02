@@ -2135,8 +2135,9 @@ import Testing
         #expect(self.deAntes.contains { self.lee("group.com.ejemplo/foto", en: $0) != nil })
     }
     
-    /// Si solo queda uno de antes, AleStore lo pone en su lugar por su cuenta. Nadie pidió ese día: al activar la app, lo que comparte sigue como está.
-    @Test func elQuePoneAleStoreNoLoEligioNadie() throws
+    /// Si solo queda uno de antes, AleStore lo pone en su lugar por su cuenta. Nadie pidió ese día: al activar la app, lo que comparte sigue como está. Pero si la persona
+    /// ya lo había pedido y no llegó a volver, sigue pedido, y se pregunta.
+    @Test(arguments: [false, true]) func elQuePoneAleStoreNoLoEligioNadie(yaLoHabiaPedido: Bool) throws
     {
         try self.llenar()
         try self.respalda()
@@ -2144,9 +2145,16 @@ import Testing
         try FileManager.default.moveItem(at: self.suyo, to: Respaldo.lugarDelDeAntes(self.respaldos, self.app))
         try self.vaciar()
         try self.pon("numero", "8", en: self.grupo)
+        if yaLoHabiaPedido
+        {
+            // lo pide, se corta, y después pide otro y ese sí vuelve
+            try Respaldo.intercambiar(self.respaldos, app: self.app, con: #require(self.deAntes.first))
+            try FileManager.default.moveItem(at: self.suyo, to: Respaldo.lugarDelDeAntes(self.respaldos, self.app))
+        }
         #expect(try !Respaldo.intercambiar(self.respaldos, app: self.app))
         var e = self.encargo()
         (e.noEstaba, e.deOtras) = (true, ["group.com.ejemplo"])
+        if yaLoHabiaPedido { #expect(self.falla { _ = try Respaldo.restaurar(e) }?.deOtra?.map(\.grupo) == ["group.com.ejemplo"]); return }
         #expect(try Respaldo.restaurar(e).entera && self.lee("numero", en: self.grupo) == "8" && self.lee("Documents/notas.txt") == "hola")
     }
     

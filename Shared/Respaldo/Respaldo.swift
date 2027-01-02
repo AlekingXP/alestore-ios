@@ -1784,7 +1784,9 @@ extension Respaldo
         if !desistiendo
         {
             Self.conservarAlSalir(suyo, respaldos, app)
-            Self.conservar(elegido, cual == nil ? .falta : .elegido, respaldos, app)
+            // si lo pone AleStore nadie eligió ese día, a no ser que ya lo hubiera pedido o traído antes y siga sin volver
+            let antes = conservados[Self.seña(elegido) ?? ""]
+            Self.conservar(elegido, cual != nil ? .elegido : antes == .elegido || antes == .traido ? antes : .falta, respaldos, app)
         }
         var bien = false
         defer { if !bien, !desistiendo { Self.apuntar(conservados, respaldos, app) } }

@@ -139,7 +139,7 @@ import Testing
             self.repartir(sinAvisar: sinAvisar)
         }
         
-        func escribe(_ app: String, _ grupo: String, _ archivo: String, fecha: Date?) throws
+        func escribe(_ app: String, _ grupo: String, _ archivo: String, fecha: Date) throws
         {
             self.numero += 1
             let (suyo, compartido) = (self.datos(app).appendingPathComponent("Documents/x"), self.carpeta(app, grupo).appendingPathComponent(archivo))
@@ -161,7 +161,7 @@ import Testing
                 }
                 try self.fm.createDirectory(at: x.deletingLastPathComponent(), withIntermediateDirectories: true)
                 try que.write(to: x)
-                if let fecha { try self.fm.setAttributes([.modificationDate: fecha], ofItemAtPath: x.path) }
+                try self.fm.setAttributes([.modificationDate: fecha], ofItemAtPath: x.path)
             }
         }
         
@@ -186,11 +186,11 @@ import Testing
         }
         
         /// `terco`: un archivo que no se deja copiar. Sin otro respaldo entero, la persona acepta que falte; con otro, no se hace. Devuelve si se hizo.
-        func respalda(_ app: String, cuando: Date?, terco: URL?) throws -> Bool
+        func respalda(_ app: String, cuando: Date, terco: URL?) throws -> Bool
         {
             self.numero += 1
             var e = self.encargo(app, alVolver: false)
-            (e.pedido, e.cuando) = ("\(self.numero)", cuando ?? Date())
+            (e.pedido, e.cuando) = ("\(self.numero)", cuando)
             let suyo = terco?.path
             e.disco.copiar = { if $0.path == suyo { throw CocoaError(.fileReadNoPermission) }; try FileManager.default.copyItem(at: $0, to: $1) }
             // la app entró sin sus datos, y la persona dice que se guarde como está
@@ -314,7 +314,9 @@ import Testing
         {
             let (corto, puesta, hay, seUsa) = (String(app.last!), self.puestas.contains(app), Respaldo.hay(self.respaldos, app: app), self.puestas.contains(app) && !self.aMedias.contains(app))
             let (grupo, archivo) = (self.suyos[app]!.keys.sorted().randomElement(using: &azar), self.cuales.randomElement(using: &azar)!)
-            let hora = relojLoco && Bool.random(using: &azar) ? Date(timeIntervalSinceNow: Double.random(in: -100_000 ... 100_000, using: &azar)) : nil
+            // cada cosa, unos segundos después de la anterior: así el resultado no depende de lo rápido que vaya esta máquina
+            let ahora = 1_760_000_000 + Double(self.numero) * 10
+            let hora = Date(timeIntervalSince1970: relojLoco && Bool.random(using: &azar) ? ahora + Double.random(in: -100_000 ... 100_000, using: &azar) : ahora)
             let terco = puesta && grupo != nil && !self.tranquila && Int.random(in: 0 ... 9, using: &azar) == 0 ? self.carpeta(app, grupo!).appendingPathComponent(archivo) : nil
             let (azarosa, insiste) = (Int.random(in: 0 ... (self.tranquila ? 12 : 21), using: &azar), Int.random(in: 0 ... 3, using: &azar) == 0)
             let que = insiste ? self.manias.randomElement(using: &azar) ?? azarosa : azarosa == 5 && self.nadieBorra ? 0 : azarosa
@@ -445,8 +447,8 @@ import Testing
                     let (hay, tope) = (Respaldo.deAntes(c.respaldos, app: x).count, (c.motivos[x] ?? 0) + (c.dudas[x]?.count ?? 0))
                     return hay <= tope ? nil : "\(hay) de \(x), y \(tope) motivos"
                 }
-                // con un reloj como es debido solo hace dudar lo que alguien mudó con su fecha de hace meses
-                let dudas = c.dudas.values.joined().filter { relojLoco ? false : !$0.hasSuffix("/mudada/x") }
+                // con un reloj como es debido solo hace dudar lo que alguien mudó con su fecha de hace meses, y lo que uno borró y otro devolvió más viejo
+                let dudas = relojLoco ? [] : c.dudas.values.joined().filter { x in !x.hasSuffix("/mudada/x") && !c.conAlgoBorrado.contains { x.hasPrefix($0) } }
                 guard perdido.isEmpty, sobran.isEmpty, c.deMas == 0, dudas.isEmpty else
                 {
                     Issue.record("\(historia): se perdió \(perdido), sobran \(sobran), dudas \(dudas), \(c.deMas) preguntas de más. \(c.pasos)")
