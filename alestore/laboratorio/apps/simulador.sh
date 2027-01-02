@@ -10,6 +10,10 @@ cd "$(dirname "$0")"
 echo "commit $(git rev-parse HEAD 2>/dev/null || echo desconocido)"
 
 ./construir.sh proyecto >/dev/null
+# Xcode graba un video de cada prueba de pantalla, y las fotos que hacen falta ya las guarda la prueba. Sin él, mirar lo que se sube tarda un minuto y no media hora.
+ESQUEMA=PruebasAleStore.xcodeproj/xcshareddata/xcschemes/PruebaD.xcscheme
+perl -pi -e 's/<TestAction$/<TestAction\n      systemAttachmentLifetime = "keepNever"/' "$ESQUEMA"
+grep -q keepNever "$ESQUEMA" || { echo "simulador.sh: no encontré dónde apagar el video de las pruebas." >&2; exit 1; }
 ajuste() { sed -n 's|^[[:space:]]*'"$1"'[[:space:]]*=[[:space:]]*\([^[:space:]/]*\).*|\1|p' Ajustes.xcconfig | tail -n 1; }
 APP="$(ajuste PREFIJO).d"
 GRUPO="$(ajuste GRUPO)"
@@ -100,7 +104,7 @@ pantalla() {  # título carpeta prueba: una de las de Fuentes/Pruebas, tocando l
   aviso "Corro $3 en la pantalla ($2)"
   # tres intentos: en estos Mac la app a veces tarda más en abrir de lo que espera la prueba
   if hasta 1500 xcodebuild test-without-building -retry-tests-on-failure -test-iterations 3 -project PruebasAleStore.xcodeproj -scheme PruebaD -destination "id=$ID" \
-      -derivedDataPath "compilado/simulador-$2" -resultBundlePath "$r" "-only-testing:PruebaDEnPantalla/$3" > "compilado/registros/$nombre.log" 2>&1
+      -derivedDataPath "compilado/simulador-$2" -resultBundlePath "$r" -collect-test-diagnostics never "-only-testing:PruebaDEnPantalla/$3" > "compilado/registros/$nombre.log" 2>&1
   then echo "bien   $1"
   else echo "FALLA  $1: míralo en $r"; grep -E "error:" "compilado/registros/$nombre.log" | head -5; FALLAS=1
   fi

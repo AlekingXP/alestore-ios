@@ -72,6 +72,12 @@ final class AuthenticationViewController: UIViewController
         self.passwordTextField.smartInsertDeleteType = .no
         self.passwordTextField.textContentType = .password
 
+        for textField in [self.appleIDTextField!, self.passwordTextField!]
+        {
+            // el gris de iOS no se ve sobre el morado
+            textField.attributedPlaceholder = NSAttributedString(string: textField.placeholder ?? "", attributes: [.foregroundColor: UIColor.white.withAlphaComponent(0.8)])
+        }
+
         #if os(tvOS)
         self.appleIDBackgroundView.backgroundColor = .clear
         self.passwordBackgroundView.backgroundColor = .clear

@@ -41,7 +41,7 @@ xcodegen generate -q
 aviso "Recorro las pantallas"
 BIEN=0
 TEST_RUNNER_ALESTORE_ID="$SUYO" hasta 3000 xcodebuild test -project Recorrido.xcodeproj -scheme Recorrido -destination "id=$ID" -derivedDataPath compilado/prueba \
-  -resultBundlePath compilado/recorrido.xcresult CODE_SIGN_IDENTITY=- > salida/recorrido.log 2>&1 || BIEN=1
+  -resultBundlePath compilado/recorrido.xcresult -collect-test-diagnostics never CODE_SIGN_IDENTITY=- > salida/recorrido.log 2>&1 || BIEN=1
 grep -E "error:|Test Case.*(passed|failed)" salida/recorrido.log | sort -u | cut -c1-300 | head -40 || true
 # lo que la app apuntó mientras tanto: sin cuenta ni iPhone, no hay nada de nadie
 DATOS="$(xcrun simctl get_app_container "$ID" "$SUYO" data 2>/dev/null || true)"

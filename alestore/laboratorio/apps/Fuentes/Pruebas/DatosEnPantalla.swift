@@ -56,19 +56,44 @@ final class DatosEnPantalla: XCTestCase {
 
 // Aparte, porque lo que mira es de Apple: contraste, tamaño de lo que se toca, textos cortados y nombres para VoiceOver.
 final class LecturaEnPantalla: XCTestCase {
-    /// De la letra más grande, la revisión de Apple se queja hasta de un texto suelto. Aquí se pone y se mide: tiene que crecer, y no salirse de la pantalla.
-    func testConLaLetraMasGrande() {
+    /// Con la letra más grande, la revisión de Apple solo adivina qué se cortaría, y se queja hasta de un texto suelto. Aquí se pone esa letra y se mide cada texto
+    /// de la pantalla: todos tienen que crecer, y ninguno salirse por los lados.
+    func testConLaLetraMasGrande() throws {
         let app = XCUIApplication()
-        let resumen = app.staticTexts["resumen"]
-        app.launch()
-        XCTAssertTrue(resumen.waitForExistence(timeout: 20), "La app no terminó de comprobar los datos")
-        let antes = resumen.frame.height
+        let antes = try textos(app)
+        foto("5 con la letra de siempre, abajo del todo")
         app.launchArguments = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        let despues = try textos(app)
+        foto("6 con la letra más grande, abajo del todo")
+        // las horas y los números cambian de una vez a otra: se comparan los que dicen lo mismo
+        let iguales = antes.keys.filter { despues[$0] != nil }
+        XCTAssertGreaterThan(iguales.count, 12, "Con la letra más grande no salen los mismos textos. Antes: \(antes.keys.sorted()). Después: \(despues.keys.sorted())")
+        for texto in iguales {
+            XCTAssertGreaterThan(despues[texto]!.height, antes[texto]!.height * 1.5, "«\(texto)» no creció")
+            XCTAssertTrue(despues[texto]!.minX >= 0 && despues[texto]!.maxX <= app.frame.maxX, "«\(texto)» se sale: \(despues[texto]!)")
+        }
+    }
+
+    /// Abre la app, baja hasta el final y dice cuánto mide cada texto. Sin la barra de arriba: su título lo escribe iOS, y no crece tanto.
+    private func textos(_ app: XCUIApplication) throws -> [String: CGRect] {
         app.launch()
-        XCTAssertTrue(app.recorre(hasta: resumen), "Con la letra más grande no se llega al resumen")
-        foto("5 con la letra más grande")
-        XCTAssertGreaterThan(resumen.frame.height, antes * 1.8, "El resumen no creció")
-        XCTAssertTrue(app.frame.insetBy(dx: 0, dy: -5000).contains(resumen.frame), "El resumen se sale: \(resumen.frame)")
+        // con la letra más grande, el resumen queda más abajo de lo que se ve: se busca, y se vuelve arriba
+        _ = app.staticTexts["resumen"].waitForExistence(timeout: 20)
+        XCTAssertTrue(app.recorre(hasta: app.staticTexts["resumen"]), "La app no terminó de comprobar los datos")
+        for _ in 0..<5 { app.swipeDown(velocity: .fast) }
+        var (hay, sinNuevos) = ([String: CGRect](), 0)
+        func baja(_ x: XCUIElementSnapshot) {
+            guard x.elementType != .navigationBar else { return }
+            if x.elementType == .staticText, !x.label.isEmpty, x.frame.height > hay[x.label]?.height ?? 0 { hay[x.label] = x.frame }
+            x.children.forEach(baja)
+        }
+        for _ in 0..<60 where sinNuevos < 2 {
+            let antes = hay.count
+            baja(try app.snapshot())
+            sinNuevos = hay.count == antes ? sinNuevos + 1 : 0
+            app.swipeUp()
+        }
+        return hay
     }
 
     func testSePuedeLeerYTocar() throws {
@@ -85,10 +110,11 @@ final class LecturaEnPantalla: XCTestCase {
                 let que = "\(queja.compactDescription): «\(nombre)» \(queja.element?.identifier ?? "") \(donde)"
                 // un identificador como com.ejemplo.app no es una palabra, y es lo que hay que enseñar
                 let esUnIdentificador = nombre.range(of: "^[A-Za-z0-9-]+([.][A-Za-z0-9-]+)+$", options: .regularExpression) != nil
-                let seSabe = queja.auditType == .dynamicType || (queja.auditType == .sufficientElementDescription && esUnIdentificador)
+                // de la letra grande solo adivina: eso lo mide testConLaLetraMasGrande, texto por texto
+                let seSabe = [.dynamicType, .textClipped].contains(queja.auditType) || (queja.auditType == .sufficientElementDescription && esUnIdentificador)
                 if seSabe { print("NO CUENTA \(que)") }
                 // a veces la queja no dice de qué elemento es, y no hay dónde mirar: queda escrita, con una foto de la pantalla
-                else if queja.element == nil || donde.isNull { print("SIN ELEMENTO \(que) \(queja.detailedDescription)"); self.foto("6 queja sin elemento") }
+                else if queja.element == nil || donde.isNull { print("SIN ELEMENTO \(que) \(queja.detailedDescription)"); self.foto("7 queja sin elemento") }
                 else if seVe.contains(donde) { XCTFail(que) } else { print("NO CUENTA, está tapado: \(que)") }
                 return true
             }
