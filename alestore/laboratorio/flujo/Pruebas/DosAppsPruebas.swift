@@ -3,8 +3,8 @@ import Testing
 @testable import SideStore
 
 /// Dos o tres apps que comparten grupos, cada una con sus respaldos, muchos días al azar: se desactivan, vuelven, piden uno de antes, traen otro de fuera, pierden un
-/// grupo, y el ayudante se cierra a mitad. Lo que una escribe lleva detrás las señas de todo lo que había antes, así que se puede saber si algo de lo escrito ya no
-/// está en ningún sitio. Los datos son inventados y de usar y tirar.
+/// grupo, un archivo no se deja copiar, y el ayudante se cierra a mitad. Lo que una escribe lleva detrás las señas de todo lo que había antes, así que se puede saber
+/// si algo de lo escrito ya no está en ningún sitio. La foto no: cada una tapa la de antes, y solo se puede pedir con su día. Los datos son inventados y de usar y tirar.
 @Suite(.serialized) struct DosApps
 {
     private struct Azar: RandomNumberGenerator
@@ -13,16 +13,21 @@ import Testing
         mutating func next() -> UInt64 { self.x = self.x &* 6364136223846793005 &+ 1442695040888963407; return self.x ^ (self.x >> 29) }
     }
     
-    /// Un disco que deja de contestar después de tantos pasos.
+    /// Un disco que deja de contestar después de tantos pasos, o que nunca deja poner un archivo en su sitio.
     private final class Quedan: @unchecked Sendable
     {
         private(set) var n: Int
-        init(_ n: Int) { self.n = n }
+        let terco: String?
+        init(_ n: Int, terco: URL?) { (self.n, self.terco) = (n, terco?.path) }
         private func paso() throws { self.n -= 1; if self.n < 0 { throw CocoaError(.fileWriteUnknown) } }
         var disco: Respaldo.Disco
         {
             var x = Respaldo.Disco()
-            x.mover = { try self.paso(); try FileManager.default.moveItem(at: $0, to: $1) }
+            x.mover = { de, a in
+                try self.paso()
+                if a.path == self.terco, de.path.contains("/nuevo/") { throw CocoaError(.fileWriteNoPermission) }
+                try FileManager.default.moveItem(at: de, to: a)
+            }
             x.borrar = { try self.paso(); try FileManager.default.removeItem(at: $0) }
             x.escribir = { try self.paso(); try $0.write(to: $1, options: .atomic) }
             x.espera = {}
@@ -34,7 +39,7 @@ import Testing
     private final class Casa
     {
         enum Fin { case volvio, no, aMedias }
-        static let apps = ["com.ejemplo.d", "com.ejemplo.e", "com.ejemplo.h"], grupos = ["group.uno", "group.dos"], sufijo = ".ABCDE12345", archivos = ["a", "base", "base-wal", "sub/c", "mudada/x"]
+        static let apps = ["com.ejemplo.d", "com.ejemplo.e", "com.ejemplo.h"], grupos = ["group.uno", "group.dos"], sufijo = ".ABCDE12345", archivos = ["a", "base", "base-wal", "sub/c", "mudada/x", "foto"]
         let fm = FileManager.default
         let sitio = FileManager.default.temporaryDirectory.appendingPathComponent("respaldo-\(UUID().uuidString)")
         var puestas = Set<String>()
@@ -49,8 +54,16 @@ import Testing
         /// Los grupos en los que alguien borró algo desde la última vez que se les devolvió un respaldo.
         var conAlgoBorrado = Set<String>()
         var exportados: [String: [URL]] = [:]
-        /// Por qué puede tener una app respaldos de antes: cada motivo deja uno, como mucho.
+        /// Los días que pidió la persona y todavía no han vuelto, con lo que trae cada uno.
+        var pedidos: [String: [[String: String]]] = [:]
+        /// Lo que tenía una app al desactivarse, mientras no vuelva a ella. Eso no se puede ir ni con su permiso.
+        var ultimo: [String: Set<Int>] = [:]
+        /// Por qué puede tener una app respaldos de antes: cada motivo deja uno, como mucho. De los que se guardan por si acaso, uno en total.
         var motivos: [String: Int] = [:]
+        var dudosos = Set<String>()
+        /// Lo que hace más de la cuenta en esta historia, para llegar a lo que pasa pocas veces.
+        var mania: Int?
+        var faltaDeUnDia: [String] = []
         /// Después de un corte, o de volver a otro día, ya no se sabe de dónde viene todo, y preguntar está bien.
         var todoNormal = true
         var (preguntas, deMas, calladas) = (0, 0, 0)
@@ -61,6 +74,7 @@ import Testing
         
         var respaldos: URL { self.sitio.appendingPathComponent("Backups") }
         func datos(_ app: String) -> URL { self.sitio.appendingPathComponent(app) }
+        func texto(_ x: URL) -> String? { try? String(contentsOf: x, encoding: .utf8) }
         func lee(_ x: URL) -> Set<Int> { Set(((try? String(contentsOf: x, encoding: .utf8)) ?? "").split(separator: " ").compactMap { Int($0) }) }
         func usan(_ nombre: String, menos app: String = "") -> Bool { self.puestas.contains { $0 != app && self.suyos[$0]!.values.contains(nombre) } }
         func carpeta(_ app: String, _ grupo: String) -> URL { self.carpetas[self.suyos[app]![grupo]!]! }
@@ -73,6 +87,15 @@ import Testing
         }
         func guardado(de app: String) -> Set<Int> { self.respaldos(de: app).reduce(into: []) { $0.formUnion(self.lee($1.appendingPathComponent("App/Documents/x"))) } }
         func motivo(_ app: String) { self.motivos[app, default: 0] += 1 }
+        /// Lo que trae un respaldo, archivo por archivo. Un grupo es el mismo con el sufijo y sin él.
+        func contenido(_ respaldo: URL) -> [String: String]
+        {
+            var sale: [String: String] = [:]
+            func mira(_ carpeta: String, _ archivo: String, como: String) { if let que = self.texto(respaldo.appendingPathComponent(carpeta + "/" + archivo)) { sale[como + "/" + archivo] = que } }
+            mira("App/Documents", "x", como: "App")
+            for g in Self.grupos { for x in Self.archivos { for suya in [g, g + Self.sufijo] { mira(suya, x, como: g) } } }
+            return sale
+        }
         
         /// iOS le da una carpeta a un grupo cuando hace falta, y se la quita cuando ya no lo lleva ninguna app. La vieja se aparta, para que este disco no repita su
         /// número. `sinAvisar`: la app dejó el grupo sin que AleStore pudiera respaldarlo antes, y lo que no estaba guardado se lo lleva iOS.
@@ -106,11 +129,11 @@ import Testing
             self.repartir()
         }
         
-        func quita(_ app: String) throws
+        func quita(_ app: String, sinAvisar: Bool = false) throws
         {
             self.puestas.remove(app)
             try self.fm.removeItem(at: self.datos(app))
-            self.repartir()
+            self.repartir(sinAvisar: sinAvisar)
         }
         
         func escribe(_ app: String, _ grupo: String, _ archivo: String, fecha: Date?) throws
@@ -119,7 +142,9 @@ import Testing
             let (suyo, compartido) = (self.datos(app).appendingPathComponent("Documents/x"), self.carpeta(app, grupo).appendingPathComponent(archivo))
             for (x, de) in [(compartido, grupo + "/" + archivo), (suyo, app)]
             {
-                let que = Data(self.lee(x).union([self.numero]).sorted().map(String.init).joined(separator: " ").utf8)
+                let tapa = archivo == "foto" && x == compartido
+                if tapa { self.escrito[de]?.subtract(self.lee(x)) }
+                let que = Data((tapa ? [] : self.lee(x)).union([self.numero]).sorted().map(String.init).joined(separator: " ").utf8)
                 self.escrito[de, default: []].insert(self.numero)
                 if archivo == "mudada/x", x == compartido, !self.fm.fileExists(atPath: x.path)
                 {
@@ -157,32 +182,48 @@ import Testing
             return e
         }
         
-        func respalda(_ app: String, cuando: Date?) throws
+        /// `terco`: un archivo que no se deja copiar. Sin otro respaldo entero, la persona acepta que falte; con otro, no se hace. Devuelve si se hizo.
+        func respalda(_ app: String, cuando: Date?, terco: URL?) throws -> Bool
         {
             self.numero += 1
             var e = self.encargo(app, alVolver: false)
             (e.pedido, e.cuando) = ("\(self.numero)", cuando ?? Date())
-            do { _ = try Respaldo.respaldar(e) }
-            catch let f as Respaldo.Falla where f.conTolera
+            let suyo = terco?.path
+            e.disco.copiar = { if $0.path == suyo { throw CocoaError(.fileReadNoPermission) }; try FileManager.default.copyItem(at: $0, to: $1) }
+            // la app entró sin sus datos, y la persona dice que se guarde como está
+            if Respaldo.sinDevolver(self.respaldos, app: app) { self.motivo(app); Respaldo.apuntarVuelta(self.respaldos, app: app, entera: false) }
+            for _ in 1 ... 3
             {
-                e.comoHoy = true
-                self.motivo(app)
-                _ = try Respaldo.respaldar(e)
+                do { _ = try Respaldo.respaldar(e); break }
+                catch let f as Respaldo.Falla where f.motivo == .incompleto && terco != nil
+                {
+                    guard f.conTolera else { return false }
+                    (e.tolera, self.todoNormal) = (true, false)
+                    self.motivo(app)
+                }
+                catch let f as Respaldo.Falla where f.conTolera && !e.comoHoy
+                {
+                    e.comoHoy = true
+                    self.motivo(app)
+                }
             }
             try Respaldo.confirmar(self.respaldos, app: app, pedido: e.pedido!, grupos: Array(self.suyos[app]!.values))
+            Respaldo.quitarMarca(self.respaldos, app: app)
+            return true
         }
         
-        /// Como la operación de AleStore: el ayudante se puede cerrar a la mitad, y se vuelve a abrir con la misma orden. `deja`: la persona no vuelve a abrirlo.
-        func restaura(_ app: String, activando: Bool, acepta: Bool, deja: Bool = false, _ azar: inout Azar) throws -> Fin
+        /// Como la operación de AleStore: el ayudante se puede cerrar a la mitad, y se vuelve a abrir con la misma orden. `vacia`: la app no estaba, y acaba de entrar.
+        /// `elige`: la persona pidió ese día, y no solo activarla. `deja`: no vuelve a abrir el ayudante.
+        func restaura(_ app: String, vacia: Bool, elige: Bool, acepta: Bool, deja: Bool = false, terco: URL? = nil, _ azar: inout Azar) throws -> Fin
         {
-            let suyo = self.respaldos.appendingPathComponent(app)
-            var comoHoy = false
+            let suyo = self.respaldos.appendingPathComponent(app), trae = self.contenido(suyo)
+            var (comoHoy, tolera) = (false, false)
             for vez in 1 ... 30
             {
                 let corte = deja || (vez < 6 && Int.random(in: 0 ... 3, using: &azar) == 0) ? Int.random(in: 0 ... 30, using: &azar) : Int.max
-                let quedan = Quedan(corte)
+                let quedan = Quedan(corte, terco: terco)
                 var e = self.encargo(app, alVolver: true, quedan.disco)
-                (e.noEstaba, e.aEseDia, e.gruposComoHoy) = (activando, !activando, comoHoy)
+                (e.noEstaba, e.aEseDia, e.gruposComoHoy, e.tolera) = (vacia, elige, comoHoy, tolera)
                 // lo que la persona deja ir al pedir otro día: lo que su app tiene hoy, y lo de los grupos que no usa nadie más
                 let solos = e.raices.filter { !$0.ruta.hasPrefix("App/") && !e.deOtras.contains($0.ruta) }.flatMap { r in Self.archivos.map { (GruposDeRespaldo.sinEquipo(r.ruta), $0, self.lee(r.carpeta.appendingPathComponent($0))) } }
                 let mios = self.lee(self.datos(app).appendingPathComponent("Documents/x"))
@@ -190,7 +231,7 @@ import Testing
                 {
                     if quedan.n < 0 { self.todoNormal = false }
                     // se va con su permiso solo lo que ya no está en ningún respaldo
-                    if !activando
+                    if elige
                     {
                         self.todoNormal = false
                         for (g, x, habia) in solos { self.escrito[g + "/" + x]?.subtract(habia.subtracting(self.guardado(g, x)).subtracting(self.deHoy(g, x))) }
@@ -200,10 +241,22 @@ import Testing
                 do
                 {
                     let v = try Respaldo.restaurar(e)
-                    Respaldo.apuntarVuelta(self.respaldos, app: app, entera: !v.omitidos.contains { $0.necesario && $0.nuncaEstuvo != true })
-                    if activando, !e.deOtras.isEmpty, !comoHoy { self.calladas += 1 }
-                    if v.entera { try Respaldo.quitar(self.respaldos, app: app) } else { self.motivo(app) }
+                    Respaldo.apuntarVuelta(self.respaldos, app: app, omitidos: v.omitidos)
+                    if vacia, !elige, !e.deOtras.isEmpty, !comoHoy { self.calladas += 1 }
+                    if v.omitidos.contains(where: { $0.porSiAcaso == true }) { self.dudosos.insert(app) }
+                    if comoHoy || tolera { self.motivo(app) }
+                    if v.entera { try Respaldo.quitar(self.respaldos, app: app) }
                     self.aMedias.remove(app)
+                    if self.ultimo[app]?.isSubset(of: self.lee(self.datos(app).appendingPathComponent("Documents/x"))) == true { self.ultimo[app] = nil }
+                    if let i = self.pedidos[app]?.firstIndex(of: trae)
+                    {
+                        // ya volvió: cada cosa de ese día está en la app o sigue en un respaldo suyo
+                        self.pedidos[app]!.remove(at: i)
+                        var hoy = ["App/x": self.texto(self.datos(app).appendingPathComponent("Documents/x"))]
+                        for r in e.raices where !r.ruta.hasPrefix("App/") { for x in Self.archivos { hoy[GruposDeRespaldo.sinEquipo(r.ruta) + "/" + x] = self.texto(r.carpeta.appendingPathComponent(x)) } }
+                        let guardados = self.respaldos(de: app).map(self.contenido)
+                        self.faltaDeUnDia += trae.filter { x in hoy[x.key] != x.value && !guardados.contains { $0[x.key] == x.value } }.map { "\(app): \($0.key) = \($0.value)" }
+                    }
                     return .volvio
                 }
                 catch let f as Respaldo.Falla where f.deOtra != nil
@@ -215,9 +268,13 @@ import Testing
                         let deCada = Self.archivos.map { (self.lee(suyo.appendingPathComponent(x.grupo + "/" + $0)).intersection(self.escrito[g + "/" + $0] ?? []), self.lee(aqui.appendingPathComponent($0))) }
                         return self.conAlgoBorrado.contains(g) || (deCada.contains { !$0.subtracting($1).isEmpty } && deCada.contains { !$1.subtracting($0).isEmpty })
                     }
-                    if activando, self.todoNormal, !hayQueElegir { self.deMas += 1; self.pasos.append("¡pregunta de más!") }
+                    if vacia, !elige, self.todoNormal, !hayQueElegir { self.deMas += 1; self.pasos.append("¡pregunta de más!") }
                     guard acepta else { return .no }
                     comoHoy = true
+                }
+                catch let f as Respaldo.Falla where f.conTolera && terco != nil && !tolera
+                {
+                    (tolera, self.todoNormal) = (true, false)
                 }
                 catch
                 {
@@ -228,9 +285,15 @@ import Testing
             throw CocoaError(.fileReadUnknown)
         }
         
-        /// Lo escrito que ya no está ni hoy ni en ningún respaldo.
+        /// Lo escrito que ya no está ni hoy ni en ningún respaldo, y lo que le falte a un día que la persona pidió.
         func perdido() -> [String: [Int]]
         {
+            for (app, dias) in self.pedidos
+            {
+                let guardados = self.respaldos(de: app).map(self.contenido)
+                self.faltaDeUnDia += dias.filter { !guardados.contains($0) }.map { "\(app): el día entero, \($0)" }
+            }
+            guard self.faltaDeUnDia.isEmpty else { return [self.faltaDeUnDia.joined(separator: "; "): []] }
             // lo que apartó una restauración a medias sigue guardado en la carpeta de su app
             let apartado = self.aMedias.flatMap { ((try? self.fm.subpathsOfDirectory(atPath: self.datos($0).path)) ?? []).map(self.datos($0).appendingPathComponent) }.reduce(into: Set<Int>()) { $0.formUnion(self.lee($1)) }
             return self.escrito.reduce(into: [:]) { sale, x in
@@ -246,7 +309,9 @@ import Testing
             let (corto, puesta, hay, seUsa) = (String(app.last!), self.puestas.contains(app), Respaldo.hay(self.respaldos, app: app), self.puestas.contains(app) && !self.aMedias.contains(app))
             let (grupo, archivo) = (self.suyos[app]!.keys.sorted().randomElement(using: &azar), Self.archivos.randomElement(using: &azar)!)
             let hora = relojLoco && Bool.random(using: &azar) ? Date(timeIntervalSinceNow: Double.random(in: -100_000 ... 100_000, using: &azar)) : nil
-            switch Int.random(in: 0 ... 19, using: &azar)
+            let terco = puesta && grupo != nil && Int.random(in: 0 ... 9, using: &azar) == 0 ? self.carpeta(app, grupo!).appendingPathComponent(archivo) : nil
+            let (azarosa, insiste) = (Int.random(in: 0 ... 19, using: &azar), Int.random(in: 0 ... 3, using: &azar) == 0)
+            switch insiste ? self.mania ?? azarosa : azarosa
             {
             case 0 ... 4 where seUsa && grupo != nil:
                 try self.escribe(app, grupo!, archivo, fecha: hora)
@@ -255,19 +320,21 @@ import Testing
                 self.borra(app, grupo!, archivo)
                 return "\(corto) borra \(grupo!)/\(archivo)"
             case 6 ... 8 where seUsa:
-                try self.respalda(app, cuando: hora)
-                try self.quita(app)
-                return "desactiva \(corto)"
+                guard try self.respalda(app, cuando: hora, terco: terco) else { return "desactiva \(corto): no, le faltaría algo" }
+                try Respaldo.marcarSinDevolver(self.respaldos, app: app)
+                self.ultimo[app, default: []].formUnion(self.lee(self.datos(app).appendingPathComponent("Documents/x")))
+                // lo que aceptó que faltara se va si nadie más lo usa
+                try self.quita(app, sinAvisar: terco != nil)
+                return "desactiva \(corto)" + (terco == nil ? "" : ", sin \(grupo!)/\(archivo)")
             case 6 ... 11 where !puesta && hay:
                 try self.pon(app)
-                let fin = try self.restaura(app, activando: true, acepta: Int.random(in: 0 ... 3, using: &azar) > 0, &azar)
+                let fin = try self.restaura(app, vacia: true, elige: false, acepta: Int.random(in: 0 ... 3, using: &azar) > 0, &azar)
                 if fin == .no { try self.quita(app) }
                 return "activa \(corto): \(fin)"
             case 12 where seUsa:
-                try self.respalda(app, cuando: hora)
-                return "respalda \(corto)"
+                return "respalda \(corto)" + (terco == nil ? "" : ", sin \(grupo!)/\(archivo)") + (try self.respalda(app, cuando: hora, terco: terco) ? "" : ": no, le faltaría algo")
             case 13 where puesta && hay:
-                return "restaura \(corto): \(try self.restaura(app, activando: false, acepta: true, deja: seUsa && Int.random(in: 0 ... 2, using: &azar) == 0, &azar))"
+                return "restaura \(corto): \(try self.restaura(app, vacia: false, elige: true, acepta: true, deja: seUsa && Int.random(in: 0 ... 2, using: &azar) == 0, terco: terco, &azar))"
             case 14 where seUsa:
                 // una versión sin ese grupo, o que vuelve a traerlo
                 let g = Self.grupos.randomElement(using: &azar)!, lleva = self.suyos[app]![g] != nil
@@ -289,20 +356,30 @@ import Testing
                 return "exporta \(corto)"
             case 17 where seUsa && self.exportados[app] != nil:
                 _ = try Respaldo.importar(self.exportados[app]!.randomElement(using: &azar)!, app: app, en: self.respaldos)
-                // el de antes se va con lo que tenía de la app, y eso se dice. Lo de un grupo, si es lo único que queda, no
-                self.escrito[app]?.formIntersection(self.guardado(de: app).union(self.lee(self.datos(app).appendingPathComponent("Documents/x"))))
+                // el de antes se va con lo que tenía de la app, y eso se dice. Lo de un grupo, si es lo único que queda, no; ni lo último de una app que se desactivó
+                self.escrito[app]?.formIntersection(self.guardado(de: app).union(self.lee(self.datos(app).appendingPathComponent("Documents/x"))).union(self.ultimo[app] ?? []))
                 // el que había, y una copia más de algo que quizá ya estaba
                 for _ in 1 ... 2 { self.motivo(app) }
                 self.todoNormal = false
                 return "importa \(corto)"
-            case 18 where seUsa:
+            case 18 where seUsa || !puesta:
+                // con la app puesta o sin ella. El día que elige tiene que seguir entero hasta que vuelva
                 guard let cual = Respaldo.deAntes(self.respaldos, app: app).map(\.sitio).randomElement(using: &azar) else { return nil }
-                try Respaldo.intercambiar(self.respaldos, app: app, con: cual)
+                self.pedidos[app, default: []].append(self.contenido(cual))
+                let seCambio = try Respaldo.intercambiar(self.respaldos, app: app, con: cual)
                 self.motivo(app)
                 self.todoNormal = false
                 // AleStore se puede cerrar antes de devolverlo
                 if Int.random(in: 0 ... 2, using: &azar) == 0 { return "pide uno de antes de \(corto), y se corta" }
-                return "vuelve uno de antes de \(corto): \(try self.restaura(app, activando: false, acepta: true, &azar))"
+                if !puesta { try self.pon(app) }
+                let fin = try self.restaura(app, vacia: !puesta, elige: true, acepta: Int.random(in: 0 ... 3, using: &azar) > 0, &azar)
+                if fin == .no
+                {
+                    // no se restauró: cada uno vuelve a su sitio
+                    if !puesta { try self.quita(app) }
+                    if seCambio { try Respaldo.intercambiar(self.respaldos, app: app, desistiendo: true) }
+                }
+                return "vuelve uno de antes de \(corto)\(puesta ? "" : ", que no estaba"): \(fin)"
             case 19 where Int.random(in: 0 ... 4, using: &azar) == 0:
                 try? self.fm.removeItem(at: self.respaldos.appendingPathComponent(".lineas.json"))
                 Self.apps.forEach(self.motivo)
@@ -313,7 +390,7 @@ import Testing
         }
     }
     
-    /// DIAS=400 HISTORIAS=2000 SEMILLA=7 corre otras, y más. Con el reloj loco, las horas no dicen nada: no se puede saber cuál de dos es más nuevo, y se guardan de más.
+    /// DIAS=400 HISTORIAS=2000 SEMILLA=7 corre otras, y más. Con el reloj loco, las horas no dicen nada: no se puede saber cuál de dos es más nuevo, y se guarda uno más.
     @Test(arguments: [false, true]) func nadaDeLoQueCompartenSePierdeSinDecirlo(relojLoco: Bool) throws
     {
         let deFuera = { (x: String) in ProcessInfo.processInfo.environment[x].flatMap(Int.init) }
@@ -323,6 +400,7 @@ import Testing
         {
             let c = try Casa(), cuantas = Int.random(in: 2 ... 3, using: &azar)
             for x in Casa.apps.prefix(cuantas) { try c.pon(x) }
+            c.mania = [nil, 5, 13, 14, 15, 17, 18].randomElement(using: &azar)!
             for _ in 1 ... (deFuera("DIAS") ?? 40)
             {
                 let app = Casa.apps.prefix(cuantas).randomElement(using: &azar)!
@@ -331,7 +409,11 @@ import Testing
                 if que.hasSuffix("volvio") { restauradas += 1 }
                 let perdido = c.perdido()
                 #expect(perdido.isEmpty, "\(historia): se perdió \(perdido). \(c.pasos)")
-                if !relojLoco { for x in Casa.apps { #expect(Respaldo.deAntes(c.respaldos, app: x).count <= c.motivos[x] ?? 0, "\(historia): \(Respaldo.deAntes(c.respaldos, app: x).count) de \(x), y \(c.motivos[x] ?? 0) motivos. \(c.pasos)") } }
+                for x in Casa.apps
+                {
+                    let (hay, tope) = (Respaldo.deAntes(c.respaldos, app: x).count, (c.motivos[x] ?? 0) + (c.dudosos.contains(x) ? 1 : 0))
+                    #expect(hay <= tope, "\(historia): \(hay) de \(x), y \(tope) motivos. \(c.pasos)")
+                }
                 if !perdido.isEmpty { return }
             }
             if deFuera("CUENTA") != nil, c.deMas > 0 { print("\(historia): \(c.pasos)") }

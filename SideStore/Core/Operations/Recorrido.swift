@@ -58,8 +58,7 @@ extension InstallAppOperationContext
     private func darPorDevuelto(_ app: String)
     {
         guard let vuelta = self.vuelta, let respaldos = FileManager.default.appBackupsDirectory else { return }
-        // lo que nunca tuvo no cuenta: si no, una app con un archivo que iOS no deja leer guardaría otro respaldo entero cada vez
-        Respaldo.apuntarVuelta(respaldos, app: app, entera: !vuelta.omitidos.contains { $0.necesario && $0.nuncaEstuvo != true })
+        Respaldo.apuntarVuelta(respaldos, app: app, omitidos: vuelta.omitidos)
     }
     
     /// La app volvió a su lugar, o ya no hay ninguna.

@@ -38,6 +38,8 @@ enum Respaldo
         var necesario: Bool
         /// Al restaurar: el respaldo ya decía que no lo tenía. Se queda como está en la app, y no es algo de él que falte por volver.
         var nuncaEstuvo: Bool?
+        /// Lo que dos apps comparten se quedó como está hoy, y algo del respaldo parecía más nuevo. Seguramente no falta nada.
+        var porSiAcaso: Bool?
     }
 
     struct Manifiesto: Codable, Equatable, Sendable
@@ -370,18 +372,44 @@ extension Respaldo
     private static func enCurso(_ respaldos: URL) -> URL { respaldos.appendingPathComponent(".en-curso", isDirectory: true) }
     private static func anterior(_ respaldos: URL, _ app: String) -> URL { respaldos.appendingPathComponent(".anterior." + app, isDirectory: true) }
     private static func marca(_ respaldos: URL, _ app: String) -> URL { respaldos.appendingPathComponent(".sin-devolver." + app) }
-    /// Las señas de los respaldos que tienen algo que no volvió a la app, o que la persona eligió y todavía no han vuelto. Mientras estén aquí no se borran solos, se llamen como se llamen.
+    /// Por qué un respaldo no se borra solo.
+    private enum Razon: String
+    {
+        /// Algo suyo no volvió a la app, o es lo último que queda de ella.
+        case falta
+        /// La persona pidió volver a ese día, y todavía no ha vuelto.
+        case elegido
+        /// Por si acaso: volvió, pero lo que comparte con otra app parecía más nuevo que lo de hoy.
+        case dudoso
+    }
+    /// Las señas de los que no se borran solos, se llamen como se llamen, y por qué.
     private static func listaDeConservados(_ respaldos: URL, _ app: String) -> URL { respaldos.appendingPathComponent(".a-medias." + app) }
-    private static func conservados(_ respaldos: URL, _ app: String) -> Set<String> { Set(((try? String(contentsOf: Self.listaDeConservados(respaldos, app), encoding: .utf8)) ?? "").split(separator: "\n").map(String.init)) }
-    private static func seConserva(_ x: URL, _ respaldos: URL, _ app: String) -> Bool { Self.seña(x).map(Self.conservados(respaldos, app).contains) == true }
+    private static func conservados(_ respaldos: URL, _ app: String) -> [String: Razon]
+    {
+        return ((try? String(contentsOf: Self.listaDeConservados(respaldos, app), encoding: .utf8)) ?? "").split(separator: "\n").reduce(into: [:]) { sale, x in
+            let y = x.split(separator: " ")
+            if let s = y.first { sale[String(s)] = y.dropFirst().first.flatMap { Razon(rawValue: String($0)) } ?? .falta }
+        }
+    }
+    private static func apuntar(_ van: [String: Razon], _ respaldos: URL, _ app: String)
+    {
+        let lista = Self.listaDeConservados(respaldos, app)
+        if van.isEmpty { try? FileManager.default.removeItem(at: lista) }
+        else { try? Data(van.map { "\($0.key) \($0.value.rawValue)" }.sorted().joined(separator: "\n").utf8).write(to: lista, options: .atomic) }
+    }
+    private static func porQueSeConserva(_ x: URL, _ respaldos: URL, _ app: String) -> Razon? { Self.seña(x).flatMap { Self.conservados(respaldos, app)[$0] } }
     /// Apunta uno, o lo quita, y de paso olvida los que ya no están.
-    private static func conservar(_ x: URL, _ si: Bool, _ respaldos: URL, _ app: String)
+    private static func conservar(_ x: URL, _ razon: Razon?, _ respaldos: URL, _ app: String)
     {
         let hay = Set(([Self.lugar(respaldos, app), Self.anterior(respaldos, app), Self.cambiando(respaldos, app)] + Self.losDeAntes(respaldos, app)).compactMap(Self.seña))
-        var van = Self.conservados(respaldos, app).intersection(hay)
-        if let s = Self.seña(x) { if si { van.insert(s) } else { van.remove(s) } }
-        let lista = Self.listaDeConservados(respaldos, app)
-        if van.isEmpty { try? FileManager.default.removeItem(at: lista) } else { try? Data(van.sorted().joined(separator: "\n").utf8).write(to: lista, options: .atomic) }
+        var van = Self.conservados(respaldos, app).filter { hay.contains($0.key) }
+        if let s = Self.seña(x) { van[s] = razon }
+        Self.apuntar(van, respaldos, app)
+    }
+    /// Con la marca de «sin devolver», ese es lo único que queda de los datos de la app: salga como salga de su lugar, no se borra solo.
+    private static func conservarSiEsLoUltimo(_ x: URL, _ respaldos: URL, _ app: String)
+    {
+        if Self.tieneLoQueFalta(x, respaldos, app), Self.porQueSeConserva(x, respaldos, app) == nil { Self.conservar(x, .falta, respaldos, app) }
     }
     /// Donde espera el que se está cambiando de sitio, y el que se va cuando el cambio termina. Con nombre propio: lo de `.en-curso` se borra al empezar.
     private static func cambiando(_ respaldos: URL, _ app: String) -> URL { respaldos.appendingPathComponent(".cambiando." + app, isDirectory: true) }
@@ -480,20 +508,27 @@ extension Respaldo
     private static func jubilar(_ viejo: URL, por nuevo: Manifiesto, _ respaldos: URL, _ app: String, _ disco: Disco)
     {
         guard Self.existe(viejo) else { return }
-        let m = (try? Self.manifiesto(de: viejo)).flatMap { $0 }, faltan = m.map { Self.tieneLoUnico($0, sin: nuevo) } == true
-        if let m, m.version > 0, !faltan, !Self.seConserva(viejo, respaldos, app) { try? Self.tirar(viejo, respaldos, app, disco); return }
-        if faltan { Self.conservar(viejo, true, respaldos, app) }
+        let m = (try? Self.manifiesto(de: viejo)).flatMap { $0 }, faltan = m.map { Self.tieneLoUnico($0, sin: nuevo, salioDeEl: true) } == true, razon = Self.porQueSeConserva(viejo, respaldos, app)
+        if let m, m.version > 0, !faltan, razon == nil { try? Self.tirar(viejo, respaldos, app, disco); return }
+        if faltan { Self.conservar(viejo, .falta, respaldos, app) }
+        else if razon == .dudoso
+        {
+            // de los que se guardan por si acaso basta el último: con un reloj que va y viene habría otro cada vez
+            for x in Self.losDeAntes(respaldos, app) where Self.porQueSeConserva(x, respaldos, app) == .dudoso { try? Self.tirar(x, respaldos, app, disco) }
+        }
         try? disco.mover(viejo, Self.sitioLibre(respaldos, app))
     }
 
     /// ¿Guarda el que se va la última copia de algo? De lo que la app cambió o borró, no: el nuevo es como está ella hoy. Sí de lo que esta vez no se dejó leer, y
     /// de lo de un grupo que la app perdió y ha vuelto a tener: su carpeta entró vacía, y lo que guardaba solo está aquí.
-    private static func tieneLoUnico(_ viejo: Manifiesto, sin nuevo: Manifiesto) -> Bool
+    /// `salioDeEl`: el nuevo se hizo teniendo este delante, y de un grupo que la app ya no tiene copió lo suyo. Si no, lo que trae de ese grupo es de otro día.
+    private static func tieneLoUnico(_ viejo: Manifiesto, sin nuevo: Manifiesto, salioDeEl: Bool = false) -> Bool
     {
         let hay = Dictionary(nuevo.fichas.map { ($0.ruta, $0) }) { a, _ in a }
-        let (suyos, traidas) = (Set(viejo.fichas.map { Self.raiz(de: $0.ruta) }).filter { !($0 + "/").hasPrefix(GruposDeRespaldo.deLaApp + "/") }, Set(nuevo.heredadas ?? []))
+        let (suyos, heredadas) = (Set(viejo.fichas.map { Self.raiz(de: $0.ruta) }).filter { !($0 + "/").hasPrefix(GruposDeRespaldo.deLaApp + "/") }, Set(nuevo.heredadas ?? []))
+        let traidas = salioDeEl ? heredadas : []
         // de uno que no dejó de cambiar hay copia. De una carpeta que no se dejó mirar solo hay la carpeta
-        let faltan = Set(nuevo.omitidos.filter { o in (hay[o.ruta]?.clase ?? .carpeta) == .carpeta && (o.necesario || traidas.contains(Self.raiz(de: o.ruta))) }.map(\.ruta))
+        let faltan = Set(nuevo.omitidos.filter { o in (hay[o.ruta]?.clase ?? .carpeta) == .carpeta && (o.necesario || heredadas.contains(Self.raiz(de: o.ruta))) }.map(\.ruta))
         // un grupo es el mismo con el sufijo de la cuenta y sin él
         let suNombre = Dictionary(GruposDeRespaldo.reparto(Set(nuevo.fichas.map { Self.raiz(de: $0.ruta) }).subtracting(traidas).sorted(), suyos.subtracting(traidas).sorted()).map { ($0.value, $0.key) }) { a, _ in a }
         let deHoy = Dictionary(uniqueKeysWithValues: suyos.subtracting(traidas).map { g in (g, suNombre[g].flatMap { nuevo.lineas?[$0] }) })
@@ -513,7 +548,7 @@ extension Respaldo
         let otros = tambienElDeAntes ? [Self.cambiando(respaldos, app), Self.saliente(respaldos, app)] + Self.losDeAntes(respaldos, app) : []
         for x in [Self.anterior(respaldos, app), Self.lugar(respaldos, app)] + otros where Self.existe(x) { try Self.tirar(x, respaldos, app, disco) }
         for x in Self.aMedias(respaldos, app) + [Self.marca(respaldos, app), Self.sitioDelResultado(respaldos, app)] where Self.existe(x) { try FileManager.default.removeItem(at: x) }
-        Self.conservar(Self.lugar(respaldos, app), false, respaldos, app)
+        Self.conservar(Self.lugar(respaldos, app), nil, respaldos, app)
     }
 
     /// Todo lo que hay en la carpeta de respaldos, por la app a la que pertenece: también los intentos cortados y el que había antes de importar otro.
@@ -543,13 +578,20 @@ extension Respaldo
     }
     static func quitarMarca(_ respaldos: URL, app: String) { try? FileManager.default.removeItem(at: Self.marca(respaldos, app)) }
 
-    /// Los datos volvieron y la app está puesta. Si algo no volvió, se apunta: cuando haya otro respaldo, este se guarda en vez de borrarse, porque es el único que lo tiene.
-    static func apuntarVuelta(_ respaldos: URL, app: String, entera: Bool)
+    /// Los datos volvieron y la app está puesta. Si algo no volvió, o no se sabe, se apunta: cuando haya otro respaldo, este se guarda en vez de borrarse.
+    static func apuntarVuelta(_ respaldos: URL, app: String, entera: Bool) { Self.apuntarVuelta(respaldos, app, entera ? nil : .falta) }
+    /// Con lo que dejó dicho el ayudante. Lo que el respaldo nunca tuvo no cuenta: si no, una app con un archivo que iOS no deja leer guardaría otro entero cada vez.
+    static func apuntarVuelta(_ respaldos: URL, app: String, omitidos: [Omitido])
+    {
+        let faltan = omitidos.filter { $0.necesario && $0.nuncaEstuvo != true }
+        Self.apuntarVuelta(respaldos, app, faltan.isEmpty ? nil : faltan.allSatisfy { $0.porSiAcaso == true } ? .dudoso : .falta)
+    }
+    private static func apuntarVuelta(_ respaldos: URL, _ app: String, _ razon: Razon?)
     {
         let suyo = Self.lugar(respaldos, app)
-        Self.conservar(suyo, !entera, respaldos, app)
+        Self.conservar(suyo, razon, respaldos, app)
         // la marca se va la última: si no se pudo apuntar lo que falta, el siguiente respaldo se sigue deteniendo
-        if entera || !Self.existe(suyo) || Self.seConserva(suyo, respaldos, app) { Self.quitarMarca(respaldos, app: app) }
+        if razon == nil || !Self.existe(suyo) || Self.porQueSeConserva(suyo, respaldos, app) != nil { Self.quitarMarca(respaldos, app: app) }
     }
 }
 
@@ -689,8 +731,6 @@ extension Respaldo
         return Self.hex(h.finalize())
     }
     private static func huella(_ grupo: String, _ carpeta: URL) -> String { Self.huella(Self.foto([grupo: carpeta]), grupo, carpeta) }
-
-    private static func ultimaFecha(_ grupo: String, _ carpeta: URL) -> Int64? { Self.foto([grupo: carpeta]).values.compactMap(\.cambio).max().map { Int64($0.timeIntervalSince1970) } }
 }
 
 // MARK: - De dónde viene
@@ -832,7 +872,7 @@ extension Respaldo
         {
             guard e.comoHoy else { throw Falla(motivo: .noVolvio, detalle: "Una restauración se cortó, y los datos de la app cambiaron después. Haz un respaldo y di que se guarde como está hoy.", omitidos: despues, conTolera: true) }
             // aquella no terminó: el respaldo de entonces tiene cosas que no volvieron, y al confirmar este se guarda en vez de borrarse
-            Self.conservar(e.suyo, true, e.respaldos, e.app)
+            Self.conservar(e.suyo, .falta, e.respaldos, e.app)
             guard Self.soltar(e.taller, de: e.taller, disco) else { throw Falla(motivo: .noVolvio, detalle: "No se pudo recoger lo que dejó a medias una restauración anterior.") }
         }
         Self.recuperar(e.respaldos, app: e.app, disco: disco)
@@ -1342,6 +1382,9 @@ extension Respaldo
         let intento = taller.appendingPathComponent("\((Self.intentos(taller).last.flatMap { Int($0.lastPathComponent) } ?? 0) + 1)", isDirectory: true)
         guard pendientes.isEmpty else { throw Falla(motivo: .noVolvio, detalle: "Una restauración anterior se cortó y todavía no se pudo deshacer.", omitidos: pendientes) }
         Self.recuperar(e.respaldos, app: e.app, disco: disco)
+        // se pidió volver a ese día y se cortó antes de que volviera: quien después activa la app está terminando aquello
+        var e = e
+        if Self.porQueSeConserva(suyo, e.respaldos, e.app) == .elegido { e.aEseDia = true }
 
         guard Self.existe(suyo) else { throw Falla(motivo: .noHay) }
         let lista = try Self.manifiesto(de: suyo)
@@ -1571,7 +1614,7 @@ extension Respaldo
             .map { Omitido(ruta: $0.ruta, porque: $0.porque, necesario: $0.necesario, nuncaEstuvo: !(enLista.contains($0.ruta) && intocables.contains($0.ruta))) }
         let dejadas = compartidas.cambiaron.map { Omitido(ruta: $0.grupo, porque: "también la usa otra app: se queda como está hoy", necesario: true) }
             + compartidas.siguen.map { compartidas.dudosas.contains($0)
-                ? Omitido(ruta: $0, porque: "también la usa otra app, y se queda como está hoy, aunque lo del respaldo parece más nuevo: por eso se conserva", necesario: true)
+                ? Omitido(ruta: $0, porque: "también la usa otra app, y se queda como está hoy, aunque algo del respaldo parece más nuevo: por eso se conserva", necesario: true, porSiAcaso: true)
                 : Omitido(ruta: $0, porque: "también la usa otra app, y no le falta nada: se queda como está hoy", necesario: false) }
         return Vuelta(manifiesto: m, omitidos: omitidos + nunca + dejadas, sinSitio: sinSitio)
     }
@@ -1579,7 +1622,8 @@ extension Respaldo
     /// Las carpetas de grupos que usa también otra app. `siguen`: no hay nada que devolverles, porque tienen todo lo que trae el respaldo, o porque la app no estaba
     /// puesta y lo de hoy continúa lo que ella dejó: es como si no se hubiera ido. `vuelven`: hoy no hay nada, o es el respaldo el que tiene todo lo de hoy. Se
     /// devuelven, y nadie pierde nada. `cambiaron`: cada parte tiene algo que la otra no, y eso lo decide la persona.
-    /// `dudosas`: de las que siguen, las que hoy son más viejas que en el respaldo. Puede haberles devuelto algo de antes quien no lleva estas cuentas, como la 0.1.7.
+    /// `dudosas`: de las que siguen, las que hoy tienen de otra forma algún archivo, y con una fecha más vieja que la del respaldo. Puede haberles devuelto algo de
+    /// antes quien no lleva estas cuentas, como la 0.1.7. Que falte uno no dice nada: lo normal es que la otra app ya lo usara y lo borrara.
     private static func compartidas(_ e: Encargo, _ m: Manifiesto) -> (siguen: [String], dudosas: Set<String>, cambiaron: [Compartida], vuelven: [String: (linea: Linea?, huella: String)])
     {
         var sale = (siguen: [String](), dudosas: Set<String>(), cambiaron: [Compartida](), vuelven: [String: (linea: Linea?, huella: String)]())
@@ -1592,29 +1636,37 @@ extension Respaldo
             if hoy.isEmpty { sale.vuelven[g] = (deHoy, huella); continue }
             let suyas = m.fichas.filter { $0.clase != .carpeta && Self.esta($0.ruta, en: g) && !Self.delSistema($0.ruta) && !Self.seVuelveACrear($0.ruta) }
             if suyas.isEmpty { sale.siguen.append(g); continue }
-            let fechas = Self.fechas(g, carpeta, e, m)
+            func esIgual(_ f: Ficha) -> Bool
+            {
+                guard let x = hoy[f.ruta], x.clase == f.clase, x.destino == f.destino else { return false }
+                return f.clase != .archivo || (x.bytes == f.bytes && (try? Self.resumen(carpeta.appendingPathComponent(Self.resto(f.ruta, de: g))).sha256) == f.sha256)
+            }
             if e.noEstaba, !e.aEseDia, deHoy?.tiene(suyas.map { Self.resto($0.ruta, de: g) }, de: suLinea) == true
             {
                 sale.siguen.append(g)
-                if fechas.hoy ?? 0 < fechas.respaldo ?? 0 { sale.dudosas.insert(g) }
+                let suyo = Self.foto([g: e.suyo.appendingPathComponent(g)])
+                if suyas.contains(where: { f in Self.fecha(hoy[f.ruta]).map { $0 < Self.fecha(suyo[f.ruta], de: m) ?? .min } == true && !esIgual(f) }) { sale.dudosas.insert(g) }
                 continue
             }
             if suLinea?.tiene(hoy.keys.map { Self.resto($0, de: g) }, de: deHoy) == true { sale.vuelven[g] = (deHoy, huella); continue }
             // no se sabe de dónde viene cada uno. Antes de preguntar se comparan: si todo lo de uno está igual en el otro, no hay nada que elegir
-            let iguales = suyas.filter { f in
-                guard let x = hoy[f.ruta], x.clase == f.clase, x.destino == f.destino else { return false }
-                return f.clase != .archivo || (x.bytes == f.bytes && (try? Self.resumen(carpeta.appendingPathComponent(Self.resto(f.ruta, de: g))).sha256) == f.sha256)
-            }.count
-            if iguales == suyas.count { sale.siguen.append(g) } else if iguales == hoy.count { sale.vuelven[g] = (deHoy, huella) } else { sale.cambiaron.append(fechas) }
+            let iguales = suyas.filter(esIgual).count
+            if iguales == suyas.count { sale.siguen.append(g) } else if iguales == hoy.count { sale.vuelven[g] = (deHoy, huella) } else { sale.cambiaron.append(Self.fechas(g, carpeta, e, m)) }
         }
         return sale
     }
 
+    /// Cuándo cambió un archivo por última vez, en segundos desde 1970. `de`: está en ese respaldo. Al abrir un ZIP cada uno se escribe de nuevo, con la fecha de ese
+    /// día, y ninguno puede ser posterior al respaldo que lo trae.
+    private static func fecha(_ x: Estado?, de m: Manifiesto? = nil) -> Int64?
+    {
+        guard let suya = x?.cambio.map({ Int64($0.timeIntervalSince1970) }) else { return nil }
+        return m.map { $0.version > 0 ? min(suya, $0.cuando) : suya } ?? suya
+    }
     private static func fechas(_ grupo: String, _ carpeta: URL, _ e: Encargo, _ m: Manifiesto) -> Compartida
     {
-        // al abrir un ZIP cada archivo se escribe de nuevo, con la fecha de ese día. Ninguno puede ser posterior al respaldo que lo trae
-        let suya = Self.ultimaFecha(grupo, e.suyo.appendingPathComponent(grupo)).map { m.version > 0 ? min($0, m.cuando) : $0 }
-        return Compartida(grupo: grupo, hoy: Self.ultimaFecha(grupo, carpeta), respaldo: suya)
+        func ultima(_ x: URL, _ m: Manifiesto? = nil) -> Int64? { Self.foto([grupo: x]).values.compactMap { Self.fecha($0, de: m) }.max() }
+        return Compartida(grupo: grupo, hoy: ultima(carpeta), respaldo: ultima(e.suyo.appendingPathComponent(grupo), m))
     }
     private static func chocan(_ x: [Compartida]) -> Falla { Falla(motivo: .noVolvio, detalle: "También usa esa carpeta otra app, y hoy no está como en el respaldo: \(x.map(\.grupo).joined(separator: ", ")).", deOtra: x) }
 }
@@ -1669,16 +1721,16 @@ extension Respaldo
 
         let (suyo, bak, cambiando, saliente) = (Self.lugar(respaldos, app), Self.lugarDelDeAntes(respaldos, app), Self.cambiando(respaldos, app), Self.saliente(respaldos, app))
         guard Self.existe(suyo) else { try disco.mover(nuevo, suyo); return trae != nil }
-        // el de antes se va, menos si es el que tiene lo que no volvió a la app, o si guarda de un grupo algo que no está en los otros dos: ese pasa a esperar detrás
+        // con la marca, el que hay es lo único que queda de sus datos: pasa a ser uno de los que no se borran solos
+        Self.conservarSiEsLoUltimo(suyo, respaldos, app)
+        // el de antes se va, menos si es de esos, o si guarda de un grupo algo que no está en los otros dos: entonces pasa a esperar detrás
         let (deBak, deSuyo) = ((try? Self.manifiesto(de: bak)).flatMap { $0 }, (try? Self.manifiesto(de: suyo)).flatMap { $0 })
         let esUnico = deBak.map { x in deSuyo.map { Self.tieneLoUnico(x, sin: $0) } == true && trae.map { Self.tieneLoUnico(x, sin: $0) } != false } == true
-        let detras = Self.existe(bak) && (esUnico || Self.seConserva(bak, respaldos, app)) ? Self.sitioLibre(respaldos, app) : nil
+        let detras = Self.existe(bak) && (esUnico || Self.porQueSeConserva(bak, respaldos, app) != nil) ? Self.sitioLibre(respaldos, app) : nil
         if !reemplaza, detras == nil, Self.existe(bak), ![suyo, bak].allSatisfy({ (try? Self.comprobar($0, app: app)) != nil })
         {
             throw Falla(motivo: .sinConfirmar, detalle: "Se borraría el que había antes, y no se puede comprobar cuál de los dos que tienes está entero.", conTolera: true)
         }
-        // con la marca, el que hay es lo único que queda de sus datos: pasa a ser uno de los que no se borran solos
-        if Self.tieneLoQueFalta(suyo, respaldos, app) { Self.conservar(suyo, true, respaldos, app) }
         do
         {
             try disco.mover(suyo, cambiando)
@@ -1700,8 +1752,8 @@ extension Respaldo
         return trae != nil
     }
 
-    /// Cambia el respaldo por uno de los de antes: el primero, si no se dice cuál. No se borra ninguno, y el elegido tampoco se irá solo hasta que vuelva a la app,
-    /// aunque AleStore se cierre antes de devolverlo. Devuelve si había con cuál cambiarlo: entonces, volver a hacerlo, `desistiendo`, los deja como estaban.
+    /// Cambia el respaldo por uno de los de antes: el que eligió la persona, o el primero. No se borra ninguno, y el que vuelve a su lugar tampoco se irá solo hasta
+    /// que llegue a la app, aunque AleStore se cierre antes. Devuelve si había con cuál cambiarlo: entonces, volver a hacerlo, `desistiendo`, los deja como estaban.
     @discardableResult
     static func intercambiar(_ respaldos: URL, app: String, con cual: URL? = nil, desistiendo: Bool = false, disco: Disco = .deVerdad) throws -> Bool
     {
@@ -1710,11 +1762,15 @@ extension Respaldo
         Self.recuperar(respaldos, app: app, disco: disco)
         let (suyo, bak, cambiando) = (Self.lugar(respaldos, app), Self.lugarDelDeAntes(respaldos, app), Self.cambiando(respaldos, app))
         guard let elegido = Self.losDeAntes(respaldos, app).first(where: { señas == nil || Self.seña($0) == señas }) else { throw Falla(motivo: .noHay) }
-        // antes de moverlo, por si se corta justo después. Si no se deja mover, la marca vuelve a como estaba
-        let yaEstaba = desistiendo || Self.seConserva(elegido, respaldos, app), suya = Self.seña(elegido)
-        if !yaEstaba { Self.conservar(elegido, true, respaldos, app) }
+        // antes de moverlos, por si se corta justo después. Si no se dejan mover, queda apuntado lo de antes
+        let conservados = Self.conservados(respaldos, app)
+        if !desistiendo
+        {
+            Self.conservarSiEsLoUltimo(suyo, respaldos, app)
+            Self.conservar(elegido, cual == nil ? .falta : .elegido, respaldos, app)
+        }
         var bien = false
-        defer { if !bien, !yaEstaba, let x = ([suyo] + Self.losDeAntes(respaldos, app)).first(where: { Self.seña($0) == suya }) { Self.conservar(x, false, respaldos, app) } }
+        defer { if !bien, !desistiendo { Self.apuntar(conservados, respaldos, app) } }
         if elegido.lastPathComponent != bak.lastPathComponent
         {
             // pasa a ser el primero, y el cambio es siempre con ese: un corte en medio solo los deja en otro orden
