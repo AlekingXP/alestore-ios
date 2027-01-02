@@ -193,12 +193,44 @@ import Testing
     }
     
     /// El widget tiene un grupo que termina como si llevara un equipo detrás. La app pide por primera vez uno que se llama como su principio: son dos, y no comparten.
-    @Test func unGrupoNuevoDeLaAppNoEsElQueYaTeniaElWidget() async throws
+    @Test(arguments: [false, true]) func unGrupoNuevoDeLaAppNoEsElQueYaTeniaElWidget(unSoloPerfil: Bool) async throws
     {
-        let m = try Mundo(), (otro, delWidget) = ("group.com.ejemplo.otro", self.suyo + ".WIDGETDATA")
-        try await m.hacer(.install(self.app(m, [otro], widget: [otro, delWidget])))
-        try await m.hacer(.update(self.app(m, [otro, self.suyo], widget: [otro, delWidget])))
-        #expect(m.telefono.grupos(self.id) == [[self.conSufijo, otro + ".ABCDE12345"], [delWidget + ".ABCDE12345", otro + ".ABCDE12345"]])
+        let (otro, delWidget) = ("group.com.ejemplo.otro", self.suyo + ".WIDGETDATA")
+        // y al revés: el que lo estrena es el widget
+        for (antes, despues) in [(([otro], [otro, delWidget]), ([otro, self.suyo], [otro, delWidget])), (([otro, self.suyo], [otro]), ([otro, self.suyo], [otro, delWidget]))]
+        {
+            let m = try Mundo()
+            m.unSoloPerfil = unSoloPerfil
+            try await m.hacer(.install(self.app(m, antes.0, widget: antes.1)))
+            try await m.hacer(.update(self.app(m, despues.0, widget: despues.1)))
+            #expect(m.telefono.grupos(self.id) == [[self.conSufijo, otro + ".ABCDE12345"], [delWidget + ".ABCDE12345", otro + ".ABCDE12345"]], "\(antes)")
+        }
+    }
+    
+    /// Uno que la persona le puso a mano a la app cuenta como los demás: el que estrena el widget se parece, pero no es ese.
+    @Test(arguments: [false, true]) func elPuestoAManoTampocoSeUneAUnoNuevo(unSoloPerfil: Bool) async throws
+    {
+        let m = try Mundo(), aMano = self.suyo + ".DATOSVIEJO"
+        m.unSoloPerfil = unSoloPerfil
+        let suya = Firma.Decisiones(partes: ["com.ejemplo.d": Firma.AMano(de: [:], a: [Firma.grupos: .textos([aMano])])])
+        try await m.hacer(.install(self.app(m, [], widget: []))) { $0.decisiones = suya }
+        #expect(m.telefono.grupos(self.id) == [[aMano + ".ABCDE12345"], []])
+        try await m.hacer(.update(self.app(m, [], widget: [self.suyo])))
+        #expect(m.telefono.grupos(self.id) == [[aMano + ".ABCDE12345"], [self.conSufijo]])
+    }
+    
+    /// Solo el widget tenía el grupo. En la versión nueva lo pide también la app, y cada uno lo trae escrito de una manera: limpio, o con el equipo de un tercero detrás.
+    @Test(arguments: [false, true]) func elGrupoQueSoloTeniaElWidgetSigueSiendoElMismo(unSoloPerfil: Bool) async throws
+    {
+        let deTercero = self.suyo + ".ZZZZZ99999"
+        for (tenia, app, widget) in [(self.suyo, self.suyo, deTercero), (deTercero, deTercero, self.suyo)]
+        {
+            let m = try Mundo()
+            m.unSoloPerfil = unSoloPerfil
+            try await m.hacer(.install(self.app(m, [], widget: [tenia], equipo: "YYYYY88888")))
+            try await m.hacer(.update(self.app(m, [app], widget: [widget], equipo: "YYYYY88888")))
+            #expect(m.telefono.grupos(self.id) == [[tenia + ".ABCDE12345"], [tenia + ".ABCDE12345"]], "\(tenia)")
+        }
     }
     
     /// Una app propia que llegó firmada por otra cuenta: su nombre original es el de antes de ese sufijo. Se pregunta, y si se acepta, sigue pudiéndose firmar.

@@ -2371,6 +2371,35 @@ import Testing
         #expect(self.deAntes.contains { self.lee("App/Documents/notas.txt", en: $0) == "viernes" }, "\(self.enRespaldos)")
     }
     
+    /// Con el iPhone lleno no cabe ni la lista de los que se conservan. Entonces no se mueve ninguno: el que pidió o trajo quedaría en su lugar sin que nada diga que lo
+    /// espera, y el siguiente respaldo se lo llevaría.
+    @Test func sinPoderApuntarloNoSeMueveNinguno() throws
+    {
+        try self.llenar()
+        try self.respalda()
+        try self.confirma()
+        let fuera = self.sitio.appendingPathComponent("fuera"), lista = self.respaldos.appendingPathComponent(".a-medias." + self.app)
+        try FileManager.default.copyItem(at: self.suyo, to: fuera)
+        func noSePuede(_ que: String, _ hace: () throws -> Void) throws
+        {
+            // una carpeta con algo dentro donde va la lista: escribirla falla, como con el disco lleno
+            try? FileManager.default.removeItem(at: lista)
+            try FileManager.default.createDirectory(at: lista.appendingPathComponent("x"), withIntermediateDirectories: true)
+            let foto = { self.foto(self.respaldos).filter { x in ![".a-medias.", ".en-curso"].contains { x.key.hasPrefix($0) } } }
+            let antes = foto()
+            #expect(throws: (any Error).self, "\(que)") { try hace() }
+            #expect(foto() == antes, "\(que)")
+            try? FileManager.default.removeItem(at: lista)
+        }
+        try noSePuede("traer uno, con uno puesto") { _ = try Respaldo.importar(fuera, app: self.app, en: self.respaldos) }
+        #expect(try Respaldo.importar(fuera, app: self.app, en: self.respaldos))
+        for cual in [nil, self.deAntes.first] { try noSePuede("volver a uno, con uno puesto") { _ = try Respaldo.intercambiar(self.respaldos, app: self.app, con: cual) } }
+        try FileManager.default.removeItem(at: self.suyo)
+        for cual in [nil, self.deAntes.first] { try noSePuede("volver a uno, sin ninguno puesto") { _ = try Respaldo.intercambiar(self.respaldos, app: self.app, con: cual) } }
+        try FileManager.default.removeItem(at: Respaldo.lugarDelDeAntes(self.respaldos, self.app))
+        try noSePuede("traer uno, sin ninguno") { _ = try Respaldo.importar(fuera, app: self.app, en: self.respaldos) }
+    }
+    
     /// Guarda un día como lo hace la app, y lo confirma.
     private func guarda(_ dia: String) throws
     {

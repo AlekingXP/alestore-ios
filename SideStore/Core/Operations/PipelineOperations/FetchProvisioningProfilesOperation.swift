@@ -226,7 +226,16 @@ class FetchProvisioningProfilesOperation: BasePipelineOperation<InstallAppOperat
         
         self.debugLog("[FetchProvisioningProfiles] Updating app groups for App ID \(updatedAppID.bundleIdentifier)...")
         // los de todas las partes: una extensión que la app no tenía instalada tiene que quedar con el mismo nombre que ella
-        let groupAppID = try await self.updateAppGroups(for: updatedAppID, targetAppBundle: targetAppBundle, team: team, pide: pide, instalados: self.context.gruposInstalados(app: parentID), suyos: instalado?[Firma.grupos]?.textos ?? [])
+        let principal = parentAppBundle ?? targetAppBundle
+        let partes = principal.allAppBundles.map { x -> GruposDeUnaParte in
+            let suyo = self.context.permisosInstalados(app: parentID, parte: parentID + x.bundleIdentifier.dropFirst(principal.bundleIdentifier.count))
+            // lo mismo que se va a pedir para ella: también los que la persona puso a mano
+            let pedido = pide == nil ? Firma.Valor.diccionario(self.context.customEntitlementsByBundleID[x.bundleIdentifier] ?? x.entitlements)
+                : self.context.pedido(id: x.bundleIdentifier, declara: Firma.Valor.diccionario(x.entitlements), instalado: suyo)
+            return GruposDeUnaParte(pide: pedido[Firma.grupos]?.textos ?? [], tenia: suyo?[Firma.grupos]?.textos ?? [])
+        }
+        let groupAppID = try await self.updateAppGroups(for: updatedAppID, targetAppBundle: targetAppBundle, team: team, pide: pide, instalados: self.context.gruposInstalados(app: parentID),
+                                                        suyos: instalado?[Firma.grupos]?.textos ?? [], partes: partes)
         
         verboseLog(targetAppBundle.dumpMachOInfo())
         self.debugLog("[FetchProvisioningProfiles] Fetching provisioning profile from Apple for App ID \(groupAppID.bundleIdentifier)...")
@@ -466,8 +475,16 @@ private extension FetchProvisioningProfilesOperation{
         }
     }
     
-    /// `pide`: lo que hay que pedir para esta parte, si firma el motor de AleStore. `instalados`: los grupos que ya lleva la app instalada.
-    func updateAppGroups(for appID: ALTAppID, targetAppBundle: ALTApplication, team: ALTTeam, pide: [String: Firma.Valor]?, instalados: [String], suyos: [String]) async throws -> ALTAppID {
+    /// Los grupos que se piden para una parte de la app y los que tenía puestos.
+    struct GruposDeUnaParte {
+        let pide: [String]
+        let tenia: [String]
+    }
+    
+    /// `pide`: lo que hay que pedir para esta parte, si firma el motor de AleStore. `instalados`: los grupos que ya lleva la app instalada. `suyos`: los que llevaba
+    /// esta parte. `partes`: las de la app entera.
+    func updateAppGroups(for appID: ALTAppID, targetAppBundle: ALTApplication, team: ALTTeam, pide: [String: Firma.Valor]?, instalados: [String], suyos: [String],
+                         partes: [GruposDeUnaParte]) async throws -> ALTAppID {
         let bundleID = targetAppBundle.bundleIdentifier
         var entitlements = self.context.customEntitlementsByBundleID[bundleID]
             ?? targetAppBundle.entitlements
@@ -521,8 +538,6 @@ private extension FetchProvisioningProfilesOperation{
         let registro = self.context.registroDeFirma
         _ = try await self.gruposDeLaCuenta(team)
         
-        // con un solo perfil, los de todas las partes llegan juntos: qué pide cada una se mira aparte
-        let porParte = (self.context.targetAppBundle?.allAppBundles ?? []).map { $0.entitlements[.appGroups] as? [String] ?? [] }
         // con qué nombre va cada uno en la cuenta, y cuáles no se dejaron registrar
         var elegidos: [(nombre: String, pedido: String)] = []
         for groupIdentifier in applicationGroups {
@@ -535,9 +550,11 @@ private extension FetchProvisioningProfilesOperation{
             } else if let ya = registro.nombres[pedido] {
                 nombre = ya
             } else {
-                // dos que se parecen son dos si una misma parte pide los dos. Y uno que esta pide por primera vez tampoco es el que ya tiene otra, si lo sigue pidiendo
-                let yaLoTenia = suyos.contains { Firma.sinNingunEquipo($0) == Firma.sinNingunEquipo(groupIdentifier) }
-                let otros = (self.context.useMainProfile ? [] : applicationGroups) + porParte.filter { !yaLoTenia || $0.contains(groupIdentifier) }.flatMap { $0 }
+                // dos que se parecen son dos si una misma parte pide los dos. Y uno que alguien pide por primera vez tampoco es el que ya tiene otra parte, si lo sigue
+                // pidiendo. Con un solo perfil llegan juntos los de todas, y cuentan las que piden este
+                let quienes = self.context.useMainProfile ? partes.filter { $0.pide.contains(groupIdentifier) } : [GruposDeUnaParte(pide: applicationGroups, tenia: suyos)]
+                let yaLoTenia = quienes.contains { $0.tenia.contains { Firma.sinNingunEquipo($0) == Firma.sinNingunEquipo(groupIdentifier) } }
+                let otros = (quienes + partes.filter { !yaLoTenia || $0.pide.contains(groupIdentifier) }).flatMap(\.pide)
                 nombre = registro.nombrar(pedido, try await self.nombre(de: groupIdentifier, entre: otros, instalados: instalados, appID: appID, targetAppBundle: targetAppBundle, team: team))
             }
             // quitado el equipo de quien la firmó, el nombre puede ser el de AleStore, y antes de quitarlo no se veía

@@ -387,21 +387,35 @@ extension Respaldo
     /// Las señas de los que no se borran solos, se llamen como se llamen, y por qué.
     private static func listaDeConservados(_ respaldos: URL, _ app: String) -> URL { respaldos.appendingPathComponent(".a-medias." + app) }
     private static func conservados(_ respaldos: URL, _ app: String) -> [String: Razon] { (try? JSONDecoder().decode([String: Razon].self, from: Data(contentsOf: Self.listaDeConservados(respaldos, app)))) ?? [:] }
-    private static func apuntar(_ van: [String: Razon], _ respaldos: URL, _ app: String)
+    /// Si no se pudo, dice por qué: con el iPhone lleno no cabe ni esta lista.
+    @discardableResult
+    private static func apuntar(_ van: [String: Razon], _ respaldos: URL, _ app: String) -> Error?
     {
         let lista = Self.listaDeConservados(respaldos, app)
-        if van.isEmpty { try? FileManager.default.removeItem(at: lista) } else { try? JSONEncoder().encode(van).write(to: lista, options: .atomic) }
+        do
+        {
+            if !van.isEmpty { try JSONEncoder().encode(van).write(to: lista, options: .atomic) } else if Self.existe(lista) { try FileManager.default.removeItem(at: lista) }
+            return nil
+        }
+        catch { return error }
     }
     private static func porQueSeConserva(_ x: URL, _ respaldos: URL, _ app: String) -> Razon? { Self.seña(x).flatMap { Self.conservados(respaldos, app)[$0] } }
     /// Los archivos que hicieron dudar de uno, o nada si se conserva por otra razón.
     private static func dudas(_ x: URL, _ respaldos: URL, _ app: String) -> Set<String>? { if case .dudoso(let x)? = Self.porQueSeConserva(x, respaldos, app) { return x } else { return nil } }
     /// Apunta uno, o lo quita, y de paso olvida los que ya no están.
-    private static func conservar(_ x: URL, _ razon: Razon?, _ respaldos: URL, _ app: String)
+    @discardableResult
+    private static func conservar(_ x: URL, _ razon: Razon?, _ respaldos: URL, _ app: String) -> Error?
     {
         let hay = Set(([Self.lugar(respaldos, app), Self.anterior(respaldos, app), Self.cambiando(respaldos, app)] + Self.losDeAntes(respaldos, app)).compactMap(Self.seña))
         var van = Self.conservados(respaldos, app).filter { hay.contains($0.key) }
         if let s = Self.seña(x) { van[s] = razon }
-        Self.apuntar(van, respaldos, app)
+        return Self.apuntar(van, respaldos, app)
+    }
+    /// Uno que se va a poner en su lugar. Si no queda apuntado no se mueve nada: el siguiente respaldo se lo llevaría, y nadie sabría que la persona lo esperaba.
+    private static func conservarAntesDeMover(_ x: URL, _ razon: Razon?, _ respaldos: URL, _ app: String) throws
+    {
+        guard let falla = Self.conservar(x, razon, respaldos, app) else { return }
+        throw Self.sinEspacio(falla) ? Falla(motivo: .sinEspacio) : falla
     }
     /// El que deja su lugar porque la persona trae otro o lo pide. Con la marca de «sin devolver» es lo único que queda de los datos de la app. Y uno que se guardaba
     /// por si acaso pasa a ser lo que ella tenía antes de ese. Ninguno de los dos se borra solo, aunque después traiga otro.
@@ -1732,7 +1746,7 @@ extension Respaldo
         defer { if !bien { Self.apuntar(conservados, respaldos, app) } }
         guard Self.existe(suyo) else
         {
-            Self.conservar(nuevo, .traido, respaldos, app)
+            try Self.conservarAntesDeMover(nuevo, .traido, respaldos, app)
             try disco.mover(nuevo, suyo)
             bien = true
             return trae != nil
@@ -1750,7 +1764,7 @@ extension Respaldo
         }
         do
         {
-            Self.conservar(nuevo, .traido, respaldos, app)
+            try Self.conservarAntesDeMover(nuevo, .traido, respaldos, app)
             try disco.mover(suyo, cambiando)
             try disco.mover(nuevo, suyo)
             if Self.existe(bak) { try disco.mover(bak, detras ?? saliente) }
@@ -1795,8 +1809,13 @@ extension Respaldo
         Self.conservarAlSalir(suyo, respaldos, app)
         // si lo pone AleStore nadie eligió ese día, a no ser que ya lo hubiera pedido o traído antes y siga sin volver
         let antes = pedido.antes[Self.seña(elegido) ?? ""]
-        Self.conservar(elegido, cual != nil ? .elegido : antes == .elegido || antes == .traido ? antes : .falta, respaldos, app)
-        do { try Self.cambiarDeLugar(elegido, respaldos, app, disco); return pedido } catch { Self.apuntar(pedido.antes, respaldos, app); throw error }
+        do
+        {
+            try Self.conservarAntesDeMover(elegido, cual != nil ? .elegido : antes == .elegido || antes == .traido ? antes : .falta, respaldos, app)
+            try Self.cambiarDeLugar(elegido, respaldos, app, disco)
+            return pedido
+        }
+        catch { Self.apuntar(pedido.antes, respaldos, app); throw error }
     }
 
     /// No se restauró: cada uno vuelve a su sitio y a lo que se apuntaba de él. Si lo pedido ya había llegado a la app, se quedan como cuando todo sale bien: lo
