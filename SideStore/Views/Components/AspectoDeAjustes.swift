@@ -20,6 +20,12 @@ extension Color
     static let mal = EstadoDeFirma.color(.bloqueado)
     /// El fondo de «Borrar» al deslizar una fila: el blanco encima del rojo del sistema se queda en 3,6 a 1.
     static let borrar = Color(red: 0.75, green: 0.09, blue: 0.13)
+
+    /// Lo que explica o acompaña, en las pantallas de fondo claro. El gris de iOS para eso se queda en 3,4 a 1.
+    static let explanation = Color.primary.opacity(0.7)
+    /// El verde y el rojo de «sí» y «no» en esas mismas pantallas. De día, los de iOS se quedan en 2,2 y 3,6 a 1.
+    static let affirmative = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? .systemGreen : UIColor(red: 0.07, green: 0.45, blue: 0.18, alpha: 1) })
+    static let negative = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? .systemRed : UIColor(red: 0.72, green: 0.09, blue: 0.13, alpha: 1) })
 }
 
 extension View

@@ -75,7 +75,7 @@ struct ConnectionConfigView: View {
                 }
 
                 if draftUseLocalVPN {
-                    Section(header: Text("Auto Discovered from network")) {
+                    Section(header: Text("Auto Discovered from network").foregroundColor(.explanation)) {
                         Group {
                             networkConfigRow(label: "Tunnel IP", text: Binding<String?>(get: { config.formattedTunnelIface }, set: { _ in }), editable: false)
                             networkConfigRow(label: "Device IP", text: Binding<String?>(get: { config.formattedTunnelPeer }, set: { _ in }), editable: false)
@@ -88,7 +88,7 @@ struct ConnectionConfigView: View {
                                     label: "Reachable",
                                     text: Binding<String?>(get: { hasDiscoveredPeer ? NSLocalizedString(config.tunnelPeerActive.rawValue, comment: "") : nil }, set: { _ in }),
                                     editable: false,
-                                    textColor: hasDiscoveredPeer ? (config.tunnelPeerActive == .yes ? .green : .red) : .gray
+                                    textColor: hasDiscoveredPeer ? (config.tunnelPeerActive == .yes ? .affirmative : .negative) : .explanation
                                 )
                             }
                         }
@@ -113,16 +113,17 @@ struct ConnectionConfigView: View {
                                 label: "Reachable",
                                 text: Binding<String?>(get: { NSLocalizedString(config.overrideTunnelPeerActive.rawValue, comment: "") }, set: { _ in }),
                                 editable: false,
-                                textColor: config.overrideTunnelPeerActive == .yes ? .green : .red
+                                textColor: config.overrideTunnelPeerActive == .yes ? .affirmative : .negative
                             )
                         }
                     } header: {
-                        Text("User Configuration")
+                        Text("User Configuration").foregroundColor(.explanation)
                     } footer: {
                         HStack(alignment: .top, spacing: 0) {
                             Text("Note: ")
                             Text("'Device IP' and 'RemotePair Port' are optional and if specified should match exactly as in the target VPN's config or Leave empty to prefer auto-discovery/default port \(String(AppConstants.Minimuxer.remotePairingPort)).")
                         }
+                        .foregroundColor(.explanation)
                     }
                 } else {
                     Section {
@@ -143,15 +144,16 @@ struct ConnectionConfigView: View {
                             label: "Reachable",
                             text: Binding<String?>(get: { NSLocalizedString(config.remoteActive.rawValue, comment: "") }, set: { _ in }),
                             editable: false,
-                            textColor: config.remoteActive == .yes ? .green : .red
+                            textColor: config.remoteActive == .yes ? .affirmative : .negative
                         )
                     } header: {
-                        Text("Remote Endpoint")
+                        Text("Remote Endpoint").foregroundColor(.explanation)
                     } footer: {
                         HStack(alignment: .top, spacing: 0) {
                             Text("Note: ")
                             Text("'Device IP' is mandatory. 'RemotePair Port' is optional (prefers auto-discovery or default \(String(AppConstants.Minimuxer.remotePairingPort)).")
                         }
+                        .foregroundColor(.explanation)
                     }
                 }
 
@@ -169,9 +171,9 @@ struct ConnectionConfigView: View {
                             isPort: true
                         )
                     } header: {
-                        Text("WireGuard Server Parameters")
+                        Text("WireGuard Server Parameters").foregroundColor(.explanation)
                     } footer: {
-                        Text("Configures the local UDP loopback host and port bound by EMProxy.")
+                        Text("Configures the local UDP loopback host and port bound by EMProxy.").foregroundColor(.explanation)
                     }
                 }
             }
@@ -363,11 +365,11 @@ struct ConnectionConfigView: View {
 
         return HStack {
             Text(label)
-                .foregroundColor(editable ? .primary : .gray)
+                .foregroundColor(editable ? .primary : .explanation)
             Spacer()
             TextField(label, text: proxy)
                 .multilineTextAlignment(.trailing)
-                .foregroundColor(textColor ?? (editable ? .secondary : .gray))
+                .foregroundColor(textColor ?? .explanation)
                 .disabled(!editable)
                 .keyboardType(isPort ? .numberPad : .numbersAndPunctuation)
                 .onChange(of: proxy.wrappedValue) { newValue in

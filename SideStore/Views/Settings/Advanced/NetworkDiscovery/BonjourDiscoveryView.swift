@@ -15,7 +15,7 @@ private struct AutomaticSearchIcon: View {
 
     var body: some View {
         Image(systemName: isOn ? "antenna.radiowaves.left.and.right.circle.fill" : "antenna.radiowaves.left.and.right.circle")
-            .foregroundColor(isOn ? .blue : .secondary)
+            .foregroundColor(isOn ? .accentColor : .explanation)
             .accessibilityLabel(Text(isOn ? "Automatic search, on" : "Automatic search, off"))
     }
 }
@@ -152,13 +152,13 @@ struct BonjourDiscoveryView: View {
         VStack(spacing: 16) {
             Image(systemName: "network")
                 .font(.system(size: 48))
-                .foregroundColor(.secondary)
+                .foregroundColor(.explanation)
             Text("No Domains Found")
                 .font(.headline)
-                .foregroundColor(.secondary)
+                .foregroundColor(.explanation)
             Text("Make sure you're connected to a local network.")
                 .font(.subheadline)
-                .foregroundColor(.secondary)
+                .foregroundColor(.explanation)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 32)
             
@@ -173,12 +173,12 @@ struct BonjourDiscoveryView: View {
             VStack(spacing: 8) {
                 Text("AleStore needs permission to use the local network. Turn it on in iOS:")
                     .font(.caption)
-                    .foregroundColor(.secondary)
+                    .foregroundColor(.explanation)
                     .multilineTextAlignment(.center)
                 
                 Text("Settings › Apps › AleStore › Local Network")
                     .font(.caption.bold())
-                    .foregroundColor(.secondary)
+                    .foregroundColor(.explanation)
                     .multilineTextAlignment(.center)
             }
             .padding(.top, 12)
@@ -189,7 +189,7 @@ struct BonjourDiscoveryView: View {
     private var domainsList: some View {
         List {
             ForEach(viewModel.processedDomains) { section in
-                Section(header: Text(section.title)) {
+                Section(header: Text(section.title).foregroundColor(.explanation)) {
                     ForEach(section.items, id: \.self) { domain in
                         NavigationLink {
                             ServiceTypesView(domain: domain, viewModel: viewModel)
@@ -359,13 +359,13 @@ struct ServiceTypesView: View {
         VStack(spacing: 16) {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: 48))
-                .foregroundColor(.secondary)
+                .foregroundColor(.explanation)
             Text("No Services Found")
                 .font(.headline)
-                .foregroundColor(.secondary)
+                .foregroundColor(.explanation)
             Text("No Bonjour services are currently advertised in this domain.")
                 .font(.subheadline)
-                .foregroundColor(.secondary)
+                .foregroundColor(.explanation)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 32)
             
@@ -380,12 +380,12 @@ struct ServiceTypesView: View {
             VStack(spacing: 8) {
                 Text("AleStore needs permission to use the local network. Turn it on in iOS:")
                     .font(.caption)
-                    .foregroundColor(.secondary)
+                    .foregroundColor(.explanation)
                     .multilineTextAlignment(.center)
                 
                 Text("Settings › Apps › AleStore › Local Network")
                     .font(.caption.bold())
-                    .foregroundColor(.secondary)
+                    .foregroundColor(.explanation)
                     .multilineTextAlignment(.center)
             }
             .padding(.top, 12)
@@ -397,7 +397,7 @@ struct ServiceTypesView: View {
         List {
             ForEach(viewModel.processedServiceTypes) { section in
                 Section(
-                    header: Text(section.title),
+                    header: Text(section.title).foregroundColor(.explanation),
                     footer: (section.id == viewModel.processedServiceTypes.last?.id) ? searchingFooter : nil
                 ) {
                     ForEach(section.items) { typeInfo in
@@ -421,7 +421,7 @@ struct ServiceTypesView: View {
                                             .lineLimit(1)
                                         Text(typeInfo.rawType)
                                             .font(.caption)
-                                            .foregroundColor(.secondary)
+                                            .foregroundColor(.explanation)
                                             .lineLimit(1)
                                     } else {
                                         Text(typeInfo.rawType)
@@ -455,7 +455,7 @@ struct ServiceTypesView: View {
                     .scaleEffect(0.8)
                 Text("Searching…")
                     .font(.caption)
-                    .foregroundColor(.secondary)
+                    .foregroundColor(.explanation)
             }
         }
     }
@@ -604,13 +604,13 @@ struct ServiceInstancesView: View {
         VStack(spacing: 16) {
             Image(systemName: "antenna.radiowaves.left.and.right.slash")
                 .font(.system(size: 48))
-                .foregroundColor(.secondary)
+                .foregroundColor(.explanation)
             Text("No Instances Found")
                 .font(.headline)
-                .foregroundColor(.secondary)
+                .foregroundColor(.explanation)
             Text("No devices are currently advertising this service.")
                 .font(.subheadline)
-                .foregroundColor(.secondary)
+                .foregroundColor(.explanation)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 32)
             
@@ -625,12 +625,12 @@ struct ServiceInstancesView: View {
             VStack(spacing: 8) {
                 Text("AleStore needs permission to use the local network. Turn it on in iOS:")
                     .font(.caption)
-                    .foregroundColor(.secondary)
+                    .foregroundColor(.explanation)
                     .multilineTextAlignment(.center)
                 
                 Text("Settings › Apps › AleStore › Local Network")
                     .font(.caption.bold())
-                    .foregroundColor(.secondary)
+                    .foregroundColor(.explanation)
                     .multilineTextAlignment(.center)
             }
             .padding(.top, 12)
@@ -642,7 +642,7 @@ struct ServiceInstancesView: View {
         List {
             ForEach(viewModel.processedInstances) { section in
                 Section(
-                    header: Text(section.title),
+                    header: Text(section.title).foregroundColor(.explanation),
                     footer: (section.id == viewModel.processedInstances.last?.id) ? searchingFooter : nil
                 ) {
                     ForEach(section.items) { instance in
@@ -683,7 +683,7 @@ struct ServiceInstancesView: View {
                     .scaleEffect(0.8)
                 Text("Searching…")
                     .font(.caption)
-                    .foregroundColor(.secondary)
+                    .foregroundColor(.explanation)
             }
         }
     }
@@ -818,7 +818,7 @@ struct ServiceDetailView: View {
                 .scaleEffect(1.2)
             Text("Resolving service…")
                 .font(.subheadline)
-                .foregroundColor(.secondary)
+                .foregroundColor(.explanation)
         }
     }
     
@@ -829,10 +829,10 @@ struct ServiceDetailView: View {
                 .foregroundColor(.orange)
             Text("Resolution Failed")
                 .font(.headline)
-                .foregroundColor(.secondary)
+                .foregroundColor(.explanation)
             Text(message)
                 .font(.subheadline)
-                .foregroundColor(.secondary)
+                .foregroundColor(.explanation)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 32)
             
@@ -876,7 +876,7 @@ struct ServiceDetailView: View {
                     if let purpose = BonjourDiscoveryManager.friendlyName(for: resolved.type) {
                         Text(LocalizedStringKey(purpose))
                             .font(.caption)
-                            .foregroundColor(.secondary)
+                            .foregroundColor(.explanation)
                             .multilineTextAlignment(.center)
                             .padding(.horizontal, 8)
                     }
@@ -891,7 +891,7 @@ struct ServiceDetailView: View {
                         
                         Text(BonjourDiscoveryViewModel.portCategory(for: resolved.port))
                             .font(.system(size: 11, weight: .medium, design: .rounded))
-                            .foregroundColor(.secondary)
+                            .foregroundColor(.explanation)
                             .padding(.horizontal, 8)
                             .padding(.vertical, 3)
                             #if !os(tvOS)
@@ -907,7 +907,7 @@ struct ServiceDetailView: View {
             }
             
             // Connection Info (Hostname, Addresses, Port, Type, Domain)
-            Section(header: Text("Connection")) {
+            Section(header: Text("Connection").foregroundColor(.explanation)) {
                 DetailRow(label: "Hostname", value: resolved.hostname, onCopy: copyWithFeedback)
                 
                 if !viewModel.resolvedAddressItems.isEmpty {
@@ -923,18 +923,18 @@ struct ServiceDetailView: View {
             
             // Interfaces
             if !service.interfaces.isEmpty {
-                Section(header: Text("Discovered Interfaces (\(service.interfaces.count))")) {
+                Section(header: Text("Discovered Interfaces (\(service.interfaces.count))").foregroundColor(.explanation)) {
                     ForEach(service.interfaces, id: \.index) { iface in
                         HStack {
                             Image(systemName: iconForInterfaceType(iface.type))
-                                .foregroundColor(.secondary)
+                                .foregroundColor(.explanation)
                                 .frame(width: 24)
                             Text(iface.name)
                                 .font(.body)
                             Spacer()
                             Text(nameForInterfaceType(iface.type))
                                 .font(.caption)
-                                .foregroundColor(.secondary)
+                                .foregroundColor(.explanation)
                         }
                         .contentShape(Rectangle())
                         #if !os(tvOS)
@@ -959,7 +959,7 @@ struct ServiceDetailView: View {
             let osRecord = resolved.txtRecords.first(where: { $0.key.lowercased() == "osvers" || $0.key.lowercased() == "os" })?.value
             
             if decodedModel != nil || osRecord != nil {
-                Section(header: Text("Device Info")) {
+                Section(header: Text("Device Info").foregroundColor(.explanation)) {
                     if let model = decodedModel {
                         DetailRow(label: "Model", value: "\(model) (\(modelRecord ?? ""))", onCopy: copyWithFeedback)
                     }
@@ -971,7 +971,7 @@ struct ServiceDetailView: View {
             
             // TXT Records
             if !resolved.txtRecords.isEmpty {
-                Section(header: Text("TXT Record (\(resolved.txtRecords.count))")) {
+                Section(header: Text("TXT Record (\(resolved.txtRecords.count))").foregroundColor(.explanation)) {
                     ForEach(resolved.txtRecords, id: \.key) { record in
                         VStack(alignment: .leading, spacing: 4) {
                             Text(record.key)
@@ -979,7 +979,7 @@ struct ServiceDetailView: View {
                                 .foregroundColor(.primary)
                             Text(record.value)
                                 .font(.system(.caption, design: .monospaced))
-                                .foregroundColor(.secondary)
+                                .foregroundColor(.explanation)
                                 .lineLimit(nil)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -1003,7 +1003,7 @@ struct ServiceDetailView: View {
             
             // DNS-SD Raw Records
             let dnsRecords = viewModel.dnsSDRawRecords(resolved: resolved)
-            Section(header: Text("DNS-SD Records")) {
+            Section(header: Text("DNS-SD Records").foregroundColor(.explanation)) {
                 ForEach(dnsRecords, id: \.content) { rec in
                     VStack(alignment: .leading, spacing: 4) {
                         Text(rec.recordType)
@@ -1011,7 +1011,7 @@ struct ServiceDetailView: View {
                             .foregroundColor(.accentColor)
                         Text(rec.content)
                             .font(.system(.caption, design: .monospaced))
-                            .foregroundColor(.secondary)
+                            .foregroundColor(.explanation)
                             .lineLimit(nil)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -1033,7 +1033,7 @@ struct ServiceDetailView: View {
             }
             
             // Quick Actions (Moved to Bottom)
-            Section(header: Text("Quick Actions")) {
+            Section(header: Text("Quick Actions").foregroundColor(.explanation)) {
                 let isWeb = resolved.type.contains("_http") || resolved.type.contains("_https") || resolved.port == 80 || resolved.port == 443 || resolved.port == 8080
                 let isSSH = resolved.type.contains("_ssh") || resolved.port == 22
                 let endpointStr = "\(resolved.hostname):\(resolved.port)"
@@ -1129,11 +1129,11 @@ private struct DetailRow: View {
             HStack(spacing: 6) {
                 Text(label)
                     .font(.caption)
-                    .foregroundColor(.secondary)
+                    .foregroundColor(.explanation)
                 if let tag = tag, !tag.isEmpty {
                     Text(tag)
                         .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                        .foregroundColor(.secondary)
+                        .foregroundColor(.explanation)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 1)
                         #if !os(tvOS)

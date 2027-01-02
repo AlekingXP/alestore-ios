@@ -76,13 +76,13 @@ struct WirelessPairTargetDialog: View {
             Text("LOCAL NETWORK INTERFACES")
                 .font(.caption)
                 .fontWeight(.bold)
-                .foregroundColor(.secondary)
+                .foregroundColor(.explanation)
                 .padding(.horizontal, 4)
             
             if viewModel.activeInterfaces.isEmpty {
                 Text("No active local interfaces detected.")
                     .font(.footnote)
-                    .foregroundColor(.secondary)
+                    .foregroundColor(.explanation)
                     .padding(.vertical, 12)
                     .padding(.horizontal, 4)
             } else {
@@ -103,7 +103,7 @@ struct WirelessPairTargetDialog: View {
             
             Text(name)
                 .font(.system(size: 11, weight: .semibold))
-                .foregroundColor(.secondary)
+                .foregroundColor(.explanation)
         }
         .padding(.horizontal, 7)
         .padding(.vertical, 3)
@@ -132,7 +132,7 @@ struct WirelessPairTargetDialog: View {
                 HStack(alignment: .center, spacing: 8) {
                     Image(systemName: iface.type.symbolName)
                         .font(.system(size: 16, weight: .semibold))
-                        .foregroundColor(isSelected ? .accentColor : .secondary)
+                        .foregroundColor(isSelected ? .accentColor : .explanation)
                         .frame(width: 20)
                     
                     Text(iface.name)
@@ -157,14 +157,14 @@ struct WirelessPairTargetDialog: View {
                     if let v4 = v4, !v4.isEmpty {
                         Text("IPv4: \(v4)")
                             .font(.caption.monospaced())
-                            .foregroundColor(.secondary)
+                            .foregroundColor(.explanation)
                             .lineLimit(1)
                     }
                     
                     if let v6 = v6, !v6.isEmpty {
                         Text("IPv6: \(v6)")
                             .font(.caption.monospaced())
-                            .foregroundColor(.secondary)
+                            .foregroundColor(.explanation)
                             .lineLimit(1)
                             .truncationMode(.middle)
                     }
@@ -197,7 +197,7 @@ struct WirelessPairTargetDialog: View {
             Text("CONFIGURED ENDPOINT")
                 .font(.caption)
                 .fontWeight(.bold)
-                .foregroundColor(.secondary)
+                .foregroundColor(.explanation)
                 .padding(.horizontal, 4)
             
             fallbackEndpointRow
@@ -208,7 +208,7 @@ struct WirelessPairTargetDialog: View {
             Text("DISCOVERED NEARBY")
                 .font(.caption)
                 .fontWeight(.bold)
-                .foregroundColor(.secondary)
+                .foregroundColor(.explanation)
                 .padding(.horizontal, 4)
             
             if viewModel.discoveredTargets.isEmpty {
@@ -218,11 +218,11 @@ struct WirelessPairTargetDialog: View {
                             .scaleEffect(0.7)
                         Text("Searching local network for devices…")
                             .font(.footnote)
-                            .foregroundColor(.secondary)
+                            .foregroundColor(.explanation)
                     } else {
                         Text("No pairing targets found via Bonjour.")
                             .font(.footnote)
-                            .foregroundColor(.secondary)
+                            .foregroundColor(.explanation)
                     }
                 }
                 .padding(.vertical, 8)
@@ -249,7 +249,7 @@ struct WirelessPairTargetDialog: View {
                 HStack(alignment: .center, spacing: 8) {
                     Image(systemName: target.iconName)
                         .font(.system(size: 16, weight: .semibold))
-                        .foregroundColor(isSelected ? .accentColor : .secondary)
+                        .foregroundColor(isSelected ? .accentColor : .explanation)
                         .frame(width: 20)
                     
                     interfaceTypeTag(name: target.rawType, color: .accentColor)
@@ -271,7 +271,7 @@ struct WirelessPairTargetDialog: View {
                         let formattedV4 = portString.isEmpty ? v4 : "\(v4):\(portString)"
                         Text("IPv4: \(formattedV4)")
                             .font(.caption.monospaced())
-                            .foregroundColor(.secondary)
+                            .foregroundColor(.explanation)
                             .lineLimit(1)
                     }
                     
@@ -279,7 +279,7 @@ struct WirelessPairTargetDialog: View {
                         let formattedV6 = portString.isEmpty ? v6 : "[\(v6)]:\(portString)"
                         Text("IPv6: \(formattedV6)")
                             .font(.caption.monospaced())
-                            .foregroundColor(.secondary)
+                            .foregroundColor(.explanation)
                             .lineLimit(1)
                             .truncationMode(.middle)
                     }
@@ -288,15 +288,15 @@ struct WirelessPairTargetDialog: View {
                         if !portString.isEmpty {
                             Text("Port: \(portString)")
                                 .font(.caption.monospaced())
-                                .foregroundColor(.secondary)
+                                .foregroundColor(.explanation)
                         } else if viewModel.isScanning {
                             Text("Resolving IP address…")
                                 .font(.caption)
-                                .foregroundColor(.secondary)
+                                .foregroundColor(.explanation)
                         } else {
                             Text("Address unavailable")
                                 .font(.caption)
-                                .foregroundColor(.secondary)
+                                .foregroundColor(.explanation)
                         }
                     }
                 }
@@ -332,7 +332,7 @@ struct WirelessPairTargetDialog: View {
                 HStack(alignment: .center, spacing: 8) {
                     Image(systemName: "network")
                         .font(.system(size: 16, weight: .semibold))
-                        .foregroundColor(isSelected ? .accentColor : .secondary)
+                        .foregroundColor(isSelected ? .accentColor : .explanation)
                         .frame(width: 20)
                     
                     interfaceTypeTag(name: NSLocalizedString("By hand", comment: ""), color: .secondary)
@@ -354,7 +354,7 @@ struct WirelessPairTargetDialog: View {
                 let formattedIp = isV6 ? "[\(fallback.ip)]:\(portString)" : "\(fallback.ip):\(portString)"
                 Text("\(label): \(formattedIp)")
                     .font(.caption.monospaced())
-                    .foregroundColor(.secondary)
+                    .foregroundColor(.explanation)
                     .lineLimit(1)
                     .truncationMode(.middle)
             }

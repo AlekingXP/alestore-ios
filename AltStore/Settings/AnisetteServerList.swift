@@ -279,7 +279,7 @@ struct AnisetteServersView: View {
 
                             Text("Reaching catalog source '\(viewModel.source)'...")
                                 .font(.caption)
-                                .foregroundColor(.secondary)
+                                .foregroundColor(.explanation)
                                 .multilineTextAlignment(.center)
                                 .padding(.horizontal, 16)
                             Spacer()
@@ -299,7 +299,7 @@ struct AnisetteServersView: View {
 
                             Text(viewModel.errorMessage ?? NSLocalizedString("The list has no servers.", comment: ""))
                                 .font(.caption)
-                                .foregroundColor(.secondary)
+                                .foregroundColor(.explanation)
                                 .multilineTextAlignment(.center)
                                 .padding(.horizontal, 16)
 
@@ -336,7 +336,7 @@ struct AnisetteServersView: View {
                             HStack(spacing: 12) {
                                 Text("#\(index + 1)")
                                     .font(.subheadline.monospacedDigit().weight(.bold))
-                                    .foregroundColor(.secondary)
+                                    .foregroundColor(.explanation)
                                     .frame(minWidth: 26, alignment: .leading)
 
                                 VStack(alignment: .leading, spacing: 2) {
@@ -348,7 +348,7 @@ struct AnisetteServersView: View {
                                         if item.isHidden {
                                             Text("Hidden")
                                                 .font(.caption2)
-                                                .foregroundColor(.secondary)
+                                                .foregroundColor(.explanation)
                                                 .padding(.horizontal, 6)
                                                 .padding(.vertical, 2)
                                                 .background(Capsule().fill(Color.secondary.opacity(0.2)))
@@ -357,7 +357,7 @@ struct AnisetteServersView: View {
 
                                     Text(item.address)
                                         .font(.caption)
-                                        .foregroundColor(.secondary)
+                                        .foregroundColor(.explanation)
                                 }
 
                                 Spacer()
@@ -388,17 +388,17 @@ struct AnisetteServersView: View {
             } header: {
                 if viewModel.isOfflineMode {
                     HStack(spacing: 6) {
-                        Text("Available Servers (OFFLINE)")
+                        Text("Available Servers (OFFLINE)").foregroundColor(.explanation)
                         Image(systemName: "wifi.slash")
                             .font(.subheadline)
                             .foregroundColor(.orange)
                     }
                 } else {
-                    Text("Available Servers")
+                    Text("Available Servers").foregroundColor(.explanation)
                 }
             } footer: {
                 if !viewModel.items.isEmpty && viewModel.errorMessage == nil {
-                    Text("Drag to reorder server priority. Swipe left on a server to hide or unhide it.")
+                    Text("Drag to reorder server priority. Swipe left on a server to hide or unhide it.").foregroundColor(.explanation)
                 }
             }
 
@@ -411,7 +411,7 @@ struct AnisetteServersView: View {
                         Spacer()
                         Text(viewModel.importedFileName ?? NSLocalizedString("Imported File", comment: ""))
                             .font(.subheadline)
-                            .foregroundColor(.secondary)
+                            .foregroundColor(.explanation)
                     }
                     .padding(.vertical, 2)
                     .contextMenu {
@@ -449,7 +449,7 @@ struct AnisetteServersView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("Server List URL")
                             .font(.caption)
-                            .foregroundColor(.secondary)
+                            .foregroundColor(.explanation)
 
                         if isEditingURL {
                             TextField("https://...", text: $editingURLText)
@@ -511,7 +511,7 @@ struct AnisetteServersView: View {
                 }
                     } header: {
                         HStack {
-                            Text("Server Catalog Source")
+                            Text("Server Catalog Source").foregroundColor(.explanation)
                             Spacer()
                             if !viewModel.isOfflineMode {
                                 SwiftUI.Button(isEditingURL ? "Done" : "Edit") {
@@ -535,9 +535,9 @@ struct AnisetteServersView: View {
                         }
                     } footer: {
                         if viewModel.isOfflineMode {
-                            Text("Currently using imported file '\(viewModel.importedFileName ?? "custom.json")'. Press and hold row to export.")
+                            Text("Currently using imported file '\(viewModel.importedFileName ?? "custom.json")'. Press and hold row to export.").foregroundColor(.explanation)
                         } else {
-                            Text("URL of the JSON file containing registered Anisette servers. Press and hold row to export.")
+                            Text("URL of the JSON file containing registered Anisette servers. Press and hold row to export.").foregroundColor(.explanation)
                         }
                     }
 
@@ -550,9 +550,9 @@ struct AnisetteServersView: View {
                             Label("Enable Auto Rotation", systemImage: "arrow.triangle.2.circlepath")
                         }
                     } header: {
-                        Text("Customization")
+                        Text("Customization").foregroundColor(.explanation)
                     } footer: {
-                        Text("Control if AleStore automatically rotates/retries servers upon failure.")
+                        Text("Control if AleStore automatically rotates/retries servers upon failure.").foregroundColor(.explanation)
                     }
 
                     // Bottom spacing section

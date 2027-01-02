@@ -84,7 +84,7 @@ struct WirelessPairView: View {
                     if viewModel.serviceID == nil {
                         Text(viewModel.subStatusText)
                             .font(.subheadline)
-                            .foregroundColor(.secondary)
+                            .foregroundColor(.explanation)
                             .multilineTextAlignment(.center)
                             .padding(.horizontal, 32)
                             .transition(.scale.combined(with: .opacity))
@@ -102,7 +102,7 @@ struct WirelessPairView: View {
                                 .foregroundColor(.accentColor)
                             Text("Ensure both devices are on the same Wi-Fi network.")
                                 .font(.footnote)
-                                .foregroundColor(.secondary)
+                                .foregroundColor(.explanation)
                         }
                         .padding(.top, 4)
                 }
@@ -111,7 +111,7 @@ struct WirelessPairView: View {
                 if let error = viewModel.errorMessage {
                     Text(error)
                         .font(.footnote)
-                        .foregroundColor(.red)
+                        .foregroundColor(.negative)
                         .multilineTextAlignment(.center)
                         .padding(.horizontal, 32)
                         .transition(.opacity)
@@ -243,7 +243,7 @@ struct WirelessPairPinDialog: View {
                     
                     Text("Enter this 6-digit code on the connecting device to complete pairing.")
                         .font(.subheadline)
-                        .foregroundColor(.secondary)
+                        .foregroundColor(.explanation)
                         .multilineTextAlignment(.center)
                         .padding(.horizontal, 24)
                 }
@@ -254,7 +254,7 @@ struct WirelessPairPinDialog: View {
                         if index == 3 {
                             Text("-")
                                 .font(.system(size: 22, weight: .bold))
-                                .foregroundColor(.secondary)
+                                .foregroundColor(.explanation)
                         }
                         Text(String(chars[index]))
                             .font(.system(size: 30, weight: .bold, design: .monospaced))
@@ -278,7 +278,7 @@ struct WirelessPairPinDialog: View {
             SwiftUI.Button(action: onClose) {
                 Image(systemName: "xmark.circle.fill")
                     .font(.system(size: 26, weight: .semibold))
-                    .foregroundColor(.secondary)
+                    .foregroundColor(.explanation)
                     .frame(width: 44, height: 44)
             }
             .accessibilityLabel("Close")
@@ -317,7 +317,7 @@ struct ConnectionDetailsCard: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(label)
                                 .font(.subheadline)
-                                .foregroundColor(.secondary)
+                                .foregroundColor(.explanation)
                             Text(value)
                                 .font(.subheadline)
                                 .fontWeight(.semibold)

@@ -209,9 +209,6 @@ private struct LaterButton: View {
 }
 
 private extension Color {
-    /// El gris de iOS para lo secundario no llega a 4.5 a 1 sobre blanco, y aquí es lo que explica qué hacer.
-    static var explanation: Color { .primary.opacity(0.7) }
-
     /// La letra de un botón lleno. El color del botón lo elige cada quien en Temas, y sobre el dorado o el turquesa el blanco no se lee.
     static var onAccent: Color { Color(uiColor: UIColor.altPrimary.readableText) }
 }

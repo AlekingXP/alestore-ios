@@ -31,7 +31,7 @@ struct HealthCheckView: View {
                                  : "All requirements met. Local device pairing & Remote server connection active."
                             )
                             .font(.subheadline)
-                            .foregroundColor(.secondary)
+                            .foregroundColor(.explanation)
                             .multilineTextAlignment(.center)
                         case .failure(let err):
                             Image(systemName: "exclamationmark.triangle.fill")
@@ -42,7 +42,7 @@ struct HealthCheckView: View {
                                 .fontWeight(.bold)
                             Text(ErrorProcessing.connectionFailure(err) ?? err.localizedDescription)
                                 .font(.subheadline)
-                                .foregroundColor(.secondary)
+                                .foregroundColor(.explanation)
                                 .multilineTextAlignment(.center)
                         }
                     } else {
@@ -54,7 +54,7 @@ struct HealthCheckView: View {
             }
             
             // Section 2: Core Dependencies
-            Section(header: Text("Core Requirements")) {
+            Section(header: Text("Core Requirements").foregroundColor(.explanation)) {
                 DependencyRow(
                     title: "Network Connectivity",
                     subtitle: viewModel.networkSatisfied == nil ? "Unknown" : (viewModel.isWifiSatisfied ? "Wi-Fi Active" : "No Connection"),
@@ -93,7 +93,7 @@ struct HealthCheckView: View {
             }
             
             // Section 3: JIT Dependencies
-            Section(header: Text("JIT Requirements")) {
+            Section(header: Text("JIT Requirements").foregroundColor(.explanation)) {
                 DependencyRow(
                     title: "Developer Disk Image (DDI)",
                     subtitle: viewModel.isDDIMounted ? "Mounted" : "Not Mounted (JIT unavailable)",
@@ -103,12 +103,12 @@ struct HealthCheckView: View {
             }
             
             // Section 4: Connection Configuration
-            Section(header: Text("Connection Configuration")) {
+            Section(header: Text("Connection Configuration").foregroundColor(.explanation)) {
                 HStack {
                     Text("Connection Mode")
                     Spacer()
                     Text(viewModel.connectionMode == .localVPN ? "Local VPN" : "Remote Server")
-                        .foregroundColor(.secondary)
+                        .foregroundColor(.explanation)
                 }
                 
                 if viewModel.connectionMode == .localVPN {
@@ -119,13 +119,13 @@ struct HealthCheckView: View {
                         Text("Override Status")
                         Spacer()
                         Text(viewModel.overrideTunnelPeerEffective ? "In use" : "Not in use")
-                            .foregroundColor(viewModel.overrideTunnelPeerEffective ? .green : .secondary)
+                            .foregroundColor(viewModel.overrideTunnelPeerEffective ? .affirmative : .explanation)
                     }
                     HStack {
                         Text("Active Protocol")
                         Spacer()
                         Text(LocalizedStringKey(viewModel.activeProtocol))
-                            .foregroundColor(.secondary)
+                            .foregroundColor(.explanation)
                     }
                 } else {
                     ConfigRow(label: "Remote Endpoint IP", value: viewModel.remoteServerIp.isEmpty ? nil : viewModel.remoteServerIp)
@@ -133,16 +133,16 @@ struct HealthCheckView: View {
                         Text("Active Protocol")
                         Spacer()
                         Text(LocalizedStringKey(viewModel.activeProtocol))
-                            .foregroundColor(.secondary)
+                            .foregroundColor(.explanation)
                     }
                 }
             }
             
             // Section 4: All Active Interfaces
-            Section(header: Text("Active Network Interfaces")) {
+            Section(header: Text("Active Network Interfaces").foregroundColor(.explanation)) {
                 if viewModel.availableInterfaces.isEmpty {
                     Text("No active interfaces scanned.")
-                        .foregroundColor(.secondary)
+                        .foregroundColor(.explanation)
                         .italic()
                 } else {
                     let vpnInterfaces = viewModel.availableInterfaces.filter { $0.type.isVPN }
@@ -185,7 +185,7 @@ struct DependencyRow: View {
                     .font(.body)
                 Text(subtitle)
                     .font(.caption)
-                    .foregroundColor(.secondary)
+                    .foregroundColor(.explanation)
             }
             Spacer()
             if let satisfied = isSatisfied {
@@ -220,7 +220,7 @@ struct ConfigRow: View {
             Text(label)
             Spacer()
             Text(value.flatMap { $0 == "N/A" ? nil : $0 } ?? NSLocalizedString("N/A", comment: ""))
-                .foregroundColor(.secondary)
+                .foregroundColor(.explanation)
         }
     }
 }
@@ -255,7 +255,7 @@ struct InterfaceRow: View {
             HStack(spacing: 8) {
                 Text("Iface:")
                     .font(.caption)
-                    .foregroundColor(.secondary)
+                    .foregroundColor(.explanation)
                     .frame(width: 36, alignment: .leading)
                 
                 Text(iface.name)
@@ -277,29 +277,29 @@ struct InterfaceRow: View {
             HStack(alignment: .top, spacing: 8) {
                 Text("IPv4:")
                     .font(.caption)
-                    .foregroundColor(.secondary)
+                    .foregroundColor(.explanation)
                     .frame(width: 36, alignment: .leading)
                 
                 Text(ipv4Host)
                     .font(.system(.caption, design: .monospaced))
-                    .foregroundColor(hasIPv4 ? .primary : .secondary)
+                    .foregroundColor(hasIPv4 ? .primary : .explanation)
                 
                 if hasIPv4 {
                     Text("(\(ipv4Mask))")
                         .font(.caption2)
-                        .foregroundColor(.secondary)
+                        .foregroundColor(.explanation)
                 }
             }
             
             HStack(alignment: .top, spacing: 8) {
                 Text("IPv6:")
                     .font(.caption)
-                    .foregroundColor(.secondary)
+                    .foregroundColor(.explanation)
                     .frame(width: 36, alignment: .leading)
                 
                 Text(ipv6Address ?? NSLocalizedString("N/A", comment: ""))
                     .font(.system(.caption2, design: .monospaced))
-                    .foregroundColor(ipv6Address != nil ? .primary : .secondary)
+                    .foregroundColor(ipv6Address != nil ? .primary : .explanation)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }

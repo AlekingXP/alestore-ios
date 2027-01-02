@@ -52,7 +52,7 @@ public struct DirectoryExplorerView: View {
                         .scaleEffect(1.2)
                     Text("Loading directory contents...")
                         .font(.subheadline)
-                        .foregroundColor(.secondary)
+                        .foregroundColor(.explanation)
                 }
                 .frame(maxWidth: .infinity)
                 
@@ -72,7 +72,7 @@ public struct DirectoryExplorerView: View {
                         
                         Text("No files or subfolders found in this directory.")
                             .font(.subheadline)
-                            .foregroundColor(.secondary)
+                            .foregroundColor(.explanation)
                             .multilineTextAlignment(.center)
                     }
                 }
@@ -185,25 +185,25 @@ private struct DirectoryItemListSectionView: View {
         
         Group {
             if !folders.isEmpty && !files.isEmpty {
-                Section("Folders (\(folders.count))") {
+                Section(header: Text("Folders (\(folders.count))").foregroundColor(.explanation)) {
                     ForEach(folders) { item in
                         renderRow(item: item)
                     }
                 }
                 
-                Section("Files (\(files.count))") {
+                Section(header: Text("Files (\(files.count))").foregroundColor(.explanation)) {
                     ForEach(files) { item in
                         renderRow(item: item)
                     }
                 }
             } else if !folders.isEmpty {
-                Section("Folders (\(folders.count))") {
+                Section(header: Text("Folders (\(folders.count))").foregroundColor(.explanation)) {
                     ForEach(folders) { item in
                         renderRow(item: item)
                     }
                 }
             } else {
-                Section("Files (\(files.count))") {
+                Section(header: Text("Files (\(files.count))").foregroundColor(.explanation)) {
                     ForEach(files) { item in
                         renderRow(item: item)
                     }
@@ -389,7 +389,7 @@ private struct BottomInformationBarView: View {
                     .foregroundColor(.primary)
                 Text("Available Space: \(freeDiskSpaceString)")
                     .font(.caption2)
-                    .foregroundColor(.secondary)
+                    .foregroundColor(.explanation)
             }
             Spacer()
             
@@ -636,7 +636,7 @@ private struct ItemRow: View {
                     }
                 }
                 .font(.caption)
-                .foregroundColor(.secondary)
+                .foregroundColor(.explanation)
             }
             
             Spacer()

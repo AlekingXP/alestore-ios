@@ -17,7 +17,7 @@ enum SideJITConnectionStatus: Equatable {
     
     var color: Color {
         switch self {
-        case .disabled: return .secondary
+        case .disabled: return .explanation
         case .ready: return .green
         case .discovering, .checking: return .orange
         case .disconnected: return .red
@@ -128,7 +128,7 @@ struct SideJITServerConfigView: View {
                             .font(.body.weight(.semibold))
                         Text("Required for JIT on iOS 17+")
                             .font(.caption)
-                            .foregroundColor(.secondary)
+                            .foregroundColor(.explanation)
                     }
                 }
             }
@@ -145,7 +145,7 @@ struct SideJITServerConfigView: View {
     }
     
     private var statusSection: some View {
-        Section(header: Text("Connection Status")) {
+        Section(header: Text("Connection Status").foregroundColor(.explanation)) {
             HStack {
                 Text("Status")
                 Spacer()
@@ -155,7 +155,7 @@ struct SideJITServerConfigView: View {
                         .frame(width: 8, height: 8)
                     Text(connectionStatus.title)
                         .font(.subheadline.weight(.medium))
-                        .foregroundColor(.secondary)
+                        .foregroundColor(.explanation)
                 }
             }
             
@@ -165,7 +165,7 @@ struct SideJITServerConfigView: View {
                 Spacer()
                 Text(!isServerEnabled ? NSLocalizedString("Disabled", comment: "") : (resolvedAddress.isEmpty ? NSLocalizedString("Looking for it…", comment: "") : resolvedAddress))
                     .font(.system(size: 13, design: .monospaced))
-                    .foregroundColor((!isServerEnabled || resolvedAddress.isEmpty) ? .secondary : .primary)
+                    .foregroundColor((!isServerEnabled || resolvedAddress.isEmpty) ? .explanation : .primary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
             }
@@ -187,15 +187,15 @@ struct SideJITServerConfigView: View {
                 Spacer()
                 Text(customAddress.isEmpty ? "Auto (Bonjour mDNS)" : "Manual Override")
                     .font(.subheadline)
-                    .foregroundColor(.secondary)
+                    .foregroundColor(.explanation)
             }
         }
     }
     
     private var configurationSection: some View {
         Section(
-            header: Text("Server Address"),
-            footer: Text("Leave empty to automatically discover SideJITServer on your local network via Bonjour.")
+            header: Text("Server Address").foregroundColor(.explanation),
+            footer: Text("Leave empty to automatically discover SideJITServer on your local network via Bonjour.").foregroundColor(.explanation)
         ) {
             HStack {
                 TextField(AppConstants.SideJIT.defaultServerURL, text: $customAddress)
@@ -218,7 +218,7 @@ struct SideJITServerConfigView: View {
                         refreshServerState()
                     } label: {
                         Image(systemName: "xmark.circle.fill")
-                            .foregroundColor(.secondary)
+                            .foregroundColor(.explanation)
                     }
                     .buttonStyle(.plain)
                 }
@@ -227,7 +227,7 @@ struct SideJITServerConfigView: View {
     }
     
     private var diagnosticActionsSection: some View {
-        Section(header: Text("Diagnostics & Tools")) {
+        Section(header: Text("Diagnostics & Tools").foregroundColor(.explanation)) {
             SwiftUI.Button {
                 testHealthCheck()
             } label: {
@@ -282,7 +282,7 @@ struct SideJITServerConfigView: View {
     }
     
     private func responseInspectorSection(log: SideJITResponseLog) -> some View {
-        Section(header: Text("Latest Server Response")) {
+        Section(header: Text("Latest Server Response").foregroundColor(.explanation)) {
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
                     Text(log.httpMethod)
@@ -294,7 +294,7 @@ struct SideJITServerConfigView: View {
                     
                     Text(log.endpoint)
                         .font(.system(.caption, design: .monospaced))
-                        .foregroundColor(.secondary)
+                        .foregroundColor(.explanation)
                         .lineLimit(1)
                     
                     Spacer()
@@ -305,7 +305,7 @@ struct SideJITServerConfigView: View {
                     
                     Text("\(log.latencyMs)ms")
                         .font(.caption2)
-                        .foregroundColor(.secondary)
+                        .foregroundColor(.explanation)
                 }
                 
                 ScrollView(.vertical, showsIndicators: true) {
@@ -346,15 +346,15 @@ struct SideJITServerConfigView: View {
     }
     
     private var aboutSection: some View {
-        Section(header: Text("About")) {
+        Section(header: Text("About").foregroundColor(.explanation)) {
             VStack(alignment: .leading, spacing: 6) {
                 Text("SideJITServer attaches Apple's debugserver service on macOS to running apps on iOS 17+ over local Wi-Fi or USB.")
                     .font(.caption)
-                    .foregroundColor(.secondary)
+                    .foregroundColor(.explanation)
                 
                 Text("When AleStore triggers JIT, SideJITServer sends the debug attach signal and enables Just-In-Time execution instantly.")
                     .font(.caption)
-                    .foregroundColor(.secondary)
+                    .foregroundColor(.explanation)
             }
             .padding(.vertical, 2)
         }

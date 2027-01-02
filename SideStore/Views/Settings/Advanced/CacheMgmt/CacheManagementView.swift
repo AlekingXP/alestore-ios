@@ -19,10 +19,11 @@ struct CacheManagementView: View {
                     .scaleEffect(1.1)
             } else {
                 List {
-                    Section(header: Text("Internal App Cache"), footer: Text("Cached unzipped app bundles stored in AleStore's private container. These are used during automatic background refreshes and resigns.")) {
+                    Section(header: Text("Internal App Cache").foregroundColor(.explanation),
+                            footer: Text("Cached unzipped app bundles stored in AleStore's private container. These are used during automatic background refreshes and resigns.").foregroundColor(.explanation)) {
                         if viewModel.internalApps.isEmpty {
                             Text("No cached internal apps.")
-                                .foregroundColor(.secondary)
+                                .foregroundColor(.explanation)
                                 .italic()
                                 .padding(.vertical, 4)
                         } else {
@@ -42,10 +43,11 @@ struct CacheManagementView: View {
                         }
                     }
                     
-                    Section(header: Text("Exported Resigned Apps"), footer: Text("Copies of signed app bundles exported to your Documents folder. These can be shared or retrieved via the Files app.")) {
+                    Section(header: Text("Exported Resigned Apps").foregroundColor(.explanation),
+                            footer: Text("Copies of signed app bundles exported to your Documents folder. These can be shared or retrieved via the Files app.").foregroundColor(.explanation)) {
                         if viewModel.resignedApps.isEmpty {
                             Text("No exported resigned apps.")
-                                .foregroundColor(.secondary)
+                                .foregroundColor(.explanation)
                                 .italic()
                                 .padding(.vertical, 4)
                         } else {
@@ -126,7 +128,16 @@ struct CacheItemRow: View {
     let item: CacheItem
     let onExport: () -> Void
     let onDelete: () -> Void
-    
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    /// Con la letra más grande, lo que ocupa va debajo: al lado no dejaba leer ni el nombre.
+    private var isLargeText: Bool { dynamicTypeSize.isAccessibilitySize }
+    private var size: some View {
+        Text(item.sizeString)
+            .font(.subheadline)
+            .foregroundColor(.explanation)
+    }
+
     var body: some View {
         HStack(spacing: 12) {
             if let image = item.image {
@@ -140,7 +151,7 @@ struct CacheItemRow: View {
                     .resizable()
                     .aspectRatio(contentMode: .fit)
                     .frame(width: 40, height: 40)
-                    .foregroundColor(.secondary)
+                    .foregroundColor(.explanation)
                     .padding(4)
                     #if !os(tvOS)
                     .background(Color(.systemGray6))
@@ -154,21 +165,21 @@ struct CacheItemRow: View {
                 Text(item.name)
                     .font(.body)
                     .fontWeight(.semibold)
-                    .lineLimit(1)
-                
+                    .lineLimit(isLargeText ? nil : 1)
+
                 if let bundleID = item.bundleIdentifier {
                     Text(bundleID)
                         .font(.caption)
-                        .foregroundColor(.secondary)
-                        .lineLimit(1)
+                        .foregroundColor(.explanation)
+                        .lineLimit(isLargeText ? nil : 1)
                 }
+
+                if isLargeText { size }
             }
-            
+
             Spacer()
-            
-            Text(item.sizeString)
-                .font(.subheadline)
-                .foregroundColor(.secondary)
+
+            if !isLargeText { size }
         }
         .padding(.vertical, 4)
         .contextMenu {

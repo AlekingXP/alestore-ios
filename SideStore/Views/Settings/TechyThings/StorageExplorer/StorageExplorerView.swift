@@ -40,7 +40,7 @@ public struct StorageExplorerView: View {
     public var body: some View {
         List {
             Section(
-                header: Text("App Storage Containers"),
+                header: Text("App Storage Containers").foregroundColor(.explanation),
                 footer: StorageExplorerFooterView(
                     appStorageUsedString: appStorageUsedString.isEmpty ? NSLocalizedString("Calculating…", comment: "") : appStorageUsedString,
                     freeHardwareSpaceString: freeHardwareSpaceString,
@@ -249,7 +249,7 @@ private struct StorageLocationRowView: View {
                     .font(.headline)
                 Text(location.subtitle)
                     .font(.caption)
-                    .foregroundColor(.secondary)
+                    .foregroundColor(.explanation)
             }
             
             Spacer()
@@ -295,30 +295,30 @@ private struct StorageExplorerFooterView: View {
                 HStack(spacing: 4) {
                     Text("App Storage Used:")
                         .font(.footnote.weight(.semibold))
-                        .foregroundColor(.secondary)
+                        .foregroundColor(.explanation)
                     Text(appStorageUsedString)
                         .font(.footnote.weight(.medium))
-                        .foregroundColor(.secondary)
+                        .foregroundColor(.explanation)
                 }
             }
             if !freeHardwareSpaceString.isEmpty {
                 HStack(spacing: 4) {
                     Text("Available Space:")
                         .font(.footnote.weight(.semibold))
-                        .foregroundColor(.secondary)
+                        .foregroundColor(.explanation)
                     Text(freeHardwareSpaceString)
                         .font(.footnote.weight(.medium))
-                        .foregroundColor(.secondary)
+                        .foregroundColor(.explanation)
                 }
             }
             if !totalHardwareSpaceString.isEmpty {
                 HStack(spacing: 4) {
                     Text("Total Space:")
                         .font(.footnote.weight(.semibold))
-                        .foregroundColor(.secondary)
+                        .foregroundColor(.explanation)
                     Text(totalHardwareSpaceString)
                         .font(.footnote.weight(.medium))
-                        .foregroundColor(.secondary)
+                        .foregroundColor(.explanation)
                 }
             }
         }
