@@ -151,11 +151,18 @@ final class BackupEngine: NSObject, Sendable {
         var tolera = false
         /// La persona dijo que se guarde como está hoy, con una restauración vieja sin terminar.
         var comoHoy = false
+        /// Los grupos de la app que también lleva otra app puesta: el ayudante no puede saberlo.
+        var deOtras: Set<String> = []
+        /// La app no estaba puesta.
+        var noEstaba = false
+        /// La persona dijo que lo que comparte con otra app se quede como está hoy.
+        var gruposComoHoy = false
         
         init?(_ enlace: URLComponents) {
             guard let que = enlace.host?.lowercased(), ["backup", "restore"].contains(que) else { return nil }
             let dice = { (n: String) in enlace.queryItems?.first { $0.name == n }?.value }
             (self.guarda, self.pedido, self.tolera, self.comoHoy) = (que == "backup", dice("pedido") ?? "", dice("tolera") == "1", dice("hoy") == "1")
+            (self.deOtras, self.noEstaba, self.gruposComoHoy) = (Set((dice("compartidos") ?? "").split(separator: ",").map(String.init)), dice("vacia") == "1", dice("grupos") == "1")
         }
     }
     
@@ -196,7 +203,7 @@ final class BackupEngine: NSObject, Sendable {
         let documentsDirectory = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
         let libraryDirectory = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask)[0]
         return Respaldo.Encargo(app: bundleIdentifier, raices: [documentsDirectory, libraryDirectory].map { (ruta: GruposDeRespaldo.deLaApp + "/" + $0.lastPathComponent, carpeta: $0) },
-                                respaldos: try Self.carpetaDeRespaldos(context: context), taller: libraryDirectory.appendingPathComponent(Respaldo.carpetaDeTrabajo), pedido: orden.pedido, tolera: orden.tolera, comoHoy: orden.comoHoy, disco: Self.disco)
+                                respaldos: try Self.carpetaDeRespaldos(context: context), taller: libraryDirectory.appendingPathComponent(Respaldo.carpetaDeTrabajo), pedido: orden.pedido, tolera: orden.tolera, comoHoy: orden.comoHoy, noEstaba: orden.noEstaba, gruposComoHoy: orden.gruposComoHoy, disco: Self.disco)
     }
     
     private func carpeta(delGrupo grupo: String, context: BackupError.Context) throws -> URL {
@@ -223,7 +230,7 @@ final class BackupEngine: NSObject, Sendable {
             // que iOS no abra la carpeta de un grupo no es un fallo de la copia: es de la firma de este ayudante
             var sinCarpeta = false
             if case .appGroupNotFound? = (error as? BackupError)?.code { sinCarpeta = true }
-            latido.termina(codigo: falla?.codigo ?? (sinCarpeta ? "GROUP-017" : orden.guarda ? "BACKUP-004" : "BACKUP-005"), mensaje: falla?.explicacion ?? error.localizedDescription, omitidos: falla?.omitidos ?? [], conTolera: falla?.conTolera ?? false)
+            latido.termina(codigo: falla?.codigo ?? (sinCarpeta ? "GROUP-017" : orden.guarda ? "BACKUP-004" : "BACKUP-005"), mensaje: falla?.explicacion ?? error.localizedDescription, omitidos: falla?.omitidos ?? [], conTolera: falla?.conTolera ?? false, deOtra: falla?.deOtra)
             throw error
         }
     }
@@ -250,7 +257,9 @@ final class BackupEngine: NSObject, Sendable {
             Respaldo.recuperar(x.respaldos, app: x.app)
             // decir que se restauró sin haber encontrado nada hacía que AleStore borrara el respaldo
             guard let carpetas = try? FileManager.default.contentsOfDirectory(atPath: Respaldo.lugar(x.respaldos, x.app).path) else { throw Respaldo.Falla(motivo: .noHay) }
-            x.raices += try GruposDeRespaldo.reparto(grupos, carpetas).sorted { $0.key < $1.key }.map { (ruta: $0.value, carpeta: try self.carpeta(delGrupo: $0.key, context: .readGroupBackup)) }
+            let reparto = GruposDeRespaldo.reparto(grupos, carpetas).sorted { $0.key < $1.key }
+            x.raices += try reparto.map { (ruta: $0.value, carpeta: try self.carpeta(delGrupo: $0.key, context: .readGroupBackup)) }
+            x.deOtras = Set(reparto.filter { orden.deOtras.contains($0.key) }.map(\.value))
             let v = try Respaldo.restaurar(x, avance: progressHandler)
             debugLog(logger, "[SideBackup] Restauración hecha y comprobada: \(v.manifiesto.fichas.count) elementos, \(v.manifiesto.bytes) bytes, \(v.omitidos.count) omitidos, \(v.sinSitio.count) carpetas sin sitio.")
             self.apuntar(v.omitidos, logger)

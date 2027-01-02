@@ -104,7 +104,7 @@ final class Recorrido: XCTestCase {
         var avisos: [[String: String]] = []
         try? app.performAccessibilityAudit { aviso in
             var suyo = ["que": aviso.compactDescription, "detalle": aviso.detailedDescription, "quien": aviso.element?.label ?? ""]
-            if aviso.auditType == .contrast, let sitio = aviso.element?.frame { suyo["medido"] = String(format: "%.1f", app.screenshot().contraste(en: sitio)) }
+            if aviso.auditType == .contrast, let sitio = aviso.element?.frame { suyo["medido"] = String(format: "%.1f", self.app.screenshot().contraste(en: sitio)) }
             avisos.append(suyo)
             return true
         }

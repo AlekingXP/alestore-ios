@@ -2409,7 +2409,11 @@
 "Does “%@” have its data?" = "¿«%@» tiene sus datos?";
 "It was removed from this iPhone or installed again, and its backup may be the only copy of its data. Open the app and check. If its data is there, save it as it is today, and that backup is set aside without being deleted. If it is not, cancel and restore the backup first." = "Se quitó de este iPhone o se instaló de nuevo, y su respaldo puede ser lo único que queda de sus datos. Abre la app y compruébalo. Si están, guárdala como está hoy: ese respaldo se aparta y no se borra. Si no están, cancela y restaura primero el respaldo.";
 "Save It as It Is Today" = "Guardarla como está hoy";
-"Part of the backup of “%@” is damaged" = "Una parte del respaldo de «%@» está dañada";
+"Part of the backup of “%@” cannot be restored" = "Hay una parte del respaldo de «%@» que no se puede restaurar";
+"“%@” shares data with another app" = "«%@» comparte datos con otra app";
+"“%1$@” shares data with %2$@" = "«%1$@» comparte datos con %2$@";
+"What they share is not the same today as in the backup. If you continue, it stays as it is today, and everything else goes back to the day of the backup. The backup is kept." = "Lo que comparten no está hoy como en el respaldo. Si sigues, se queda como está hoy, y todo lo demás vuelve al día del respaldo. El respaldo no se borra.";
+"Restore Everything Else" = "Restaurar todo lo demás";
 "Some files of “%@” cannot be backed up" = "Hay archivos de «%@» que no se pueden respaldar";
 "You can restore everything else. The backup is kept." = "Puedes restaurar todo lo demás. El respaldo no se borra.";
 "You can save everything else. The app and its data stay as they are." = "Puedes guardar todo lo demás. La app y sus datos se quedan como están.";

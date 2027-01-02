@@ -278,6 +278,12 @@ final class Manejador: PipelineExecutionHandler, PreflightChecksHandler, Entitle
         return Mundo.actual.sigueSinArchivos
     }
     
+    func keepSharedFolders(appName: String, sharedWith others: [String]) async -> Bool
+    {
+        Mundo.actual.pregunta("comparte con: " + others.joined(separator: ", "))
+        return Mundo.actual.acepta == true
+    }
+    
     func replaceCurrentData(appName: String) async -> Bool
     {
         Mundo.actual.pregunta("cambia los datos de hoy")

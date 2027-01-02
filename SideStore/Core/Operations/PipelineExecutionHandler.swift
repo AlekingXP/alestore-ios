@@ -39,6 +39,8 @@ enum DoubtAboutToday: Sendable {
 protocol BackupHandler: AnyObject, Sendable {
     /// Al respaldo le faltan archivos que no se dejan leer, o a la restauración los que están dañados.
     func continueWithoutFiles(_ files: String, appName: String, isRestoring: Bool) async -> Bool
+    /// Las carpetas que la app comparte con otra no están hoy como en el respaldo, y devolverlas quitaría lo que la otra guardó. Sin nombres si AleStore no sabe cuál es.
+    func keepSharedFolders(appName: String, sharedWith others: [String]) async -> Bool
     /// El respaldo que se va a devolver no es uno que AleStore confirmó: es de antes de que los apuntara, viene de fuera o cambió.
     func restoreUnknownBackup(_ origin: Respaldo.Origen, appName: String) async -> Bool
     /// La app que se va a activar sigue en el iPhone, y sus datos de hoy se cambiarían por los del respaldo. Sin nadie a quien preguntar, no.

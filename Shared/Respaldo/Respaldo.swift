@@ -50,6 +50,8 @@ enum Respaldo
         var pedido: String?
         /// Las carpetas de grupos que la app ya no tiene. Vienen del respaldo anterior: nadie más las guarda.
         var heredadas: [String]?
+        /// Cuál era ese día la carpeta de cada grupo. Si la app lo pierde y vuelve a tenerlo se llama igual, pero es otra, y entra vacía.
+        var carpetas: [String: String]?
         var fichas: [Ficha]
         var omitidos: [Omitido]
         var sello = ""
@@ -63,6 +65,7 @@ enum Respaldo
             var h = SHA256()
             func suma(_ x: [String]) { h.update(data: Data((x.joined(separator: "\u{0}") + "\n").utf8)) }
             suma(["\(self.version)", self.app, "\(self.cuando)", self.pedido ?? "", "\(self.fichas.count)", "\(self.omitidos.count)"] + (self.heredadas ?? []))
+            if let x = self.carpetas { suma(["carpetas"] + x.sorted { $0.key < $1.key }.flatMap { [$0.key, $0.value] }) }
             for f in self.fichas { suma([f.ruta, f.clase.rawValue, "\(f.bytes)", f.sha256 ?? "", f.destino ?? "", f.permisos.map(String.init) ?? "", f.proteccion ?? "", "\(f.sinCopiaEnICloud ?? false)"]) }
             for o in self.omitidos { suma([o.ruta, o.porque, "\(o.necesario)"]) }
             return Respaldo.hex(h.finalize())
@@ -78,6 +81,8 @@ enum Respaldo
         var omitidos: [Omitido] = []
         /// Se puede seguir sin lo que falta, si la persona lo ve y lo acepta.
         var conTolera = false
+        /// Carpetas de grupos que también usa otra app, y hoy no están como en el respaldo. Se puede seguir dejándolas así, si la persona lo acepta.
+        var deOtra: [String]?
 
         static let errorDomain = "net.ale-king-xp.alestore.respaldo"
         var errorCode: Int { self.motivo.rawValue }
@@ -463,16 +468,30 @@ extension Respaldo
     }
 
     /// Ya hay uno nuevo y entero. El anterior se va si el nuevo tiene todo lo suyo. Se guarda como el de antes, sin quitar el que hubiera, si no trae su lista (es
-    /// de una versión vieja, y puede ser lo único que queda de los datos de una app que se reinstaló vacía), si la última vez no volvió entero a la app, o si el
-    /// nuevo no pudo traer de él algo de un grupo que la app ya no tiene.
+    /// de una versión vieja, y puede ser lo único que queda de los datos de una app que se reinstaló vacía), si la última vez no volvió entero a la app, o si
+    /// tiene algo que al nuevo le falta.
     private static func jubilar(_ viejo: URL, por nuevo: Manifiesto, _ respaldos: URL, _ app: String, _ disco: Disco)
     {
         guard Self.existe(viejo) else { return }
-        let m = (try? Self.manifiesto(de: viejo)).flatMap { $0 }, sabido = Set(m?.omitidos.map(\.ruta) ?? [])
-        let faltan = nuevo.omitidos.contains { o in !sabido.contains(o.ruta) && (nuevo.heredadas ?? []).contains { o.ruta == $0 || Self.esta(o.ruta, en: $0) } }
+        let m = (try? Self.manifiesto(de: viejo)).flatMap { $0 }, faltan = m.map { Self.tieneLoUnico($0, sin: nuevo) } == true
         if let m, m.version > 0, !faltan, !Self.seConserva(viejo, respaldos, app) { try? Self.tirar(viejo, respaldos, app, disco); return }
         if faltan { Self.conservar(viejo, true, respaldos, app) }
         try? disco.mover(viejo, Self.sitioLibre(respaldos, app))
+    }
+
+    /// ¿Guarda el que se va la última copia de algo? De lo que la app cambió o borró, no: el nuevo es como está ella hoy. Sí de lo que esta vez no se dejó leer, y
+    /// de lo de un grupo que la app perdió y ha vuelto a tener: su carpeta entró vacía, y lo que guardaba solo está aquí.
+    private static func tieneLoUnico(_ viejo: Manifiesto, sin nuevo: Manifiesto) -> Bool
+    {
+        let hay = Dictionary(nuevo.fichas.map { ($0.ruta, $0) }) { a, _ in a }
+        let traidas = Set(nuevo.heredadas ?? [])
+        // de uno que no dejó de cambiar hay copia. De una carpeta que no se dejó mirar solo hay la carpeta
+        let faltan = Set(nuevo.omitidos.filter { o in (hay[o.ruta]?.clase ?? .carpeta) == .carpeta && (o.necesario || traidas.contains(Self.raiz(de: o.ruta))) }.map(\.ruta))
+        func falta(_ ruta: String) -> Bool { faltan.contains(ruta) || (!ruta.isEmpty && falta(Self.arriba(de: ruta))) }
+        let otras = Set(viejo.heredadas ?? []).union((viejo.carpetas ?? [:]).filter { g, x in nuevo.carpetas?[g].map { $0 != x } == true }.keys).subtracting(traidas)
+        return viejo.fichas.contains { f in
+            f.clase != .carpeta && (falta(f.ruta) || (otras.contains(Self.raiz(de: f.ruta)) && !Self.prescindible(f.ruta) && (hay[f.ruta]?.sha256 != f.sha256 || hay[f.ruta]?.destino != f.destino)))
+        }
     }
 
     /// Quita el respaldo de una app, y con él lo que quedara de otros intentos. El que la persona tenía antes de importar otro, solo si se pide.
@@ -631,6 +650,12 @@ extension Respaldo
         var tolera = false
         /// La persona acepta que se guarde como está hoy, aunque una restauración se cortara y los datos cambiaran después.
         var comoHoy = false
+        /// Las carpetas de grupos que también usa otra app.
+        var deOtras: Set<String> = []
+        /// La app no estaba puesta: si hoy hay algo en la carpeta de un grupo suyo, es que la usa otra.
+        var noEstaba = false
+        /// La persona acepta que esas carpetas se queden como están hoy, aunque no estén como en el respaldo.
+        var gruposComoHoy = false
         var cuando = Date()
         var disco = Disco.deVerdad
 
@@ -754,12 +779,12 @@ extension Respaldo
             }
             for x in faltan.sorted(by: >)
             {
-                van[x] = nil
+                // ya no está en la app: no es algo que le falte al respaldo
+                (van[x], omitidos[x]) = (nil, nil)
                 try? FileManager.default.removeItem(at: nuevo.appendingPathComponent(x))
             }
-            let base = { (x: String) in ["-wal", "-shm", "-journal"].first(where: x.hasSuffix).map { String(x.dropLast($0.count)) } ?? x }
-            let tocadas = Set(cambiaron.map(base))
-            for f in ahora.fichas where cambiaron.contains(f.ruta) || (f.clase == .archivo && tocadas.contains(base(f.ruta))) { try copia(f) }
+            let tocadas = Set(cambiaron.map(Self.base(de:)))
+            for f in ahora.fichas where cambiaron.contains(f.ruta) || (f.clase == .archivo && tocadas.contains(Self.base(de: f.ruta))) { try copia(f) }
             (previas, fechas) = ahora
         }
 
@@ -767,7 +792,8 @@ extension Respaldo
         for f in previas where van[f.ruta] == nil && omitidos[f.ruta] == nil { omite(f.ruta, "no se copió") }
 
         let heredadas = try Self.heredar(e, a: nuevo, apunta: { van[$0.ruta] = $0 }, falta: { omitidos[$0] = Omitido(ruta: $0, porque: $1, necesario: false) })
-        var m = Manifiesto(app: e.app, cuando: Int64(e.cuando.timeIntervalSince1970), pedido: e.pedido, heredadas: heredadas.isEmpty ? nil : heredadas,
+        let carpetas = Dictionary(e.grupos.compactMap { g in e.destinos[g].flatMap(Self.identidad).map { (g, $0) } }) { a, _ in a }
+        var m = Manifiesto(app: e.app, cuando: Int64(e.cuando.timeIntervalSince1970), pedido: e.pedido, heredadas: heredadas.isEmpty ? nil : heredadas, carpetas: carpetas.isEmpty ? nil : carpetas,
                            fichas: van.values.sorted { $0.ruta.utf8.lexicographicallyPrecedes($1.ruta.utf8) }, omitidos: omitidos.values.sorted { $0.ruta < $1.ruta })
         m.sello = m.suSello()
         if !m.completo
@@ -786,6 +812,22 @@ extension Respaldo
         avance?(total, total)
         return m
     }
+
+    /// Distingue una carpeta de otra que después se llame igual.
+    private static func identidad(_ x: URL) -> String?
+    {
+        var s = stat()
+        guard lstat(x.path, &s) == 0 else { return nil }
+        #if canImport(Darwin)
+        return "#\(s.st_ino)@\(s.st_birthtimespec.tv_sec)"
+        #else
+        return "#\(s.st_ino)"
+        #endif
+    }
+
+    /// Los archivos que SQLite deja junto a una base de datos. Van siempre con ella: con el diario de otro día, la base se rompe.
+    private static let diarios = ["-wal", "-shm", "-journal"]
+    private static func base(de ruta: String) -> String { Self.diarios.first(where: ruta.hasSuffix).map { String(ruta.dropLast($0.count)) } ?? ruta }
 
     /// Trae del respaldo anterior las carpetas de los grupos que la app ya no tiene. Son de cuando los tenía, y no están en ningún otro sitio. Si el anterior trae
     /// su lista, lo dañado y lo que falta se dice (`falta`): con un resumen nuevo pasaría por bueno, y nadie sabría ya que había algo más.
@@ -975,6 +1017,12 @@ extension Respaldo
                 let hechos = plan.cambios.filter { Self.seHizo($0, x, plan, destinos) }
                 for (cual, suyos) in Dictionary(grouping: hechos, by: { Self.conjunto($0.ruta) }).sorted(by: { $0.key < $1.key })
                 {
+                    if !quietos.contains(cual), cual != GruposDeRespaldo.deLaApp, destinos[cual] == nil, plan.raices[cual].map({ Self.existe(URL(fileURLWithPath: $0)) }) != true
+                    {
+                        // la app perdió ese grupo, y su carpeta con él: nunca habrá dónde devolverlo. Lo decide la persona, igual que con lo que cambió después
+                        despues.append(Omitido(ruta: cual, porque: "la app ya no tiene esa carpeta compartida", necesario: true))
+                        quietos.insert(cual)
+                    }
                     if !quietos.contains(cual)
                     {
                         let nuevos = otros.filter { Self.conjunto($0) == cual }
@@ -1017,8 +1065,9 @@ extension Respaldo
             do
             {
                 // lo que hay puesto es una copia de lo del respaldo: es lo único que se borra
+                if Self.existe(destino) { Self.borrarDelTodo(destino, disco) }
                 if Self.existe(destino) { try disco.borrar(destino) }
-                if Self.existe(guardado) { try disco.mover(guardado, destino) }
+                if Self.existe(guardado) { try Self.mudar(guardado, destino, disco) }
             }
             catch { pendientes.append(Omitido(ruta: c.ruta, porque: Self.porque(error), necesario: true)) }
         }
@@ -1041,6 +1090,20 @@ extension Respaldo
     {
         let junto = taller.deletingLastPathComponent()
         for x in (try? FileManager.default.contentsOfDirectory(atPath: junto.path)) ?? [] where x.hasPrefix(Self.sobras) { Self.borrarDelTodo(junto.appendingPathComponent(x), disco) }
+    }
+
+    /// Cambia algo de sitio. A una carpeta de solo lectura no la deja el disco: se le da permiso ese momento, y se le devuelve el suyo.
+    private static func mudar(_ de: URL, _ a: URL, _ disco: Disco) throws
+    {
+        do { try disco.mover(de, a) }
+        catch
+        {
+            guard (try? Self.clase(de))?.clase == .carpeta, !Self.existe(a), let modo = ((try? FileManager.default.attributesOfItem(atPath: de.path))?[.posixPermissions] as? NSNumber)?.intValue, modo & 0o200 == 0 else { throw error }
+            func pon(_ x: Int, _ donde: URL) throws { try FileManager.default.setAttributes([.posixPermissions: NSNumber(value: x)], ofItemAtPath: donde.path) }
+            try pon(modo | 0o200, de)
+            do { try disco.mover(de, a) } catch { try? pon(modo, de); throw error }
+            try? pon(modo, a)
+        }
     }
 
     /// De una carpeta de solo lectura no se puede quitar nada: entonces se le da permiso antes, a ella y a las de dentro.
@@ -1107,23 +1170,51 @@ extension Respaldo
         Self.recuperar(e.respaldos, app: e.app, disco: disco)
 
         guard Self.existe(suyo) else { throw Falla(motivo: .noHay) }
-        var omitidos: [Omitido] = []
-        let m: Manifiesto
-        if let x = try Self.manifiesto(de: suyo)
+        let lista = try Self.manifiesto(de: suyo)
+        let m = try lista ?? Self.inventario(suyo, app: e.app)
+        var danado: Falla?
+        if lista != nil
         {
             do { try Self.comprobar(suyo, app: e.app) }
-            catch var f as Falla where f.motivo == .danado && !f.omitidos.isEmpty && x.app == e.app && Self.esCoherente(x)
-            {
-                f.conTolera = true
-                guard e.tolera else { throw f }
-                omitidos += f.omitidos
-            }
-            m = x
+            catch let f as Falla where f.motivo == .danado && !f.omitidos.isEmpty && m.app == e.app && Self.esCoherente(m) { danado = f }
         }
-        else { m = try Self.inventario(suyo, app: e.app) }
 
+        // la carpeta de un grupo puede usarla también otra app: devolverla le quitaría lo que guardó después del respaldo
+        let compartidas = Self.compartidas(e, m)
+        guard compartidas.cambiaron.isEmpty || e.gruposComoHoy else
+        {
+            throw Falla(motivo: .noVolvio, detalle: "También usa esa carpeta otra app, y hoy no está como en el respaldo: \(compartidas.cambiaron.joined(separator: ", ")).", deOtra: compartidas.cambiaron)
+        }
+        let quietas = Set(compartidas.siguen + compartidas.cambiaron)
+
+        var omitidos = (danado?.omitidos ?? []).filter { !quietas.contains(Self.raiz(de: $0.ruta)) }
         let malas = Set(omitidos.map(\.ruta))
-        let fichas = m.fichas.filter { destinos[Self.raiz(de: $0.ruta)] != nil && !malas.contains($0.ruta) }
+        var plan = Plan(raices: destinos.mapValues(\.path))
+        func estaHoy(_ ruta: String) -> Bool { plan.destino(ruta, destinos).map(Self.existe) == true }
+        /// Lo que se queda como está hoy en la app, porque el respaldo no lo tiene o no se pudo traer. De una base de datos se queda todo: con el diario de otro
+        /// día se rompe.
+        func seQuedan() -> Set<String>
+        {
+            let deHoy = (m.omitidos + omitidos).map(\.ruta).filter { !quietas.contains(Self.raiz(de: $0)) && estaHoy($0) }
+            let (bases, dichos) = (Dictionary(deHoy.map { (Self.base(de: $0), $0) }) { a, _ in a }, Set(omitidos.map(\.ruta)))
+            var sale = Set(deHoy)
+            for f in m.fichas where f.clase == .archivo && !sale.contains(f.ruta) && destinos[Self.raiz(de: f.ruta)] != nil
+            {
+                guard let otro = bases[Self.base(de: f.ruta)] else { continue }
+                sale.insert(f.ruta)
+                if dichos.contains(f.ruta) { continue }
+                omitidos.append(Omitido(ruta: f.ruta, porque: "es de la misma base de datos que \(Self.partes(otro).last ?? otro), que se queda como está hoy", necesario: !Self.prescindible(f.ruta)))
+            }
+            return sale.union(bases.keys.flatMap { b in [b] + Self.diarios.map { b + $0 } }.filter(estaHoy))
+        }
+        var intocables = seQuedan()
+        if var f = danado, !omitidos.isEmpty, !e.tolera
+        {
+            (f.omitidos, f.conTolera) = (omitidos, true)
+            throw f
+        }
+
+        let fichas = m.fichas.filter { f in destinos[Self.raiz(de: f.ruta)] != nil && !malas.contains(f.ruta) && !quietas.contains(Self.raiz(de: f.ruta)) }
         let total = fichas.reduce(0) { $0 + $1.bytes }
         let (nuevo, antes) = (intento.appendingPathComponent("nuevo", isDirectory: true), intento.appendingPathComponent("antes", isDirectory: true))
         var bien = false
@@ -1156,6 +1247,7 @@ extension Respaldo
             }
             catch { try omite(f.ruta, error) }
         }
+        intocables = seQuedan()
         if !e.tolera, omitidos.contains(where: \.necesario) { throw Falla(motivo: .noVolvio, omitidos: omitidos, conTolera: true) }
 
         let enLista = Set(m.fichas.map(\.ruta))
@@ -1163,12 +1255,11 @@ extension Respaldo
         let ocultos = m.version > 0 ? [] : e.raices.flatMap { r in Self.listar(r.carpeta, como: r.ruta) { _, _ in }.map(\.ruta) }.filter { Self.partes($0).last?.utf8.first == UInt8(ascii: ".") && !enLista.contains($0) }
         omitidos += ocultos.map { Omitido(ruta: $0, porque: "es un archivo oculto, y ese respaldo es de una versión que no los guardaba: se queda como está", necesario: false) }
 
-        // de aquí en adelante solo se cambian cosas de sitio. Lo que el respaldo no tiene, o no se pudo traer, no se toca: se cambia lo de alrededor
-        let intocables = Set(m.omitidos.map(\.ruta)).union(omitidos.map(\.ruta))
+        // de aquí en adelante solo se cambian cosas de sitio. Lo intocable no se toca: se cambia lo de alrededor
+        intocables.formUnion(ocultos)
         let hijos = Dictionary(grouping: fichas.map(\.ruta), by: Self.arriba(de:))
-        var plan = Plan(raices: destinos.mapValues(\.path))
         var encima = Set<String>()
-        for x in intocables where plan.destino(x, destinos).map(Self.existe) == true
+        for x in intocables where estaHoy(x)
         {
             var arriba = Self.arriba(de: x)
             while !arriba.isEmpty, encima.insert(arriba).inserted { arriba = Self.arriba(de: arriba) }
@@ -1187,8 +1278,10 @@ extension Respaldo
         {
             let suya = destinos[carpeta] ?? plan.destino(carpeta, destinos)
             let hay = ((try? FileManager.default.contentsOfDirectory(atPath: suya?.path ?? "")) ?? []).sorted().map { carpeta + "/" + $0 }
+            // en las cachés se queda lo que no estaba ese día, menos el diario de una base que sí vuelve
+            let sobran = hay.filter { !enLista.contains($0) && !Self.delSistema($0) && (!Self.prescindible($0) || enLista.contains(Self.base(de: $0))) }
             var sale: [Cambio] = []
-            for x in (hijos[carpeta] ?? []) + hay.filter({ !enLista.contains($0) && !Self.delSistema($0) && !Self.prescindible($0) }) where !intocables.contains(x)
+            for x in (hijos[carpeta] ?? []) + sobran where !intocables.contains(x)
             {
                 let (viene, esta) = ((try? Self.clase(nuevo.appendingPathComponent(x)))?.clase, plan.destino(x, destinos).flatMap { try? Self.clase($0) })
                 // un enlace a otra carpeta se cambia él, no lo que hay donde señala
@@ -1198,7 +1291,9 @@ extension Respaldo
             }
             return sale
         }
-        var faltan = try e.raices.filter { enLista.contains($0.ruta) && !intocables.contains($0.ruta) }.flatMap { try cambios(en: $0.ruta) }
+        let enteras = Set((m.omitidos + omitidos).map(\.ruta)).union(quietas)
+        var noSeMovieron: Set<String> = []
+        var faltan = try e.raices.filter { enLista.contains($0.ruta) && !enteras.contains($0.ruta) }.flatMap { try cambios(en: $0.ruta) }
         while !faltan.isEmpty
         {
             let desde = plan.cambios.count
@@ -1211,21 +1306,32 @@ extension Respaldo
                 guard let destino = plan.destino(c.ruta, destinos) else { continue }
                 do
                 {
-                    if c.habia { try disco.mover(destino, guardado) }
-                    if Self.existe(copia) { try disco.mover(copia, destino) }
+                    if c.habia { try Self.mudar(destino, guardado, disco) }
+                    if Self.existe(copia) { try Self.mudar(copia, destino, disco) }
                 }
                 catch
                 {
                     // si lo de hoy no puede volver a su sitio, lo apartado es la única copia: se deshace todo
-                    if Self.existe(guardado), !Self.existe(destino) { try disco.mover(guardado, destino) }
+                    if Self.existe(guardado), !Self.existe(destino) { try Self.mudar(guardado, destino, disco) }
                     // iOS no deja mover algunas carpetas suyas: se cambia lo de dentro
-                    if c.habia, (try? Self.clase(destino))?.clase == .carpeta, (try? Self.clase(copia))?.clase == .carpeta { faltan += try cambios(en: c.ruta) } else { try omite(c.ruta, error) }
+                    if c.habia, (try? Self.clase(destino))?.clase == .carpeta, (try? Self.clase(copia))?.clase == .carpeta { faltan += try cambios(en: c.ruta); continue }
+                    try omite(c.ruta, error)
+                    if c.habia { noSeMovieron.insert(c.ruta) }
                 }
             }
         }
 
+        // de una base de datos que no se dejó cambiar entera, lo que sí cambió vuelve a ser lo de hoy
+        let rotas = Set(noSeMovieron.map(Self.base(de:)))
+        let aMedias = plan.cambios.filter { rotas.contains(Self.base(de: $0.ruta)) && !noSeMovieron.contains($0.ruta) && Self.seHizo($0, intento, plan, destinos) }
+        if !aMedias.isEmpty
+        {
+            guard Self.deshacer(aMedias, intento, plan, destinos, disco).isEmpty else { throw Falla(motivo: .noVolvio, omitidos: omitidos, conTolera: true) }
+            omitidos += aMedias.map { Omitido(ruta: $0.ruta, porque: "es de una base de datos que no se dejó cambiar entera: se queda como está hoy", necesario: !Self.prescindible($0.ruta)) }
+        }
+
         // que cada cosa esté donde debe. Su contenido ya se comprobó, y cambiarla de sitio no lo toca
-        let fuera = omitidos.map(\.ruta)
+        let fuera = intocables.union(omitidos.map(\.ruta))
         for f in fichas where f.ruta != Self.raiz(de: f.ruta) && !fuera.contains(where: { f.ruta == $0 || Self.esta(f.ruta, en: $0) })
         {
             guard let destino = plan.destino(f.ruta, destinos) else { continue }
@@ -1239,8 +1345,32 @@ extension Respaldo
         avance?(total, total)
 
         let sinSitio = Set(m.fichas.map { Self.raiz(de: $0.ruta) }).subtracting([GruposDeRespaldo.deLaApp]).filter { r in destinos[r] == nil && m.fichas.contains { Self.esta($0.ruta, en: r) } }.sorted()
-        let nunca = m.omitidos.filter { !malas.contains($0.ruta) }.map { Omitido(ruta: $0.ruta, porque: $0.porque, necesario: $0.necesario, nuncaEstuvo: true) }
-        return Vuelta(manifiesto: m, omitidos: omitidos + nunca, sinSitio: sinSitio)
+        // de uno que no dejó de cambiar sí hay copia. Si no se puso, porque la app tiene el suyo, es algo que falta por volver
+        let nunca = m.omitidos.filter { o in !malas.contains(o.ruta) && !omitidos.contains { $0.ruta == o.ruta } }
+            .map { Omitido(ruta: $0.ruta, porque: $0.porque, necesario: $0.necesario, nuncaEstuvo: !(enLista.contains($0.ruta) && intocables.contains($0.ruta))) }
+        let dejadas = compartidas.cambiaron.map { Omitido(ruta: $0, porque: "también la usa otra app: se queda como está hoy", necesario: true) }
+            + compartidas.siguen.map { Omitido(ruta: $0, porque: "también la usa otra app, y no le falta nada: se queda como está hoy", necesario: false) }
+        return Vuelta(manifiesto: m, omitidos: omitidos + nunca + dejadas, sinSitio: sinSitio)
+    }
+
+    /// Las carpetas de grupos que usa también otra app y hoy tienen algo. `siguen`: no hay nada que devolverles, porque están igual que en el respaldo, porque este no
+    /// trae nada suyo, o porque la app no estaba puesta y en esa misma carpeta sigue todo lo que dejó. `cambiaron`: devolverlas quitaría lo que hay.
+    private static func compartidas(_ e: Encargo, _ m: Manifiesto) -> (siguen: [String], cambiaron: [String])
+    {
+        var sale = (siguen: [String](), cambiaron: [String]())
+        for g in e.grupos.sorted() where e.noEstaba || e.deOtras.contains(g)
+        {
+            guard let carpeta = e.destinos[g], case let hoy = Self.foto([g: carpeta]), !hoy.isEmpty else { continue }
+            let suyas = m.fichas.filter { $0.clase != .carpeta && Self.esta($0.ruta, en: g) && !Self.delSistema($0.ruta) && !Self.seVuelveACrear($0.ruta) }
+            func igual(_ f: Ficha) -> Bool
+            {
+                guard let x = hoy[f.ruta], x.clase == f.clase, x.destino == f.destino else { return false }
+                return f.clase != .archivo || (x.bytes == f.bytes && (try? Self.resumen(carpeta.appendingPathComponent(Self.resto(f.ruta, de: g))).sha256) == f.sha256)
+            }
+            let esLaQueDejo = e.noEstaba && m.carpetas?[g] != nil && m.carpetas?[g] == Self.identidad(carpeta) && suyas.allSatisfy { hoy[$0.ruta] != nil }
+            if suyas.isEmpty || esLaQueDejo || (suyas.count == hoy.count && suyas.allSatisfy(igual)) { sale.siguen.append(g) } else { sale.cambiaron.append(g) }
+        }
+        return sale
     }
 }
 
@@ -1258,8 +1388,8 @@ extension Respaldo
         let nuevo = Self.enCurso(respaldos).appendingPathComponent(app + "~" + UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: nuevo, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: nuevo) }
-        // lo que añaden los Mac al copiar o comprimir no es del respaldo, y al comprimir la carpeta entera queda un escalón más adentro
-        let deUnMac = { (x: String) in x == ".DS_Store" || x == "__MACOSX" || x.hasPrefix("._") }
+        // lo que añaden un Mac o un Windows al copiar o comprimir no es del respaldo, y al comprimir la carpeta entera queda un escalón más adentro
+        let deUnMac = { (x: String) in [".DS_Store", "__MACOSX", "desktop.ini", "Thumbs.db"].contains(x) || x.hasPrefix("._") }
         var carpeta = carpeta
         if !Self.existe(carpeta.appendingPathComponent(GruposDeRespaldo.deLaApp)), case let x = try FileManager.default.contentsOfDirectory(atPath: carpeta.path).filter({ !deUnMac($0) }), x.count == 1
         {
@@ -1276,9 +1406,12 @@ extension Respaldo
         {
             guard GruposDeRespaldo.sinEquipo(m.app) == GruposDeRespaldo.sinEquipo(app) else { throw Falla(motivo: .danado, detalle: "Es de «\(m.app)».") }
             guard Self.esCoherente(m) else { throw Falla(motivo: .danado, detalle: "Su lista de archivos no es coherente.") }
-            // un ZIP no guarda los enlaces: se rehacen con lo que dice la lista
-            for f in m.fichas where f.clase == .enlace && !Self.existe(nuevo.appendingPathComponent(f.ruta)) { try? FileManager.default.createSymbolicLink(atPath: nuevo.appendingPathComponent(f.ruta).path, withDestinationPath: f.destino!) }
+            // también las dejan dentro de cada carpeta que se mira. Las que nombra la lista son de la app
+            let suyas = Set(m.fichas.map(\.ruta))
+            for x in Self.listar(nuevo, como: "", falla: { _, _ in }) where !suyas.contains(x.ruta) && Self.partes(x.ruta).contains(where: deUnMac) { try? disco.borrar(nuevo.appendingPathComponent(x.ruta)) }
+            // un ZIP no guarda los enlaces, y algunos tampoco las carpetas vacías: se rehacen con lo que dice la lista
             for f in m.fichas where f.clase == .carpeta && !Self.existe(nuevo.appendingPathComponent(f.ruta)) { try Self.crear(nuevo.appendingPathComponent(f.ruta), como: f) }
+            for f in m.fichas where f.clase == .enlace && !Self.existe(nuevo.appendingPathComponent(f.ruta)) { try? FileManager.default.createSymbolicLink(atPath: nuevo.appendingPathComponent(f.ruta).path, withDestinationPath: f.destino!) }
             try Self.comprobar(nuevo, app: m.app)
             // hecho con otra cuenta es la misma app con otro final
             if m.app != app
@@ -1363,6 +1496,8 @@ extension Respaldo
         var omitidos: [Omitido] = []
         /// Falló, pero se puede seguir sin lo que falta si la persona lo acepta.
         var conTolera = false
+        /// Falló porque otra app cambió esas carpetas después del respaldo. Se puede seguir dejándolas como están.
+        var deOtra: [String]?
         /// Al restaurar: volvió todo, y qué carpetas no tenían a dónde.
         var entera: Bool?
         var sinSitio: [String] = []
@@ -1419,11 +1554,11 @@ extension Respaldo
         }
 
         /// Lo último que se escribe: después de esto ya no late.
-        func termina(codigo: String? = nil, mensaje: String? = nil, omitidos: [Omitido] = [], conTolera: Bool = false, entera: Bool? = nil, sinSitio: [String] = [])
+        func termina(codigo: String? = nil, mensaje: String? = nil, omitidos: [Omitido] = [], conTolera: Bool = false, deOtra: [String]? = nil, entera: Bool? = nil, sinSitio: [String] = [])
         {
             self.tarea?.cancel()
             self.candado.withLock {
-                self.va = Resultado(pedido: self.va.pedido, hechos: self.va.hechos, total: self.va.total, codigo: codigo, mensaje: mensaje, omitidos: omitidos, conTolera: conTolera, entera: entera, sinSitio: sinSitio)
+                self.va = Resultado(pedido: self.va.pedido, hechos: self.va.hechos, total: self.va.total, codigo: codigo, mensaje: mensaje, omitidos: omitidos, conTolera: conTolera, deOtra: deOtra, entera: entera, sinSitio: sinSitio)
                 Respaldo.dejar(self.va, self.sitio.respaldos, app: self.sitio.app)
             }
         }

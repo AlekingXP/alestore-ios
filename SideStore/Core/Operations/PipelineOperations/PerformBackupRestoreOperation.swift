@@ -63,8 +63,9 @@ final class PerformBackupRestoreOperation: BasePipelineOperation<InstallAppOpera
         guard let dbContext = installedApp.managedObjectContext else {
             throw OperationError.invalidParameters("BackupRestoreAppOperation: installedApp.managedObjectContext is nil")
         }
-        let (app, fileURL, name, openAppURL) = dbContext.performAndWait {
-            (installedApp.resignedBundleIdentifier, installedApp.fileURL, installedApp.name, installedApp.openAppURL)
+        let (app, fileURL, name, openAppURL, others) = dbContext.performAndWait {
+            (installedApp.resignedBundleIdentifier, installedApp.fileURL, installedApp.name, installedApp.openAppURL,
+             InstalledApp.all(in: dbContext).filter { $0 != installedApp && ($0.isActive || $0.isOnDevice) }.map { (id: $0.resignedBundleIdentifier, name: $0.name) })
         }
         guard let backups = FileManager.default.appBackupsDirectory else {
             throw Firma.NoSePudo(codigo: "GROUP-017", detalle: Bundle.main.altstoreAppGroup ?? Bundle.baseAltStoreAppGroupID)
@@ -77,16 +78,24 @@ final class PerformBackupRestoreOperation: BasePipelineOperation<InstallAppOpera
         }
         defer { Task.detached { await AppDelegate.dumpSideBackupLogsIfNeeded() } }
         
+        // en la carpeta de un grupo que también lleva otra app puesta hay cosas de las dos. El ayudante no puede saber cuáles son
+        let shared = self.action == .restore ? self.sharedGroups(with: others) : [:]
         var accepted: Set<Acceptance> = []
-        var (request, result) = try await self.ask(backups, app: app, name: name, openAppURL: openAppURL, accepted: accepted)
+        var (request, result) = try await self.ask(backups, app: app, name: name, openAppURL: openAppURL, accepted: accepted, shared: shared.keys.sorted())
         // Falta algo, pero se puede seguir sin ello: lo decide la persona, con los nombres delante. Al desactivar no: después se quita la app.
-        while result.codigo != nil, result.conTolera, !self.isDeactivating {
+        while result.codigo != nil, result.conTolera || result.deOtra != nil, !self.isDeactivating {
+            if let folders = result.deOtra {
+                let names = Set(folders.flatMap { x in shared.filter { GruposDeRespaldo.sinEquipo($0.key) == GruposDeRespaldo.sinEquipo(x) }.flatMap(\.value) }).sorted()
+                guard accepted.insert(.sharedAsToday).inserted, await self.context.handler.backupHandler.keepSharedFolders(appName: name, sharedWith: names) else { break }
+                (request, result) = try await self.ask(backups, app: app, name: name, openAppURL: openAppURL, accepted: accepted, shared: shared.keys.sorted())
+                continue
+            }
             // al respaldar, lo que no volvió es de una restauración cortada de hace tiempo: no faltan archivos, hay que decir con cuál de los dos se queda. Son dos
             // preguntas: decir que sí a una no es decir que sí a la otra
             let (handler, isOldRestore) = (self.context.handler.backupHandler, self.action == .backup && result.codigo == Respaldo.Falla(motivo: .noVolvio).codigo)
             guard accepted.insert(isOldRestore ? .asItIsToday : .missingFiles).inserted else { break }
             guard isOldRestore ? await handler.saveAsItIsToday(appName: name, doubt: .unfinishedRestore(backupIsStillThere: Respaldo.hay(backups, app: app))) : await handler.continueWithoutFiles(Firma.lista(result.omitidos), appName: name, isRestoring: self.action == .restore) else { break }
-            (request, result) = try await self.ask(backups, app: app, name: name, openAppURL: openAppURL, accepted: accepted)
+            (request, result) = try await self.ask(backups, app: app, name: name, openAppURL: openAppURL, accepted: accepted, shared: shared.keys.sorted())
         }
         AppsApuntadas.yaContesto(app)
         if let codigo = result.codigo { throw Firma.NoSePudo(codigo: codigo, detalle: result.mensaje ?? "") }
@@ -115,10 +124,18 @@ final class PerformBackupRestoreOperation: BasePipelineOperation<InstallAppOpera
     
     private var isDeactivating: Bool { if case .deactivate? = self.context.operacion { return true } else { return false } }
     
-    /// Lo que la persona ya aceptó, con el nombre que lleva en el enlace.
-    private enum Acceptance: String, CaseIterable { case missingFiles = "tolera", asItIsToday = "hoy" }
+    /// Los grupos de esta app que también llevan en su firma otras que están puestas, con los nombres de esas.
+    private func sharedGroups(with others: [(id: String, name: String)]) -> [String: [String]] {
+        let ours = Set(self.context.resignedAppBundle?.entitlements[.appGroups] as? [String] ?? []).subtracting([Bundle.main.altstoreAppGroup].compactMap { $0 })
+        return others.reduce(into: [:]) { found, other in
+            for group in self.context.gruposInstalados(app: other.id) where ours.contains(group) { found[group, default: []].append(other.name) }
+        }
+    }
     
-    private func constructURL(request: String, name: String, openAppURL: URL, accepted: Set<Acceptance>) throws -> URL {
+    /// Lo que la persona ya aceptó, con el nombre que lleva en el enlace.
+    private enum Acceptance: String, CaseIterable { case missingFiles = "tolera", asItIsToday = "hoy", sharedAsToday = "grupos" }
+    
+    private func constructURL(request: String, name: String, openAppURL: URL, accepted: Set<Acceptance>, shared: [String]) throws -> URL {
         var returnURLComponents = URLComponents(string: Bundle.Info.urlScheme + "://")
         returnURLComponents?.host = "appBackupResponse"
         // con su número: cualquier app puede abrir un enlace de AleStore, y una respuesta inventada cortaría el respaldo
@@ -130,6 +147,8 @@ final class PerformBackupRestoreOperation: BasePipelineOperation<InstallAppOpera
             queryItems.append(URLQueryItem(name: "verbose", value: "true"))
         }
         queryItems += Acceptance.allCases.filter(accepted.contains).map { URLQueryItem(name: $0.rawValue, value: "1") }
+        if !shared.isEmpty { queryItems.append(URLQueryItem(name: "compartidos", value: shared.joined(separator: ","))) }
+        if self.action == .restore, !self.context.estabaPuesta { queryItems.append(URLQueryItem(name: "vacia", value: "1")) }
 
         var openURLComponents = URLComponents()
         openURLComponents.scheme = openAppURL.scheme
@@ -153,10 +172,10 @@ final class PerformBackupRestoreOperation: BasePipelineOperation<InstallAppOpera
     
     /// Abre al ayudante y espera su respuesta. Mientras diga que sigue, se espera lo que haga falta; si se calla con AleStore delante, se le vuelve a abrir con el
     /// mismo número: si seguía, no empieza de nuevo, y si lo cerraron a mitad, primero deshace lo que dejó.
-    private func ask(_ backups: URL, app: String, name: String, openAppURL: URL, accepted: Set<Acceptance>) async throws -> (request: String, result: Respaldo.Resultado) {
+    private func ask(_ backups: URL, app: String, name: String, openAppURL: URL, accepted: Set<Acceptance>, shared: [String]) async throws -> (request: String, result: Respaldo.Resultado) {
         let (request, patience, inbox) = (UUID().uuidString, Patience.current, Inbox())
         if self.action == .backup { Respaldo.apuntarPedido(request, de: app) }
-        let url = try self.constructURL(request: request, name: name, openAppURL: openAppURL, accepted: accepted)
+        let url = try self.constructURL(request: request, name: name, openAppURL: openAppURL, accepted: accepted, shared: shared)
         let observers = [
             NotificationCenter.default.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: nil) { _ in inbox.comeBack() },
             NotificationCenter.default.addObserver(forName: AppDelegate.appBackupDidFinish, object: nil, queue: nil) { notification in

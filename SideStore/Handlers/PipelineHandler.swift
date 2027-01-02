@@ -275,12 +275,21 @@ final class PipelineHandler: PipelineExecutionHandler,
 
     func continueWithoutFiles(_ files: String, appName: String, isRestoring: Bool) async -> Bool {
         let title = isRestoring
-            ? String(format: NSLocalizedString("Part of the backup of “%@” is damaged", comment: ""), appName)
+            ? String(format: NSLocalizedString("Part of the backup of “%@” cannot be restored", comment: ""), appName)
             : String(format: NSLocalizedString("Some files of “%@” cannot be backed up", comment: ""), appName)
         let question = isRestoring
             ? NSLocalizedString("You can restore everything else. The backup is kept.", comment: "")
             : NSLocalizedString("You can save everything else. The app and its data stay as they are.", comment: "")
         return await self.ask(title: title, message: files + "\n\n" + question, yes: NSLocalizedString("Continue Without Them", comment: ""), unattended: false)
+    }
+
+    func keepSharedFolders(appName: String, sharedWith others: [String]) async -> Bool {
+        let title = others.isEmpty
+            ? String(format: NSLocalizedString("“%@” shares data with another app", comment: ""), appName)
+            : String(format: NSLocalizedString("“%1$@” shares data with %2$@", comment: ""), appName, ListFormatter.localizedString(byJoining: others))
+        return await self.ask(title: title,
+                              message: NSLocalizedString("What they share is not the same today as in the backup. If you continue, it stays as it is today, and everything else goes back to the day of the backup. The backup is kept.", comment: ""),
+                              yes: NSLocalizedString("Restore Everything Else", comment: ""), unattended: false)
     }
 
     /// Uno de antes vale: sin pantalla, sigue. Uno que no reconoce nunca se devuelve sin que la persona lo diga.

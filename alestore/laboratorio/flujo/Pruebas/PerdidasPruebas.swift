@@ -500,6 +500,81 @@ import Testing
         #expect(self.lee(Respaldo.lugarDelDeAntes(self.respaldos(m), self.id).appendingPathComponent("App/Documents/notas.txt")) == "holA")
     }
     
+    // MARK: Lo que comparte con otra app
+    
+    /// Otra app con el mismo grupo, puesta al lado. Devuelve cómo quedó y la carpeta que comparten.
+    private func conOtra(_ m: Mundo) async throws -> (otra: InstalledApp, compartida: URL)
+    {
+        try await m.hacer(.install(m.app("com.ejemplo.e", [Firma.grupos: ["group.com.ejemplo.d"]])))
+        let otra = try #require(m.instaladas.first { $0.resignedBundleIdentifier.hasPrefix("com.ejemplo.e") })
+        try #require(m.telefono.grupos(otra.resignedBundleIdentifier) == [[self.elGrupo(m)]])
+        return (otra, m.telefono.carpeta(delGrupo: self.elGrupo(m)))
+    }
+    private func escribe(_ que: [String: String], _ compartida: URL) throws
+    {
+        for (r, x) in que
+        {
+            try FileManager.default.createDirectory(at: compartida.appendingPathComponent(r).deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data(x.utf8).write(to: compartida.appendingPathComponent(r))
+        }
+    }
+    
+    /// Con una cuenta gratuita se desactiva una para usar otra. Lo que la otra guardó mientras tanto en lo que comparten sigue ahí al activar la primera, sin preguntar.
+    @Test func activarUnaNoBorraLoQueGuardoLaOtra() async throws
+    {
+        let m = try Mundo()
+        let app = try await self.puesta(m), (_, compartida) = try await self.conOtra(m)
+        try await m.hacer(.deactivate(app))
+        try self.escribe(["compartido.txt": "de la otra", "fotos/nueva.jpg": "de la otra"], compartida)
+        m.olvidarPreguntas()
+        try await m.hacer(.activate(app))
+        #expect(self.lee(compartida.appendingPathComponent("compartido.txt")) == "de la otra" && self.lee(compartida.appendingPathComponent("fotos/nueva.jpg")) == "de la otra")
+        #expect(self.lee(self.sitio(m, "Documents/notas.txt")) == "hola" && m.preguntas.isEmpty && !Respaldo.hay(self.respaldos(m), app: self.id), "\(m.preguntas)")
+    }
+    
+    /// Si lo que comparten ya no es lo que el respaldo dice, quedarse con lo de hoy lo decide la persona: al activar cuando a la app le falta algo de lo que dejó, y al
+    /// restaurar siempre, porque ahí no se sabe quién lo cambió. Lo del respaldo no se borra.
+    @Test(arguments: [true, false]) func loCompartidoQueCambioSePregunta(activando: Bool) async throws
+    {
+        let m = try Mundo()
+        let app = try await self.puesta(m), (otra, compartida) = try await self.conOtra(m)
+        try await m.hacer(activando ? .deactivate(app) : .backup(app))
+        try self.escribe(["fotos/nueva.jpg": "de la otra"], compartida)
+        if activando { try FileManager.default.removeItem(at: compartida.appendingPathComponent("compartido.txt")) } else { try m.telefono.poner("Documents/notas.txt", "de hoy", en: self.id) }
+        let op = activando ? AppOperation.activate(app) : .restore(app)
+        
+        m.olvidarPreguntas()
+        m.acepta = false
+        #expect(await self.codigo(m, op) == "BACKUP-005")
+        #expect(m.preguntas.contains("comparte con: \(otra.name)") && Respaldo.hay(self.respaldos(m), app: self.id) && self.lee(compartida.appendingPathComponent("fotos/nueva.jpg")) == "de la otra", "\(m.preguntas)")
+        #expect(activando ? m.telefono.apps[self.id] == nil : self.lee(self.sitio(m, "Documents/notas.txt")) == "de hoy")
+        
+        m.acepta = true
+        try await m.hacer(op)
+        #expect(self.lee(self.sitio(m, "Documents/notas.txt")) == "hola" && self.lee(compartida.appendingPathComponent("fotos/nueva.jpg")) == "de la otra")
+        #expect(self.lee(compartida.appendingPathComponent("compartido.txt")) == (activando ? nil : "de los dos"))
+        #expect(self.lee(m.respaldo(self.id).appendingPathComponent("\(self.elGrupo(m))/compartido.txt")) == "de los dos")
+        #expect(Firma.informes.uno(self.id)?.hallazgos.contains { $0.codigo == "BACKUP-009" && $0.detalle.contains(self.elGrupo(m)) } == true)
+    }
+    
+    /// La app pasa por una versión sin su grupo, se respalda así, y vuelve a tenerlo con la carpeta vacía. Lo que guardaba ahí sigue en algún respaldo.
+    @Test func unGrupoQueVuelveVacioNoPierdeLoQueGuardaba() async throws
+    {
+        let m = try Mundo()
+        let app = try await self.puesta(m)
+        try m.telefono.poner("partidas.db", "tres semanas", en: self.id, grupo: true)
+        try await m.hacer(.deactivate(app))
+        try await m.hacer(.install(m.app("com.ejemplo.d", [:])))
+        try await m.hacer(.restore(m.instaladas[0]))
+        #expect(Firma.informes.uno(self.id)?.hallazgos.contains { $0.codigo == "GROUP-018" } == true)
+        try await m.hacer(.backup(m.instaladas[0]))
+        try await m.hacer(.install(self.paquete(m)))
+        try m.telefono.poner("partidas.db", "vacía", en: self.id, grupo: true)
+        try await m.hacer(.backup(m.instaladas[0]))
+        let guardadas = (try FileManager.default.subpathsOfDirectory(atPath: self.respaldos(m).path)).filter { $0.hasSuffix("partidas.db") }.map { self.lee(self.respaldos(m).appendingPathComponent($0)) }
+        #expect(guardadas.contains("tres semanas") && guardadas.contains("vacía"), "\(guardadas)")
+    }
+    
     // MARK: De quién es un respaldo
     
     /// Uno que llega de fuera sin su lista, o uno de AleStore al que se la quitaron, no pasa por uno de antes: se pregunta.

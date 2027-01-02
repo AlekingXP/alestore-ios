@@ -84,7 +84,27 @@ import Testing
     @discardableResult private func restaura(tolera: Bool = false, _ disco: Respaldo.Disco? = nil) throws -> [Respaldo.Omitido] { try Respaldo.restaurar(self.encargo(tolera: tolera, disco)).omitidos }
     @discardableResult private func confirma(_ pedido: String = "uno", grupos: [String] = ["group.com.ejemplo"]) throws -> Respaldo.Manifiesto { try Respaldo.confirmar(self.respaldos, app: self.app, pedido: pedido, grupos: grupos) }
     @discardableResult private func deshace(_ disco: Respaldo.Disco = .deVerdad) -> (pendientes: [Respaldo.Omitido], despues: [Respaldo.Omitido]) { Respaldo.deshacer(self.taller, Dictionary(uniqueKeysWithValues: self.raices.map { ($0.ruta, $0.carpeta) }), disco: disco) }
-    private func motivo(_ b: () throws -> Void) -> Respaldo.Falla.Motivo? { do { try b(); return nil } catch { return (error as? Respaldo.Falla)?.motivo } }
+    private func motivo(_ b: () throws -> Void) -> Respaldo.Falla.Motivo? { self.falla(b)?.motivo }
+    private func falla(_ b: () throws -> Void) -> Respaldo.Falla? { do { try b(); return nil } catch { return error as? Respaldo.Falla } }
+    /// Otra carpeta para el grupo, como la que da iOS si la app lo pierde y vuelve a tenerlo. La de antes se aparta: este disco podría repetirle el número a la nueva.
+    private func otraCarpeta(_ trae: [String: String] = [:]) throws
+    {
+        try FileManager.default.moveItem(at: self.grupo, to: self.sitio.appendingPathComponent("grupo de antes \(UUID().uuidString)"))
+        try FileManager.default.createDirectory(at: self.grupo, withIntermediateDirectories: true)
+        for (r, que) in trae { try self.pon(r, que, en: self.grupo) }
+    }
+    private var deAntes: [URL] { Respaldo.deAntes(self.respaldos, app: self.app).map(\.sitio) }
+    /// El disco de siempre, menos para lo que diga `falla`.
+    private func terco(alCopiar: @escaping @Sendable (URL) -> Bool = { _ in false }, alMover: @escaping @Sendable (URL, URL) -> Bool = { _, _ in false }) -> Respaldo.Disco
+    {
+        return self.disco(copiar: { de, a in
+            if alCopiar(de) { throw CocoaError(.fileReadNoPermission) }
+            try FileManager.default.copyItem(at: de, to: a)
+        }, mover: { de, a in
+            if alMover(de, a) { throw CocoaError(.fileWriteNoPermission) }
+            try FileManager.default.moveItem(at: de, to: a)
+        })
+    }
     
     // MARK: Qué guarda
     
@@ -1124,7 +1144,8 @@ import Testing
     }
     
     /// Historias al azar: restauraciones que se cortan en cualquier paso, la app o otra de su grupo que escriben entre medias, y vueltas atrás que también se cortan. Al
-    /// terminar cada una, los datos de la app y los del grupo están como los dejó quien escribió el último, o como el respaldo si la restauración terminó.
+    /// terminar cada una, los datos de la app y los del grupo están como los dejó quien escribió el último, o como el respaldo si la restauración terminó. En una de
+    /// cada tres AleStore sabe que el grupo es también de otra app: ahí nunca cambia nada.
     /// HISTORIAS=3000 SEMILLA=7 corre otras, y más.
     @Test func cualquierHistoriaTerminaSinMezclas() throws
     {
@@ -1145,20 +1166,29 @@ import Testing
             for (r, que) in [("Documents/a.txt", "a1"), ("Documents/nuevo/n.txt", "n1"), ("Documents/sub/cerrado", "solo está aquí"), ("Documents/sub/hondo/c.txt", "c1"), ("Library/Preferences/p.plist", "p1")] { try self.pon(r, que) }
             for (r, que) in [("base.sqlite", "t1"), ("base.sqlite-wal", "d1"), ("otros/y.txt", "y1")] { try self.pon(r, que, en: self.grupo) }
             var (espera, pasos) = (suyos(), [String]())
+            let deDos = historia % 3 == 0
+            // dos cosas que se escriben a la vez y miden igual no se distinguen sin abrirlas
+            var largo = 20
+            func restaura(_ disco: Respaldo.Disco? = nil) throws
+            {
+                var e = self.encargo(tolera: true, disco)
+                if deDos { (e.deOtras, e.gruposComoHoy) = (["group.com.ejemplo"], true) }
+                _ = try Respaldo.restaurar(e)
+                espera = [delRespaldo[0], deDos ? espera[1] : delRespaldo[1]]
+            }
             for vez in 1 ... Int.random(in: 1 ... 4, using: &azar)
             {
                 let corte = Apagon(en: Int.random(in: 0 ... 34, using: &azar))
-                let volvio = (try? self.restaura(tolera: true, corte.disco)) != nil
-                pasos.append("restaurar \(volvio)")
-                if volvio { espera = delRespaldo }
+                pasos.append("restaurar \((try? restaura(corte.disco)) != nil)\(deDos ? ", grupo de dos" : "")")
                 for quien in [0, 1] where Int.random(in: 0 ... 2, using: &azar) == 0
                 {
                     let (donde, hay) = ([self.datos, self.grupo][quien], suyos()[quien].keys.filter { !$0.hasSuffix("cerrado") }.sorted())
                     let uno = hay.randomElement(using: &azar) ?? "Documents/otro.txt"
+                    largo += 1
                     switch Int.random(in: 0 ... 2, using: &azar)
                     {
-                    case 0: try self.pon(uno, "z\(vez)", en: donde)
-                    case 1: try self.pon((quien == 0 ? "Documents/" : "") + "creado \(vez)/z.txt", "nuevo", en: donde)
+                    case 0: try self.pon(uno, String(repeating: "z", count: largo), en: donde)
+                    case 1: try self.pon((quien == 0 ? "Documents/" : "") + "creado \(vez)/z.txt", String(repeating: "n", count: largo), en: donde)
                     default:
                         guard Respaldo.existe(donde.appendingPathComponent(uno)) else { continue }
                         try FileManager.default.moveItem(at: donde.appendingPathComponent(uno), to: donde.appendingPathComponent(uno + "-movido\(vez)"))
@@ -1176,8 +1206,7 @@ import Testing
             if historia % 2 == 0
             {
                 if !sale.despues.isEmpty { #expect(self.motivo { try self.respalda("dos", tolera: true) } == .noVolvio, "\(historia): \(pasos)") }
-                try self.restaura(tolera: true)
-                espera = delRespaldo
+                try restaura()
             }
             else
             {
@@ -1191,6 +1220,290 @@ import Testing
             #expect(suyos() == espera && !Respaldo.existe(self.taller), "\(historia): \(pasos)")
         }
         #expect(cuenta.values.allSatisfy { $0 > 50 } && cuenta.count == 2, "\(cuenta)")
+    }
+    
+    // MARK: Lo que la app comparte con otra
+    
+    /// En la carpeta de un grupo también escribe otra app, y lo que guardó después no está en el respaldo de esta: devolverla se lo quitaría.
+    @Test func loDeOtraAppNoSeTocaAlRestaurar() throws
+    {
+        try self.llenar()
+        try self.pon("chats", "de aquel día", en: self.grupo)
+        try self.respalda()
+        var e = self.encargo()
+        e.deOtras = ["group.com.ejemplo"]
+        // mientras esté como en el respaldo, no hay nada que preguntar
+        #expect(try Respaldo.restaurar(e).entera)
+        for (r, que) in [("chats", "de hoy"), ("foto", "nueva")] { try self.pon(r, que, en: self.grupo) }
+        try self.pon("Documents/notas.txt", "de hoy")
+        let (datos, grupo) = (self.foto(self.datos), self.foto(self.grupo))
+        let falla = self.falla { _ = try Respaldo.restaurar(e) }
+        #expect(falla?.motivo == .noVolvio && falla?.deOtra == ["group.com.ejemplo"] && falla?.conTolera == false)
+        #expect(self.foto(self.datos) == datos && self.foto(self.grupo) == grupo && !Respaldo.existe(self.taller))
+        // aceptar que falten archivos no es aceptar esto
+        e.tolera = true
+        #expect(self.falla { _ = try Respaldo.restaurar(e) }?.deOtra != nil)
+        (e.tolera, e.gruposComoHoy) = (false, true)
+        let v = try Respaldo.restaurar(e)
+        #expect(self.lee("Documents/notas.txt") == "hola" && self.foto(self.grupo) == grupo)
+        #expect(!v.entera && v.omitidos.filter(\.necesario).map(\.ruta) == ["group.com.ejemplo"])
+    }
+    
+    /// La app no estaba puesta. Si en la misma carpeta sigue todo lo que dejó, lo de hoy es lo bueno y no se pregunta. Si falta algo, o es otra carpeta con los mismos
+    /// nombres, lo suyo solo está en el respaldo.
+    @Test func alActivarLoCompartidoSigueComoLoTieneLaOtra() throws
+    {
+        try self.llenar()
+        try self.pon("ajustes.plist", "de aquel día", en: self.grupo)
+        try self.respalda()
+        var e = self.encargo()
+        e.noEstaba = true
+        try self.vaciar()
+        for (r, que) in [("ajustes.plist", "de la otra"), ("foto", "nueva")] { try self.pon(r, que, en: self.grupo) }
+        let deHoy = self.foto(self.grupo)
+        #expect(try Respaldo.restaurar(e).entera && self.foto(self.grupo) == deHoy && self.lee("Documents/notas.txt") == "hola")
+        try FileManager.default.removeItem(at: self.grupo.appendingPathComponent("numero"))
+        #expect(self.falla { _ = try Respaldo.restaurar(e) }?.deOtra == ["group.com.ejemplo"] && self.lee("ajustes.plist", en: self.grupo) == "de la otra")
+        try self.otraCarpeta(["ajustes.plist": "de la otra", "numero": "9"])
+        #expect(self.falla { _ = try Respaldo.restaurar(e) }?.deOtra == ["group.com.ejemplo"] && self.lee("numero", en: self.grupo) == "9")
+        // la que iOS le da si no la tiene nadie más entra vacía: ahí vuelve lo suyo
+        try self.otraCarpeta()
+        #expect(try Respaldo.restaurar(e).entera && self.lee("ajustes.plist", en: self.grupo) == "de aquel día")
+    }
+    
+    /// Ese día la app no guardaba nada en el grupo: no hay nada que devolverle, y lo que tiene hoy es de la otra.
+    @Test func sinNadaSuyoElGrupoSeQuedaComoEsta() throws
+    {
+        try self.pon("Documents/notas.txt", "hola")
+        try self.respalda()
+        try self.pon("foto", "de la otra", en: self.grupo)
+        var e = self.encargo()
+        e.noEstaba = true
+        #expect(try Respaldo.restaurar(e).entera && self.lee("foto", en: self.grupo) == "de la otra")
+    }
+    
+    /// La app perdió un grupo y ha vuelto a tenerlo: su carpeta entra vacía, y lo que guardaba solo está en un respaldo. Hacer otro no se lo lleva por delante.
+    @Test(arguments: [true, false]) func unGrupoQueVuelveVacioNoCuestaLoDeAntes(conOtroEntreMedias: Bool) throws
+    {
+        try self.llenar()
+        try self.pon("partidas.db", "tres semanas", en: self.grupo)
+        try self.respalda()
+        try self.confirma()
+        if conOtroEntreMedias
+        {
+            var sin = self.encargo("sin el grupo")
+            sin.raices.removeAll { $0.ruta == "group.com.ejemplo" }
+            #expect(try Respaldo.respaldar(sin).heredadas == ["group.com.ejemplo"])
+            try self.confirma("sin el grupo", grupos: [])
+            #expect(self.deAntes.isEmpty)
+        }
+        // la app ya lo estrenó: el archivo se llama igual
+        try self.otraCarpeta(["partidas.db": "vacía"])
+        try self.respalda("dos")
+        try self.confirma("dos")
+        try #require(self.deAntes.count == 1)
+        #expect(self.lee("group.com.ejemplo/partidas.db", en: self.deAntes[0]) == "tres semanas")
+        // y los que vengan después no van dejando más
+        try self.pon("partidas.db", "otra semana", en: self.grupo)
+        try self.respalda("tres")
+        try self.confirma("tres")
+        #expect(self.deAntes.count == 1)
+    }
+    
+    /// Si lo del grupo ya volvió, el respaldo que lo traía no guarda nada único.
+    @Test func loHeredadoQueYaVolvioNoSeGuardaDosVeces() throws
+    {
+        try self.llenar()
+        try self.respalda()
+        try self.confirma()
+        try self.otraCarpeta()
+        try self.restaura()
+        try self.respalda("dos")
+        try self.confirma("dos")
+        #expect(self.deAntes.isEmpty && self.lee("group.com.ejemplo/numero", en: self.suyo) == "7")
+    }
+    
+    /// Un archivo que nunca se deja leer no le quita la protección a los demás: si a este respaldo le falta otro que el anterior sí tiene, el anterior se guarda.
+    @Test func unoIncompletoNoTiraElQueTieneLoQueLeFalta() throws
+    {
+        for (r, que) in [("Documents/raro", "no se lee"), ("Documents/tesis", "tres años"), ("Documents/fotos/a.jpg", "foto")] { try self.pon(r, que) }
+        try self.respalda(tolera: true, self.terco(alCopiar: { $0.lastPathComponent == "raro" }))
+        try self.confirma()
+        // le falta lo mismo de siempre: no se guarda nada de más
+        try self.respalda("dos", tolera: true, self.terco(alCopiar: { $0.lastPathComponent == "raro" }))
+        try self.confirma("dos")
+        #expect(self.deAntes.isEmpty)
+        try self.respalda("tres", tolera: true, self.terco(alCopiar: { ["raro", "tesis"].contains($0.lastPathComponent) }))
+        try self.confirma("tres")
+        try #require(self.deAntes.count == 1)
+        #expect(self.lee("App/Documents/tesis", en: self.deAntes[0]) == "tres años" && self.lee("App/Documents/tesis", en: self.suyo) == nil)
+    }
+    
+    // MARK: Una base de datos son varios archivos
+    
+    private static let partes = ["", "-wal", "-shm"]
+    private func base(_ ruta: String, _ que: String, en: URL? = nil) throws { for x in Self.partes { try self.pon(ruta + x, que, en: en) } }
+    private func lasDe(_ ruta: String, en: URL? = nil) -> [String?] { Self.partes.map { self.lee(ruta + $0, en: en) } }
+    
+    /// El respaldo no tiene bien el diario, porque otra app no dejó de escribir en él o porque se dañó. Con el de hoy, la base de aquel día se rompe: se quedan todos los de
+    /// hoy, y se dicen todos.
+    @Test(arguments: [true, false]) func unaBaseNoVuelveConElDiarioDeHoy(danado: Bool) throws
+    {
+        try self.llenar()
+        try self.base("base.sqlite", "aquel día", en: self.grupo)
+        final class Veces: @unchecked Sendable { var n = 0 }
+        let (v, base, diario) = (Veces(), self.grupo.appendingPathComponent("base.sqlite"), self.grupo.appendingPathComponent("base.sqlite-wal"))
+        // mientras se copia la base, su diario crece: en cada vuelta vuelve a ser otro
+        let m = try self.respalda(tolera: !danado, danado ? nil : self.disco(copiar: { de, a in
+            try FileManager.default.copyItem(at: de, to: a)
+            if de == base { v.n += 1; try Data(String(repeating: "x", count: 20 + v.n).utf8).write(to: diario) }
+        }))
+        #expect(m.omitidos.map(\.ruta) == (danado ? [] : ["group.com.ejemplo/base.sqlite-wal"]))
+        if danado { try self.pon("group.com.ejemplo/base.sqlite-wal", "otra cosa", en: self.suyo) }
+        
+        try self.base("base.sqlite", "hoy", en: self.grupo)
+        try self.pon("numero", "8", en: self.grupo)
+        let (datos, grupo) = (self.foto(self.datos), self.foto(self.grupo))
+        let falla = self.falla { try self.restaura() }
+        #expect(falla?.conTolera == true && Set(falla?.omitidos.map(\.ruta) ?? []).isSuperset(of: ["group.com.ejemplo/base.sqlite", "group.com.ejemplo/base.sqlite-shm"]), "\(falla?.explicacion ?? "")")
+        #expect(self.foto(self.datos) == datos && self.foto(self.grupo) == grupo)
+        let faltan = try self.restaura(tolera: true).filter(\.necesario).map(\.ruta)
+        #expect(self.lasDe("base.sqlite", en: self.grupo) == ["hoy", "hoy", "hoy"] && self.lee("numero", en: self.grupo) == "7")
+        #expect(Set(faltan) == Set(Self.partes.map { "group.com.ejemplo/base.sqlite" + $0 }) && faltan.count == 3, "\(faltan)")
+        
+        // en una app recién puesta no hay con qué mezclarla: vuelve lo que se tenga de ella
+        try self.vaciar()
+        try self.otraCarpeta()
+        try self.restaura(tolera: true)
+        let vuelta = self.lasDe("base.sqlite", en: self.grupo)
+        #expect(vuelta[0] == "aquel día" && vuelta[2] == "aquel día" && (danado ? vuelta[1] == nil : vuelta[1]?.hasPrefix("x") == true), "\(vuelta)")
+    }
+    
+    /// Quien la tenía abierta la cierra mientras se copia: su diario se junta con ella y desaparece. Al respaldo no le falta nada, y vuelve sin el de hoy.
+    @Test func unDiarioQueDesapareceMientrasSeCopiaNoFalta() throws
+    {
+        try self.llenar()
+        try self.base("base.sqlite", "abierta", en: self.grupo)
+        final class Veces: @unchecked Sendable { var n = 0 }
+        let (v, grupo) = (Veces(), self.grupo)
+        let m = try self.respalda(self.disco(copiar: { de, a in
+            try FileManager.default.copyItem(at: de, to: a)
+            guard de == grupo.appendingPathComponent("base.sqlite"), v.n == 0 else { return }
+            v.n = 1
+            try Data("cerrada, con todo".utf8).write(to: de)
+            for x in ["-wal", "-shm"] { try FileManager.default.removeItem(at: grupo.appendingPathComponent("base.sqlite" + x)) }
+        }))
+        #expect(m.omitidos.isEmpty && v.n == 1, "\(m.omitidos)")
+        try self.base("base.sqlite", "hoy", en: self.grupo)
+        let (faltan, vuelta) = (try self.restaura(), self.lasDe("base.sqlite", en: self.grupo))
+        #expect(faltan.isEmpty && vuelta == ["cerrada, con todo", nil, nil], "\(faltan) \(vuelta)")
+    }
+    
+    /// iOS no deja mover la base: su diario, que ya había cambiado, vuelve a ser el de hoy.
+    @Test func unaBaseQueNoSeDejaMoverNoQuedaConOtroDiario() throws
+    {
+        try self.llenar()
+        try self.base("Documents/base.sqlite", "aquel día")
+        try self.pon("Documents/raro", "no se lee")
+        // con algo que no está en el respaldo, Documents no cambia de una vez
+        try self.respalda(tolera: true, self.terco(alCopiar: { $0.lastPathComponent == "raro" }))
+        for cual in Self.partes
+        {
+            try self.base("Documents/base.sqlite", "hoy")
+            try self.pon("Documents/notas.txt", "hoy")
+            let disco = self.terco(alMover: { de, _ in de.path.hasSuffix("Documents/base.sqlite" + cual) && !de.path.contains("/nuevo/") })
+            let datos = self.foto(self.datos)
+            #expect(self.falla { try self.restaura(disco) }?.conTolera == true && self.foto(self.datos) == datos)
+            let faltan = try self.restaura(tolera: true, disco).filter { $0.nuncaEstuvo != true }.map(\.ruta)
+            #expect(self.lasDe("Documents/base.sqlite") == ["hoy", "hoy", "hoy"] && self.lee("Documents/notas.txt") == "hola", "\(cual)")
+            #expect(Set(faltan) == Set(Self.partes.map { "App/Documents/base.sqlite" + $0 }), "\(cual): \(faltan)")
+        }
+    }
+    
+    /// En las cachés se queda lo que no estaba ese día. El diario de una base que sí vuelve, no.
+    @Test func enLasCachesTampocoQuedaElDiarioDeOtraBase() throws
+    {
+        for (r, que) in [("Library/Caches/c.db", "aquel día"), ("Library/Caches/raro", "no se lee")] { try self.pon(r, que) }
+        try self.respalda(self.terco(alCopiar: { $0.lastPathComponent == "raro" }))
+        try self.base("Library/Caches/c.db", "hoy")
+        try self.pon("Library/Caches/nueva.tmp", "hoy")
+        try self.restaura()
+        #expect(self.lasDe("Library/Caches/c.db") == ["aquel día", nil, nil] && self.lee("Library/Caches/nueva.tmp") == "hoy" && self.lee("Library/Caches/raro") == "no se lee")
+    }
+    
+    // MARK: Lo que detenía sin motivo
+    
+    /// Mirar el respaldo en un ordenador deja archivos suyos en cada carpeta. Los que la app tuviera de verdad siguen siendo de ella.
+    @Test func loQueDejaUnOrdenadorNoEstropeaUnRespaldo() throws
+    {
+        try self.llenar()
+        try self.pon("Documents/.config/.DS_Store", "este es de la app")
+        try self.respalda()
+        let copia = self.sitio.appendingPathComponent("en el Mac")
+        try FileManager.default.copyItem(at: self.suyo, to: copia)
+        for x in [".DS_Store", "App/.DS_Store", "App/Documents/._notas.txt", "App/Documents/Thumbs.db", "App/Library/desktop.ini", "group.com.ejemplo/.DS_Store", "App/__MACOSX/algo"] { try self.pon(x, "del ordenador", en: copia) }
+        try Respaldo.quitar(self.respaldos, app: self.app)
+        #expect(try Respaldo.importar(copia, app: self.app, en: self.respaldos))
+        #expect(self.lee("App/Documents/.config/.DS_Store", en: self.suyo) == "este es de la app" && !Respaldo.existe(self.suyo.appendingPathComponent("App/Documents/Thumbs.db")))
+        // lo demás que sobre sigue siendo un respaldo cambiado
+        try self.pon("App/Documents/otra.txt", "no es de nadie", en: copia)
+        #expect(self.motivo { try Respaldo.importar(copia, app: self.app, en: self.respaldos) } == .danado)
+    }
+    
+    /// Un programa que no guarda enlaces ni carpetas vacías: la que solo tenía un enlace se rehace antes que él.
+    @Test func unaCarpetaConSoloUnEnlaceSeRehace() throws
+    {
+        try self.pon("Documents/n.txt", "hola")
+        try FileManager.default.createDirectory(at: self.datos.appendingPathComponent("Documents/solo"), withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(atPath: self.datos.appendingPathComponent("Documents/solo/l").path, withDestinationPath: "../n.txt")
+        try self.respalda()
+        let copia = self.sitio.appendingPathComponent("rehecho")
+        try FileManager.default.copyItem(at: self.suyo, to: copia)
+        try FileManager.default.removeItem(at: copia.appendingPathComponent("App/Documents/solo"))
+        #expect(try Respaldo.importar(copia, app: self.app, en: self.respaldos) && self.lee("App/Documents/solo/l", en: self.suyo) == "hola")
+    }
+    
+    /// Quedó algo por deshacer en un grupo, y la app ya no lo tiene. Nunca habrá dónde devolverlo: se pregunta una vez, y se puede seguir.
+    @Test func unGrupoQueYaNoEstaNoLaDejaAtascada() throws
+    {
+        try self.llenar()
+        try self.respalda()
+        try self.pon("numero", "8", en: self.grupo)
+        // se corta justo después de cambiar lo del grupo
+        final class Apagado: @unchecked Sendable { var ya = false }
+        let (apagado, numero) = (Apagado(), self.grupo.appendingPathComponent("numero"))
+        _ = try? self.restaura(self.disco(mover: { de, a in
+            if apagado.ya { throw CocoaError(.fileWriteUnknown) }
+            try FileManager.default.moveItem(at: de, to: a)
+            if a == numero { apagado.ya = true; throw CocoaError(.fileWriteUnknown) }
+        }, borrar: { if apagado.ya { throw CocoaError(.fileWriteUnknown) }; try FileManager.default.removeItem(at: $0) }))
+        try #require(apagado.ya && Respaldo.existe(self.taller))
+        try self.pon("de la otra", "x", en: self.grupo)
+        try FileManager.default.removeItem(at: self.grupo)
+        var sin = self.encargo("dos")
+        sin.raices.removeAll { $0.ruta == "group.com.ejemplo" }
+        #expect(self.falla { _ = try Respaldo.respaldar(sin) }?.conTolera == true)
+        sin.comoHoy = true
+        #expect(try Respaldo.respaldar(sin).completo && !Respaldo.existe(self.taller))
+    }
+    
+    /// A una carpeta de solo lectura el disco no la deja cambiar de sitio.
+    @Test func unaCarpetaDeSoloLecturaTambienVuelve() throws
+    {
+        try self.pon("Documents/paquete/a", "aquel día")
+        try self.pon("Documents/raro", "no se lee")
+        try self.respalda(tolera: true, self.terco(alCopiar: { $0.lastPathComponent == "raro" }))
+        try self.pon("Documents/paquete/a", "hoy")
+        let paquete = self.datos.appendingPathComponent("Documents/paquete")
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: paquete.path)
+        // las pruebas corren como administrador, que sí podría
+        let cerrada = { @Sendable (x: URL) in ((try? FileManager.default.attributesOfItem(atPath: x.path))?[.posixPermissions] as? NSNumber)?.intValue == 0o555 }
+        // si algo falla después, vuelve con sus permisos
+        try self.pon("Library/otra.txt", "hoy")
+        #expect(throws: (any Error).self) { try self.restaura(self.terco(alMover: { de, _ in de.lastPathComponent == "otra.txt" || cerrada(de) })) }
+        #expect(self.lee("Documents/paquete/a") == "hoy" && cerrada(paquete))
+        try self.restaura(self.terco(alMover: { de, _ in cerrada(de) }))
+        #expect(self.lee("Documents/paquete/a") == "aquel día" && !Respaldo.existe(self.taller))
     }
     
     /// El día del respaldo no se dejó mirar Documents, y la persona lo aceptó así. Al restaurar se queda la de hoy, no una vacía.
