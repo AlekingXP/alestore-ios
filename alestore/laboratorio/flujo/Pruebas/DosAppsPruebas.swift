@@ -51,18 +51,18 @@ import Testing
         var (numero, cuantas) = (0, 0)
         /// Lo que se escribió y nadie tiró a sabiendas, por archivo de un grupo o por app.
         var escrito: [String: Set<Int>] = [:]
-        /// Los grupos en los que alguien borró algo desde la última vez que se les devolvió un respaldo.
+        /// Los grupos en los que alguien borró algo. Desde entonces puede haber un respaldo que lo tenga, y que vuelva es algo que se elige.
         var conAlgoBorrado = Set<String>()
         var exportados: [String: [URL]] = [:]
         /// Los días que pidió la persona y todavía no han vuelto, con lo que trae cada uno.
         var pedidos: [String: [[String: String]]] = [:]
-        /// Lo que tenía una app al desactivarse, mientras no vuelva a ella. Eso no se puede ir ni con su permiso.
-        var ultimo: [String: Set<Int>] = [:]
-        /// Por qué puede tener una app respaldos de antes: cada motivo deja uno, como mucho. De los que se guardan por si acaso, uno en total.
+        /// Lo que tenía una app cada vez que se desactivó, mientras no vuelva a ella. Eso no se puede ir ni con su permiso.
+        var ultimo: [String: [Set<Int>]] = [:]
+        /// Por qué puede tener una app respaldos de antes: cada motivo deja uno, como mucho. De los que se guardan por si acaso, uno por cada archivo que hizo dudar.
         var motivos: [String: Int] = [:]
-        var dudosos = Set<String>()
+        var dudas: [String: Set<String>] = [:]
         /// Lo que hace más de la cuenta en esta historia, para llegar a lo que pasa pocas veces. O lo contrario: solo el uso de siempre, donde no puede sobrar nada.
-        var (manias, tranquila) = ([Int](), false)
+        var (manias, tranquila, nadieBorra) = ([Int](), false, false)
         var faltaDeUnDia: [String] = []
         /// Después de un corte, o de volver a otro día, ya no se sabe de dónde viene todo, y preguntar está bien.
         var todoNormal = true
@@ -115,7 +115,7 @@ import Testing
                     {
                         let habia = Self.archivos.map { ($0, self.lee(vieja.appendingPathComponent($0))) }
                         try! self.fm.moveItem(at: vieja, to: vieja.appendingPathExtension("quitada"))
-                        (self.carpetas[nombre], self.conAlgoBorrado) = (nil, self.conAlgoBorrado.subtracting([grupo]))
+                        self.carpetas[nombre] = nil
                         if sinAvisar { for (x, suyo) in habia { self.escrito[grupo + "/" + x]?.subtract(suyo.subtracting(self.guardado(grupo, x)).subtracting(self.deHoy(grupo, x))) } }
                     }
                 }
@@ -245,11 +245,12 @@ import Testing
                     let v = try Respaldo.restaurar(e)
                     Respaldo.apuntarVuelta(self.respaldos, app: app, omitidos: v.omitidos)
                     if vacia, !elige, !e.deOtras.isEmpty, !comoHoy { self.calladas += 1 }
-                    if v.omitidos.contains(where: { $0.porSiAcaso == true }) { self.dudosos.insert(app) }
+                    self.dudas[app, default: []].formUnion(v.omitidos.filter { $0.porSiAcaso == true }.map(\.ruta))
                     if comoHoy || tolera { self.motivo(app) }
                     if v.entera { try Respaldo.quitar(self.respaldos, app: app) }
                     self.aMedias.remove(app)
-                    if self.ultimo[app]?.isSubset(of: self.lee(self.datos(app).appendingPathComponent("Documents/x"))) == true { self.ultimo[app] = nil }
+                    let suyos = self.lee(self.datos(app).appendingPathComponent("Documents/x"))
+                    self.ultimo[app]?.removeAll { $0.isSubset(of: suyos) }
                     if let i = self.pedidos[app]?.firstIndex(of: trae)
                     {
                         // ya volvió: cada cosa de ese día está en la app o sigue en un respaldo suyo
@@ -313,7 +314,7 @@ import Testing
             let hora = relojLoco && Bool.random(using: &azar) ? Date(timeIntervalSinceNow: Double.random(in: -100_000 ... 100_000, using: &azar)) : nil
             let terco = puesta && grupo != nil && !self.tranquila && Int.random(in: 0 ... 9, using: &azar) == 0 ? self.carpeta(app, grupo!).appendingPathComponent(archivo) : nil
             let (azarosa, insiste) = (Int.random(in: 0 ... (self.tranquila ? 12 : 19), using: &azar), Int.random(in: 0 ... 3, using: &azar) == 0)
-            let que = insiste ? self.manias.randomElement(using: &azar) ?? azarosa : azarosa
+            let que = insiste ? self.manias.randomElement(using: &azar) ?? azarosa : azarosa == 5 && self.nadieBorra ? 0 : azarosa
             // para traer uno de fuera, antes hay que haberlo sacado
             switch que == 17 && self.exportados[app] == nil ? 16 : que
             {
@@ -326,7 +327,7 @@ import Testing
             case 6 ... 8 where seUsa:
                 guard try self.respalda(app, cuando: hora, terco: terco) else { return "desactiva \(corto): no, le faltaría algo" }
                 try Respaldo.marcarSinDevolver(self.respaldos, app: app)
-                self.ultimo[app, default: []].formUnion(self.lee(self.datos(app).appendingPathComponent("Documents/x")))
+                self.ultimo[app, default: []].append(self.lee(self.datos(app).appendingPathComponent("Documents/x")))
                 // lo que aceptó que faltara se va si nadie más lo usa
                 try self.quita(app, sinAvisar: terco != nil)
                 return "desactiva \(corto)" + (terco == nil ? "" : ", sin \(grupo!)/\(archivo)")
@@ -361,7 +362,7 @@ import Testing
             case 17 where seUsa && self.exportados[app] != nil:
                 _ = try Respaldo.importar(self.exportados[app]!.randomElement(using: &azar)!, app: app, en: self.respaldos)
                 // el de antes se va con lo que tenía de la app, y eso se dice. Lo de un grupo, si es lo único que queda, no; ni lo último de una app que se desactivó
-                self.escrito[app]?.formIntersection(self.guardado(de: app).union(self.lee(self.datos(app).appendingPathComponent("Documents/x"))).union(self.ultimo[app] ?? []))
+                self.escrito[app]?.formIntersection(self.guardado(de: app).union(self.lee(self.datos(app).appendingPathComponent("Documents/x"))).union((self.ultimo[app] ?? []).joined()))
                 // el que había, y una copia más de algo que quizá ya estaba
                 for _ in 1 ... 2 { self.motivo(app) }
                 self.todoNormal = false
@@ -394,7 +395,7 @@ import Testing
         }
     }
     
-    /// DIAS=400 HISTORIAS=2000 SEMILLA=7 corre otras, y más. Con el reloj loco, las horas no dicen nada: no se puede saber cuál de dos es más nuevo, y se guarda uno más.
+    /// DIAS=400 HISTORIAS=2000 SEMILLA=7 corre otras, y más. Con el reloj loco, las horas no dicen nada: no se puede saber cuál de dos es más nuevo, y se guarda alguno más.
     @Test(arguments: [false, true]) func nadaDeLoQueCompartenSePierdeSinDecirlo(relojLoco: Bool) throws
     {
         let deFuera = { (x: String) in ProcessInfo.processInfo.environment[x].flatMap(Int.init) }
@@ -406,7 +407,7 @@ import Testing
             // a veces comparten los dos grupos, y a veces uno es solo de una
             if Bool.random(using: &azar) { for x in Casa.apps { c.suyos[x] = Casa.grupos.filter { _ in Int.random(in: 0 ... 2, using: &azar) > 0 }.reduce(into: [:]) { $0[$1] = $1 } } }
             for x in Casa.apps.prefix(cuantas) { try c.pon(x) }
-            c.tranquila = Int.random(in: 0 ... 3, using: &azar) == 0
+            (c.tranquila, c.nadieBorra) = (Int.random(in: 0 ... 3, using: &azar) == 0, Bool.random(using: &azar))
             if !c.tranquila { c.manias = Array([5, 12, 13, 14, 15, 17, 17, 18, 18].shuffled(using: &azar).prefix(Int.random(in: 0 ... 3, using: &azar))) }
             // a una le pasan más cosas que a las otras: en los mismos días llega más lejos
             let principal = Casa.apps.prefix(cuantas).randomElement(using: &azar)!
@@ -418,13 +419,14 @@ import Testing
                 if que.hasSuffix("volvio") { restauradas += 1 }
                 let perdido = c.perdido()
                 let sobran = Casa.apps.compactMap { x -> String? in
-                    let (hay, tope) = (Respaldo.deAntes(c.respaldos, app: x).count, (c.motivos[x] ?? 0) + (c.dudosos.contains(x) ? 1 : 0))
+                    let (hay, tope) = (Respaldo.deAntes(c.respaldos, app: x).count, (c.motivos[x] ?? 0) + (c.dudas[x]?.count ?? 0))
                     return hay <= tope ? nil : "\(hay) de \(x), y \(tope) motivos"
                 }
-                // con un reloj como es debido no hay nada que guardar por si acaso
-                guard perdido.isEmpty, sobran.isEmpty, c.deMas == 0, relojLoco || c.dudosos.isEmpty else
+                // con un reloj como es debido solo hace dudar lo que alguien mudó con su fecha de hace meses
+                let dudas = c.dudas.values.joined().filter { relojLoco ? false : !$0.hasSuffix("/mudada/x") }
+                guard perdido.isEmpty, sobran.isEmpty, c.deMas == 0, dudas.isEmpty else
                 {
-                    Issue.record("\(historia): se perdió \(perdido), sobran \(sobran), por si acaso \(c.dudosos), \(c.deMas) preguntas de más. \(c.pasos)")
+                    Issue.record("\(historia): se perdió \(perdido), sobran \(sobran), dudas \(dudas), \(c.deMas) preguntas de más. \(c.pasos)")
                     return
                 }
             }
