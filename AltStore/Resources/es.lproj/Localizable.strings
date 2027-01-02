@@ -2397,6 +2397,12 @@
 "“%@” will be a separate app" = "«%@» quedará como otra app";
 "The one you have was signed with another Apple account. This one is installed next to it, without its data, and takes another place on your account. To keep the one you have, sign in with the account that signed it." = "La que tienes la firmó otra cuenta de Apple. Esta se instala al lado, sin sus datos, y ocupa otro lugar en tu cuenta. Para seguir con la que tienes, entra con la cuenta que la firmó.";
 "Install as a Separate App" = "Instalar como otra app";
+"“%@” is still on this iPhone" = "«%@» sigue en este iPhone";
+"Activating it replaces the data it has today with the data in its backup, and today's data is lost. To keep what it has today, re-sign it instead of activating it." = "Al activarla, lo que la app tiene hoy se cambia por lo de su respaldo, y lo de hoy se pierde. Si quieres quedarte con lo de hoy, vuelve a firmarla en vez de activarla.";
+"Use the Backup's Data" = "Poner lo del respaldo";
+"“%@” has an unfinished restore" = "«%@» tiene una restauración sin terminar";
+"It was cut short, and the app kept being used afterwards. If you continue, the app is saved as it is today, and what it had before that restore is discarded." = "Se cortó, y la app siguió usándose después. Si sigues, se guarda como está hoy, y lo que tenía antes de aquella restauración se descarta.";
+"Save It as It Is Today" = "Guardarla como está hoy";
 "Part of the backup of “%@” is damaged" = "Una parte del respaldo de «%@» está dañada";
 "Some files of “%@” cannot be backed up" = "Hay archivos de «%@» que no se pueden respaldar";
 "You can restore everything else. The backup is kept." = "Puedes restaurar todo lo demás. El respaldo no se borra.";

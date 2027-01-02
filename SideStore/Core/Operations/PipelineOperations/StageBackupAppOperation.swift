@@ -138,6 +138,10 @@ final class StageBackupAppOperation: BasePipelineOperation<InstallAppOperationCo
                 if case .activate? = self.context.operacion { return }
                 throw Firma.NoSePudo(codigo: "BACKUP-006", detalle: targetApp.name)
             }
+            // figura como desactivada y sigue puesta: sus datos de hoy pueden ser más nuevos que los del respaldo. Al restaurar ya se avisa antes de empezar
+            if case .activate? = self.context.operacion, targetApp.isOnDevice, UserDefaults.standard.ayudantesPuestos[app] == nil {
+                guard await self.context.handler.backupHandler.replaceCurrentData(appName: targetApp.name) else { throw OperationError.cancelled }
+            }
             // con la lista ilegible no hay nada que preguntar: el ayudante se detiene y dice que está dañado
             if let origin = try? FileManager.default.origenDelRespaldo(app), origin != .suyo {
                 guard await self.context.handler.backupHandler.restoreUnknownBackup(origin, appName: targetApp.name) else { throw OperationError.cancelled }

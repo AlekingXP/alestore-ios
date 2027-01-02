@@ -358,8 +358,12 @@ import Testing
             try await m.hacer(como == .activar ? .activate(app) : .resign(app))
             #expect(m.telefono.todo(self.id) == datos && !m.telefono.esElAyudante(self.id) && UserDefaults.standard.ayudantesPuestos.isEmpty, "con marca: \(conMarca)")
         }
-        let nada = Mundo.raiz.appendingPathComponent("nada")
-        for (haciendo, espera) in [("restaurar", LoPendiente.restaurar), ("activar", .activar), ("respaldar", .firmar), ("desactivar", .firmar)] { #expect(LoPendiente(haciendo: haciendo, app: self.id, en: nada) == espera, "\(haciendo)") }
+        let (nada, con) = (Mundo.raiz.appendingPathComponent("nada"), Mundo.raiz.appendingPathComponent("con"))
+        try FileManager.default.createDirectory(at: Respaldo.lugar(con, self.id).appendingPathComponent(GruposDeRespaldo.deLaApp), withIntermediateDirectories: true)
+        for (haciendo, sinRespaldo, conRespaldo) in [("restaurar", LoPendiente.firmar, LoPendiente.restaurar), ("activar", .activar, .activar), ("respaldar", .firmar, .firmar), ("desactivar", .firmar, .firmar)]
+        {
+            #expect(LoPendiente(haciendo: haciendo, app: self.id, en: nada) == sinRespaldo && LoPendiente(haciendo: haciendo, app: self.id, en: con) == conRespaldo, "\(haciendo)")
+        }
     }
     
     // MARK: De dónde viene el respaldo
@@ -451,11 +455,9 @@ import Testing
     {
         let m = try Mundo()
         let app = try await self.puesta(m)
-        let cerrado = m.telefono.sitio("Documents/cerrado", de: self.id)
-        try FileManager.default.createDirectory(at: cerrado, withIntermediateDirectories: true)
-        try Data("x".utf8).write(to: cerrado.appendingPathComponent("a.bin"))
-        guard m.telefono.cerrar(cerrado) else { return } // como root no hay archivo que no se lea: lo cubre disco-de-verdad.sh
-        defer { m.telefono.abrir(carpeta: cerrado) }
+        try m.telefono.poner("Documents/cerrado/a.bin", "x", en: self.id)
+        m.telefono.cerrados = ["a.bin"]
+        defer { m.telefono.cerrados = [] }
         #expect(await self.codigo(m, .deactivate(app)) == "BACKUP-001" && app.isActive && m.preguntas.allSatisfy { !$0.hasPrefix("guarda sin") })
         #expect(await self.codigo(m, .backup(app)) == "BACKUP-001" && m.preguntas.last?.contains("cerrado") == true)
         m.sigueSinArchivos = true

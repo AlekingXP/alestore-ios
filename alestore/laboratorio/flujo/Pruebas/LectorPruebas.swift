@@ -46,7 +46,8 @@ import Testing
             for app in [true, false]
             {
                 let sale = try self.abre(.app(Entrada(nombre, "x")), app: app)
-                #expect(sale.error == "unsafePath" && sale.fuera.isEmpty, "\(nombre.debugDescription): \(sale)")
+                // en los archivos de una persona, que no son una app, una barra invertida es una letra más: no lleva a ningún sitio
+                #expect(sale.error == (!app && nombre.contains("\\") ? nil : "unsafePath") && sale.fuera.isEmpty, "\(nombre.debugDescription): \(sale)")
             }
         }
     }

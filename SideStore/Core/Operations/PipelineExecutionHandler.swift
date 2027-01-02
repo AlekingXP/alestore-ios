@@ -33,6 +33,10 @@ protocol BackupHandler: AnyObject, Sendable {
     func continueWithoutFiles(_ files: String, appName: String, isRestoring: Bool) async -> Bool
     /// El respaldo que se va a devolver no es uno que AleStore confirmó: es de antes de que los apuntara, viene de fuera o cambió.
     func restoreUnknownBackup(_ origin: Respaldo.Origen, appName: String) async -> Bool
+    /// La app que se va a activar sigue en el iPhone, y sus datos de hoy se cambiarían por los del respaldo. Sin nadie a quien preguntar, no.
+    func replaceCurrentData(appName: String) async -> Bool
+    /// Una restauración se cortó, la app siguió usándose y ahora se va a respaldar. ¿Se guarda como está hoy? Lo que tenía antes de aquella restauración se olvida.
+    func saveAsItIsToday(appName: String) async -> Bool
 }
 
 

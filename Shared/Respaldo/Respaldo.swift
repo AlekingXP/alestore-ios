@@ -131,6 +131,23 @@ enum Respaldo
     typealias Avance = @Sendable (_ hechos: Int64, _ total: Int64) -> Void
 }
 
+// MARK: - Rutas
+
+extension Respaldo
+{
+    /// Las partes de una ruta. Por bytes: a una barra se le pega el signo suelto con que empiece el nombre que sigue (lo que queda al quitar un emoji de un
+    /// título, una tilde), y para Swift esa ya no es una barra. Partida por letras, ese archivo se quedaba fuera del respaldo sin que nadie lo dijera.
+    static func partes(_ ruta: String) -> [String] { ruta.utf8.split(separator: UInt8(ascii: "/"), omittingEmptySubsequences: false).map { String(decoding: $0, as: UTF8.self) } }
+
+    /// La carpeta en la que está. Vacía, si no está dentro de ninguna.
+    static func arriba(de ruta: String) -> String { Self.partes(ruta).dropLast().joined(separator: "/") }
+
+    static func esta(_ ruta: String, en carpeta: String) -> Bool { ruta.utf8.starts(with: (carpeta + "/").utf8) }
+
+    /// Lo que queda de una ruta sin la carpeta en la que está.
+    static func resto(_ ruta: String, de carpeta: String) -> String { String(decoding: ruta.utf8.dropFirst(carpeta.utf8.count + 1), as: UTF8.self) }
+}
+
 // MARK: - Qué cuenta y qué no
 
 extension Respaldo
@@ -139,7 +156,7 @@ extension Respaldo
     /// guarda ni se toca al restaurar.
     static func delSistema(_ ruta: String) -> Bool
     {
-        let nombre = (ruta as NSString).lastPathComponent
+        let nombre = Self.partes(ruta).last
         if nombre == ".com.apple.mobile_container_manager.metadata.plist" || nombre == Self.carpetaDeTrabajo { return true }
         return Self.debajo(ruta, de: "Library", ["SplashBoard", "Saved Application State"])
     }
@@ -149,25 +166,25 @@ extension Respaldo
 
     private static func debajo(_ ruta: String, de carpeta: String, _ nombres: [String]) -> Bool
     {
-        let partes = ruta.split(separator: "/")
-        guard let i = partes.firstIndex(where: { $0 == carpeta }), i <= 1, partes.count > i + 1 else { return false }
-        return nombres.contains(String(partes[i + 1]))
+        let partes = Self.partes(ruta)
+        guard let i = partes.firstIndex(of: carpeta), i <= 1, partes.count > i + 1 else { return false }
+        return nombres.contains(partes[i + 1])
     }
 
     /// Una ruta que no se sale de su carpeta.
     static func segura(_ ruta: String) -> Bool
     {
-        return !ruta.utf8.contains(0) && ruta.split(separator: "/", omittingEmptySubsequences: false).allSatisfy { !["", ".", ".."].contains($0) }
+        return !ruta.utf8.contains(0) && Self.partes(ruta).allSatisfy { !["", ".", ".."].contains($0) }
     }
 
     /// Un enlace que se queda dentro de su raíz. Uno a otra parte no sirve en otra app, y en un respaldo cambiado podría llevar a cualquier sitio.
     static func seQueda(_ destino: String, desde ruta: String, raiz: String) -> Bool
     {
-        guard !destino.isEmpty, !destino.hasPrefix("/"), !destino.utf8.contains(0) else { return false }
-        var en = ruta.dropFirst(raiz.count + 1).split(separator: "/").dropLast().map(String.init)
-        for x in destino.split(separator: "/") where x != "."
+        guard !destino.isEmpty, destino.utf8.first != UInt8(ascii: "/"), !destino.utf8.contains(0) else { return false }
+        var en = Self.partes(Self.resto(ruta, de: raiz)).dropLast()
+        for x in Self.partes(destino) where !["", "."].contains(x)
         {
-            if x != ".." { en.append(String(x)) } else if en.popLast() == nil { return false }
+            if x != ".." { en.append(x) } else if en.popLast() == nil { return false }
         }
         return true
     }
@@ -328,6 +345,7 @@ extension Respaldo
     private static func enCurso(_ respaldos: URL) -> URL { respaldos.appendingPathComponent(".en-curso", isDirectory: true) }
     private static func anterior(_ respaldos: URL, _ app: String) -> URL { respaldos.appendingPathComponent(".anterior." + app, isDirectory: true) }
     private static func marca(_ respaldos: URL, _ app: String) -> URL { respaldos.appendingPathComponent(".sin-devolver." + app) }
+    private static func vueltaAMedias(_ respaldos: URL, _ app: String) -> URL { respaldos.appendingPathComponent(".a-medias." + app) }
     /// Donde espera el que se está cambiando de sitio, y el que se va cuando el cambio termina. Con nombre propio: lo de `.en-curso` se borra al empezar.
     private static func cambiando(_ respaldos: URL, _ app: String) -> URL { respaldos.appendingPathComponent(".cambiando." + app, isDirectory: true) }
     private static func saliente(_ respaldos: URL, _ app: String) -> URL { respaldos.appendingPathComponent(".saliente." + app, isDirectory: true) }
@@ -364,8 +382,8 @@ extension Respaldo
         if Self.existe(suyo)
         {
             // se cortó con el nuevo ya puesto: vale si está entero
-            if (try? Self.comprobar(suyo, app: app)) != nil { Self.jubilar(viejo, respaldos, app, disco); return }
-            try? disco.borrar(suyo)
+            if let m = try? Self.comprobar(suyo, app: app) { Self.jubilar(viejo, por: m, respaldos, app, disco); return }
+            try? Self.tirar(suyo, respaldos, app, disco)
         }
         try? disco.mover(viejo, suyo)
     }
@@ -395,22 +413,37 @@ extension Respaldo
         if !Self.existe(bak), let otro = Self.losDeAntes(respaldos, app).first { try? disco.mover(otro, bak) }
     }
 
-    /// Ya hay uno nuevo y entero. El anterior se va si trae su lista: el nuevo tiene lo suyo. Sin ella es de una versión vieja, y puede ser lo único que queda de los
-    /// datos de una app que se reinstaló vacía: se guarda como el de antes, sin quitar el que hubiera.
-    private static func jubilar(_ viejo: URL, _ respaldos: URL, _ app: String, _ disco: Disco)
+    /// Se aparta de un golpe y se borra allí, donde `recuperar` quita lo que quede. Borrado en su sitio, un apagón a la mitad dejaba uno sin su lista y con
+    /// archivos de menos, que pasaba por uno de una versión vieja y se podía restaurar.
+    private static func tirar(_ x: URL, _ respaldos: URL, _ app: String, _ disco: Disco) throws
+    {
+        let sobra = Self.enCurso(respaldos).appendingPathComponent(app + "~" + UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: sobra.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try disco.mover(x, sobra)
+        try disco.borrar(sobra)
+    }
+
+    /// Ya hay uno nuevo y entero. El anterior se va si el nuevo tiene todo lo suyo. Se guarda como el de antes, sin quitar el que hubiera, si no trae su lista (es
+    /// de una versión vieja, y puede ser lo único que queda de los datos de una app que se reinstaló vacía), si la última vez no volvió entero a la app, o si el
+    /// nuevo no pudo traer de él algo de un grupo que la app ya no tiene.
+    private static func jubilar(_ viejo: URL, por nuevo: Manifiesto, _ respaldos: URL, _ app: String, _ disco: Disco)
     {
         guard Self.existe(viejo) else { return }
-        if let m = try? Self.manifiesto(de: viejo), m.version > 0 { try? disco.borrar(viejo); return }
+        let m = (try? Self.manifiesto(de: viejo)).flatMap { $0 }, sabido = Set(m?.omitidos.map(\.ruta) ?? [])
+        let faltan = nuevo.omitidos.contains { o in !sabido.contains(o.ruta) && (nuevo.heredadas ?? []).contains { o.ruta == $0 || Self.esta(o.ruta, en: $0) } }
+        if let m, m.version > 0, !faltan, !Self.existe(Self.vueltaAMedias(respaldos, app)) { try? Self.tirar(viejo, respaldos, app, disco); return }
         let puestos = Self.losDeAntes(respaldos, app).map(\.lastPathComponent)
         let libre = (1...).lazy.map { $0 == 1 ? app + ".bak" : "\(app).bak.\($0)" }.first { !puestos.contains($0) }!
-        try? disco.mover(viejo, respaldos.appendingPathComponent(libre, isDirectory: true))
+        do { try disco.mover(viejo, respaldos.appendingPathComponent(libre, isDirectory: true)) } catch { return }
+        try? FileManager.default.removeItem(at: Self.vueltaAMedias(respaldos, app))
     }
 
     /// Quita el respaldo de una app, y con él lo que quedara de otros intentos. El que la persona tenía antes de importar otro, solo si se pide.
-    static func quitar(_ respaldos: URL, app: String, tambienElDeAntes: Bool = false) throws
+    static func quitar(_ respaldos: URL, app: String, tambienElDeAntes: Bool = false, disco: Disco = .deVerdad) throws
     {
-        for x in Self.aMedias(respaldos, app) + [Self.anterior(respaldos, app), Self.marca(respaldos, app), Self.sitioDelResultado(respaldos, app)] where Self.existe(x) { try FileManager.default.removeItem(at: x) }
-        for x in [Self.lugar(respaldos, app)] + (tambienElDeAntes ? [Self.cambiando(respaldos, app), Self.saliente(respaldos, app)] + Self.losDeAntes(respaldos, app) : []) where Self.existe(x) { try FileManager.default.removeItem(at: x) }
+        let otros = tambienElDeAntes ? [Self.cambiando(respaldos, app), Self.saliente(respaldos, app)] + Self.losDeAntes(respaldos, app) : []
+        for x in [Self.anterior(respaldos, app), Self.lugar(respaldos, app)] + otros where Self.existe(x) { try Self.tirar(x, respaldos, app, disco) }
+        for x in Self.aMedias(respaldos, app) + [Self.marca(respaldos, app), Self.vueltaAMedias(respaldos, app), Self.sitioDelResultado(respaldos, app)] where Self.existe(x) { try FileManager.default.removeItem(at: x) }
     }
 
     /// Todo lo que hay en la carpeta de respaldos, por la app a la que pertenece: también los intentos cortados y el que había antes de importar otro.
@@ -420,7 +453,7 @@ extension Respaldo
         let nombres = { (x: URL) in (try? FileManager.default.contentsOfDirectory(atPath: x.path)) ?? [] }
         for n in nombres(respaldos) where n != ".en-curso"
         {
-            let app = [".anterior.", ".sin-devolver.", ".resultado.", ".cambiando.", ".saliente."].first(where: n.hasPrefix).map { String(n.dropFirst($0.count)) }.map { $0.hasSuffix(".json") ? String($0.dropLast(5)) : $0 }
+            let app = [".anterior.", ".sin-devolver.", ".a-medias.", ".resultado.", ".cambiando.", ".saliente."].first(where: n.hasPrefix).map { String(n.dropFirst($0.count)) }.map { $0.hasSuffix(".json") ? String($0.dropLast(5)) : $0 }
                 ?? n.range(of: "\\.bak(\\.[0-9]+)?\\z", options: .regularExpression).map { String(n[..<$0.lowerBound]) } ?? n
             sale[app, default: []].append(respaldos.appendingPathComponent(n))
         }
@@ -432,6 +465,14 @@ extension Respaldo
     static func sinDevolver(_ respaldos: URL, app: String) -> Bool { Self.existe(Self.marca(respaldos, app)) && Self.hay(respaldos, app: app) }
     static func marcarSinDevolver(_ respaldos: URL, app: String) throws { try Data().write(to: Self.marca(respaldos, app), options: .atomic) }
     static func quitarMarca(_ respaldos: URL, app: String) { try? FileManager.default.removeItem(at: Self.marca(respaldos, app)) }
+
+    /// Los datos volvieron y la app está puesta. Si algo no volvió, se apunta: cuando haya otro respaldo, este se guarda en vez de borrarse, porque es el único que lo tiene.
+    static func apuntarVuelta(_ respaldos: URL, app: String, entera: Bool)
+    {
+        if entera { try? FileManager.default.removeItem(at: Self.vueltaAMedias(respaldos, app)) } else { try? Data().write(to: Self.vueltaAMedias(respaldos, app), options: .atomic) }
+        // la marca se va la última: si no se pudo apuntar lo que falta, el siguiente respaldo se sigue deteniendo
+        if entera || Self.existe(Self.vueltaAMedias(respaldos, app)) { Self.quitarMarca(respaldos, app: app) }
+    }
 }
 
 // MARK: - De dónde viene
@@ -448,12 +489,17 @@ extension Respaldo
         case deFuera
     }
 
-    /// `sellos`: los que AleStore guardó de esta app. Nada, si nunca guardó ninguno.
-    static func origen(_ m: Manifiesto?, sellos: [String]?) -> Origen
+    /// `sellos`: los que AleStore guardó de esta app, y las señas de las carpetas que conoce. Nada, si nunca guardó ninguno.
+    static func origen(_ m: Manifiesto?, sellos: [String]?, carpeta: URL? = nil) -> Origen
     {
-        guard let m, m.version > 0, let sellos else { return .viejo }
+        guard let sellos else { return .viejo }
+        // sin lista, pero es una carpeta que AleStore confirmó con la suya o que llegó de fuera: quitársela no la convierte en una de antes
+        guard let m, m.version > 0 else { return carpeta.flatMap(Self.seña).map(sellos.contains) == true ? .deFuera : .viejo }
         return sellos.contains(m.sello) ? .suyo : .deFuera
     }
+
+    /// Con qué se reconoce una carpeta aunque cambie de nombre, mientras siga en este disco.
+    static func seña(_ x: URL) -> String? { ((try? FileManager.default.attributesOfItem(atPath: x.path))?[.systemFileNumber] as? NSNumber).map { "#\($0)" } }
 }
 
 // MARK: - Comprobar
@@ -508,7 +554,7 @@ extension Respaldo
     {
         let carpetas = Set(m.fichas.filter { $0.clase == .carpeta }.map(\.ruta))
         return m.fichas.allSatisfy { f in
-            let arriba = (f.ruta as NSString).deletingLastPathComponent
+            let arriba = Self.arriba(de: f.ruta)
             guard Self.segura(f.ruta), arriba.isEmpty || carpetas.contains(arriba), f.bytes >= 0 else { return false }
             return f.clase != .enlace || f.destino.map { Self.seQueda($0, desde: f.ruta, raiz: Self.raiz(de: f.ruta)) } == true
         }
@@ -517,8 +563,8 @@ extension Respaldo
     /// La raíz a la que pertenece una ruta: `App/Documents`, `App/Library` o el nombre del grupo.
     private static func raiz(de ruta: String) -> String
     {
-        let partes = ruta.split(separator: "/")
-        return partes.prefix(partes.first.map(String.init) == GruposDeRespaldo.deLaApp ? 2 : 1).joined(separator: "/")
+        let partes = Self.partes(ruta)
+        return partes.prefix(partes.first == GruposDeRespaldo.deLaApp ? 2 : 1).joined(separator: "/")
     }
 }
 
@@ -550,7 +596,14 @@ extension Respaldo
     static func respaldar(_ e: Encargo, avance: Avance? = nil) throws -> Manifiesto
     {
         let disco = e.disco
-        // si una restauración se cortó, lo que hay ahora está a medias: guardarlo sería guardar la mezcla
+        // si la app volvió a usarse después de una restauración cortada, lo de hoy vale más que lo que había antes de ella. Pero eso lo dice la persona
+        let despues = Self.loDeDespues(e.taller, e.destinos)
+        if !despues.isEmpty
+        {
+            guard e.tolera else { throw Falla(motivo: .noVolvio, detalle: "Una restauración se cortó, y la app siguió usándose después. Haz un respaldo y di que se guarde como está hoy.", omitidos: despues, conTolera: true) }
+            Self.cerrar(e.taller, disco)
+        }
+        // si no, lo que hay ahora está a medias: guardarlo sería guardar la mezcla
         let pendientes = Self.deshacer(e.taller, e.destinos, disco: disco)
         guard pendientes.isEmpty else { throw Falla(motivo: .noVolvio, detalle: "Una restauración anterior se cortó y todavía no se pudo deshacer.", omitidos: pendientes) }
         Self.recuperar(e.respaldos, app: e.app, disco: disco)
@@ -564,7 +617,7 @@ extension Respaldo
         func origen(_ ruta: String) -> URL?
         {
             let raiz = Self.raiz(de: ruta)
-            return e.destinos[raiz].map { ruta == raiz ? $0 : $0.appendingPathComponent(String(ruta.dropFirst(raiz.count + 1))) }
+            return e.destinos[raiz].map { ruta == raiz ? $0 : $0.appendingPathComponent(Self.resto(ruta, de: raiz)) }
         }
 
         /// Lo que hay ahora mismo en la app, y cuándo cambió cada archivo.
@@ -574,7 +627,7 @@ extension Respaldo
             for (ruta, carpeta) in e.raices
             {
                 // las de arriba (`App`) también se apuntan: cada cosa tiene que estar dentro de una carpeta de la lista
-                let arriba = (ruta as NSString).deletingLastPathComponent
+                let arriba = Self.arriba(de: ruta)
                 if !arriba.isEmpty, !fichas.contains(where: { $0.ruta == arriba }) { fichas.append(Ficha(ruta: arriba, clase: .carpeta)) }
                 fichas.append(Self.fichaDeCarpeta(carpeta, ruta))
                 // lo que ya no está cuando se va a mirar no es un fallo: la app lo borró
@@ -595,7 +648,7 @@ extension Respaldo
         {
             var f = f
             omitidos[f.ruta] = nil
-            guard f.clase == .carpeta || origen(f.ruta) != nil else { return }
+            guard f.clase == .carpeta || origen(f.ruta) != nil else { omite(f.ruta, "no se sabe de qué carpeta es"); return }
             let sitio = nuevo.appendingPathComponent(f.ruta)
             do
             {
@@ -661,7 +714,10 @@ extension Respaldo
             (previas, fechas) = ahora
         }
 
-        let heredadas = try Self.heredar(e, a: nuevo) { van[$0.ruta] = $0 }
+        // todo lo que se vio está copiado o apuntado como que falta: callar uno sería decir que el respaldo está entero
+        for f in previas where van[f.ruta] == nil && omitidos[f.ruta] == nil { omite(f.ruta, "no se copió") }
+
+        let heredadas = try Self.heredar(e, a: nuevo, apunta: { van[$0.ruta] = $0 }, falta: { omitidos[$0] = Omitido(ruta: $0, porque: $1, necesario: false) })
         var m = Manifiesto(app: e.app, cuando: Int64(e.cuando.timeIntervalSince1970), pedido: e.pedido, heredadas: heredadas.isEmpty ? nil : heredadas,
                            fichas: van.values.sorted { $0.ruta.utf8.lexicographicallyPrecedes($1.ruta.utf8) }, omitidos: omitidos.values.sorted { $0.ruta < $1.ruta })
         m.sello = m.suSello()
@@ -682,27 +738,36 @@ extension Respaldo
         return m
     }
 
-    /// Trae del respaldo anterior las carpetas de los grupos que la app ya no tiene. Son de cuando los tenía, y no están en ningún otro sitio.
-    private static func heredar(_ e: Encargo, a nuevo: URL, _ apunta: (Ficha) -> Void) throws -> [String]
+    /// Trae del respaldo anterior las carpetas de los grupos que la app ya no tiene. Son de cuando los tenía, y no están en ningún otro sitio. Si el anterior trae
+    /// su lista, lo dañado y lo que falta se dice (`falta`): con un resumen nuevo pasaría por bueno, y nadie sabría ya que había algo más.
+    private static func heredar(_ e: Encargo, a nuevo: URL, apunta: (Ficha) -> Void, falta: (_ ruta: String, _ porque: String) -> Void) throws -> [String]
     {
         let carpetas = ((try? FileManager.default.contentsOfDirectory(atPath: e.suyo.path)) ?? []).filter { !$0.hasPrefix(".") && (try? Self.clase(e.suyo.appendingPathComponent($0)).clase) == .carpeta }
         let sueltas = GruposDeRespaldo.sinDueno(e.grupos, carpetas).filter { !e.grupos.contains($0) && !((try? FileManager.default.contentsOfDirectory(atPath: e.suyo.appendingPathComponent($0).path)) ?? []).isEmpty }
+        let lista = (try? Self.manifiesto(de: e.suyo)).flatMap { $0 }
+        let esperadas = lista.map { Dictionary($0.fichas.map { ($0.ruta, $0) }) { a, _ in a } }
         for g in sueltas
         {
             var falla: Error?
+            var vistas: Set<String> = []
+            for o in lista?.omitidos ?? [] where o.ruta == g || Self.esta(o.ruta, en: g) { falta(o.ruta, o.porque) }
             for var f in [Self.fichaDeCarpeta(e.suyo.appendingPathComponent(g), g)] + Self.listar(e.suyo.appendingPathComponent(g), como: g, falla: { falla = falla ?? $1 ?? CocoaError(.fileReadUnknown); _ = $0 })
             {
                 let sitio = nuevo.appendingPathComponent(f.ruta)
+                vistas.insert(f.ruta)
                 switch f.clase
                 {
                 case .carpeta: try Self.crear(sitio, como: f)
                 case .enlace:
                     guard Self.seQueda(f.destino ?? "", desde: f.ruta, raiz: g) else { continue }
                     try FileManager.default.createSymbolicLink(atPath: sitio.path, withDestinationPath: f.destino!)
-                case .archivo: (f.sha256, f.bytes) = try Self.copiar(e.suyo.appendingPathComponent(f.ruta), sitio, e.disco)
+                case .archivo:
+                    do { (f.sha256, f.bytes) = try Self.copiar(e.suyo.appendingPathComponent(f.ruta), sitio, esperado: esperadas?[f.ruta]?.sha256, e.disco) }
+                    catch where esperadas?[f.ruta] != nil && !Self.sinEspacio(error) { falta(f.ruta, "ya estaba dañado en el respaldo anterior, que se guarda aparte"); continue }
                 }
                 apunta(f)
             }
+            for f in lista?.fichas ?? [] where Self.esta(f.ruta, en: g) && !vistas.contains(f.ruta) { falta(f.ruta, "ya faltaba en el respaldo anterior, que se guarda aparte") }
             if let falla { throw Falla(motivo: .incompleto, detalle: "No se pudo conservar «\(g)», que solo está en el respaldo anterior: \(Self.porque(falla)).") }
         }
         return sueltas
@@ -733,14 +798,14 @@ extension Respaldo
             let trae = Set(m.fichas.filter { $0.clase == .carpeta }.map(\.ruta))
             let faltan = grupos.filter { !trae.contains($0) }
             guard faltan.isEmpty else { throw Falla(motivo: .incompleto, detalle: "No trae lo que la app comparte en \(faltan.joined(separator: ", ")).") }
-            Self.jubilar(viejo, respaldos, app, disco)
+            Self.jubilar(viejo, por: m, respaldos, app, disco)
             return m
         }
         catch
         {
             if Self.existe(viejo)
             {
-                try? disco.borrar(suyo)
+                try? Self.tirar(suyo, respaldos, app, disco)
                 try? disco.mover(viejo, suyo)
             }
             throw error
@@ -765,17 +830,35 @@ extension Respaldo
     {
         var raices: [String: String]
         var cambios: [Cambio]
+        /// Cuándo se escribió. Lo que cambió de sitio es de antes: las copias ya estaban hechas.
+        var cuando: Date?
 
         func destino(_ ruta: String, _ ahora: [String: URL]) -> URL?
         {
             let raiz = Respaldo.raiz(de: ruta)
             // la carpeta de una app puede cambiar de sitio entre un arranque y otro: vale la de ahora
             guard let base = ahora[raiz] ?? self.raices[raiz].map({ URL(fileURLWithPath: $0) }), ruta.utf8.count > raiz.utf8.count else { return nil }
-            return base.appendingPathComponent(String(ruta.dropFirst(raiz.count + 1)))
+            return base.appendingPathComponent(Respaldo.resto(ruta, de: raiz))
         }
     }
 
     private static let archivoDelPlan = "plan.json"
+
+    private static func plan(_ taller: URL) -> Plan? { (try? Data(contentsOf: taller.appendingPathComponent(Self.archivoDelPlan))).flatMap { try? JSONDecoder().decode(Plan.self, from: $0) } }
+
+    /// Lo que se escribió en la app después de que una restauración se cortara. Mientras el ayudante está en su lugar no escribe nadie: si hay algo, es que la app
+    /// volvió sin terminarla, y deshacerla ahora pondría lo viejo encima.
+    private static func loDeDespues(_ taller: URL, _ destinos: [String: URL]) -> [Omitido]
+    {
+        guard let plan = Self.plan(taller), let cuando = plan.cuando else { return [] }
+        func masNuevo(_ x: URL) -> Bool
+        {
+            guard let suyo = try? Self.clase(x) else { return false }
+            if suyo.clase == .archivo { return suyo.cambio.map { $0 > cuando + 1 } ?? false }
+            return suyo.clase == .carpeta && ((try? FileManager.default.contentsOfDirectory(atPath: x.path)) ?? []).contains { masNuevo(x.appendingPathComponent($0)) }
+        }
+        return plan.cambios.filter { plan.destino($0.ruta, destinos).map(masNuevo) == true }.map { Omitido(ruta: $0.ruta, porque: "cambió después de aquella restauración", necesario: true) }
+    }
 
     /// Deja los datos como estaban antes de una restauración que no terminó. Devuelve lo que no se pudo: mientras quede algo, el taller no se borra, porque ahí
     /// está la única copia, y se vuelve a intentar la próxima vez.
@@ -784,7 +867,7 @@ extension Respaldo
     {
         guard Self.existe(taller) else { return [] }
         var pendientes: [Omitido] = []
-        if let plan = (try? Data(contentsOf: taller.appendingPathComponent(Self.archivoDelPlan))).flatMap({ try? JSONDecoder().decode(Plan.self, from: $0) })
+        if let plan = Self.plan(taller)
         {
             for c in plan.cambios.reversed()
             {
@@ -855,6 +938,8 @@ extension Respaldo
     static func restaurar(_ e: Encargo, avance: Avance? = nil) throws -> Vuelta
     {
         let (disco, destinos, taller, suyo) = (e.disco, e.destinos, e.taller, e.suyo)
+        // lo escrito después de otra restauración cortada es lo que la persona tiene hoy: si esta tampoco termina, se queda eso
+        if !Self.loDeDespues(taller, destinos).isEmpty { Self.cerrar(taller, disco) }
         let pendientes = Self.deshacer(taller, destinos, disco: disco)
         guard pendientes.isEmpty else { throw Falla(motivo: .noVolvio, detalle: "Una restauración anterior se cortó y todavía no se pudo deshacer.", omitidos: pendientes) }
         Self.recuperar(e.respaldos, app: e.app, disco: disco)
@@ -911,17 +996,22 @@ extension Respaldo
         }
         if !e.tolera, omitidos.contains(where: \.necesario) { throw Falla(motivo: .noVolvio, omitidos: omitidos, conTolera: true) }
 
+        let enLista = Set(m.fichas.map(\.ruta))
+        // las versiones de antes se saltaban lo oculto sin decirlo. Lo que la app tiene así no sobra: el respaldo no sabe nada de ello
+        let ocultos = m.version > 0 ? [] : e.raices.flatMap { r in Self.listar(r.carpeta, como: r.ruta) { _, _ in }.map(\.ruta) }.filter { Self.partes($0).last?.utf8.first == UInt8(ascii: ".") && !enLista.contains($0) }
+        omitidos += ocultos.map { Omitido(ruta: $0, porque: "es un archivo oculto, y ese respaldo es de una versión que no los guardaba: se queda como está", necesario: false) }
+
         // de aquí en adelante solo se cambian cosas de sitio
-        let enLista = Set(m.fichas.map(\.ruta)), noGuardado = Set(m.omitidos.map(\.ruta)).union(malas)
-        let hijos = Dictionary(grouping: fichas.map(\.ruta)) { ($0 as NSString).deletingLastPathComponent }
-        var plan = Plan(raices: destinos.mapValues(\.path), cambios: [])
+        let noGuardado = Set(m.omitidos.map(\.ruta)).union(malas).union(ocultos)
+        let hijos = Dictionary(grouping: fichas.map(\.ruta), by: Self.arriba(de:))
+        var plan = Plan(raices: destinos.mapValues(\.path), cambios: [], cuando: Date())
 
         /// Lo que hay ahora en una carpeta y no estaba el día del respaldo. Lo del sistema, lo que se crea solo y lo que el respaldo no pudo guardar se queda.
         func sobran(_ ruta: String) -> [String]
         {
             let carpeta = destinos[ruta] ?? plan.destino(ruta, destinos)
             return ((try? FileManager.default.contentsOfDirectory(atPath: carpeta?.path ?? "")) ?? []).sorted().map { ruta + "/" + $0 }.filter { x in
-                !enLista.contains(x) && !Self.delSistema(x) && !Self.prescindible(x) && !noGuardado.contains { $0 == x || $0.hasPrefix(x + "/") }
+                !enLista.contains(x) && !Self.delSistema(x) && !Self.prescindible(x) && !noGuardado.contains { $0 == x || Self.esta($0, en: x) }
             }
         }
         func cambia(_ carpeta: String) throws
@@ -951,16 +1041,25 @@ extension Respaldo
         // lo que el respaldo no pudo guardar y estaba dentro de una carpeta que se cambió entera: vuelve de lo que se apartó, y se queda como estaba
         for x in noGuardado.sorted()
         {
-            guard let destino = plan.destino(x, destinos), !Self.existe(destino), let c = plan.cambios.first(where: { x.hasPrefix($0.ruta + "/") }) else { continue }
-            let guardado = antes.appendingPathComponent("\(c.numero)").appendingPathComponent(String(x.dropFirst(c.ruta.count + 1)))
+            guard let destino = plan.destino(x, destinos), !Self.existe(destino), let c = plan.cambios.first(where: { Self.esta(x, en: $0.ruta) }) else { continue }
+            let guardado = antes.appendingPathComponent("\(c.numero)").appendingPathComponent(Self.resto(x, de: c.ruta))
             guard Self.existe(guardado) else { continue }
-            try? FileManager.default.createDirectory(at: destino.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try? disco.copiar(guardado, destino)
+            do
+            {
+                try FileManager.default.createDirectory(at: destino.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try disco.copiar(guardado, destino)
+            }
+            catch
+            {
+                // lo apartado es la única copia, y al terminar se borra: si no se puede dejar en su sitio, todo vuelve a como estaba
+                try? FileManager.default.removeItem(at: destino)
+                guard Self.prescindible(x) else { throw Falla(motivo: Self.sinEspacio(error) ? .sinEspacio : .noVolvio, detalle: "No se pudo dejar en su sitio \(x), que el respaldo no tiene: \(Self.porque(error)).") }
+            }
         }
 
         // que cada cosa esté donde debe. Su contenido ya se comprobó, y cambiarla de sitio no lo toca
         let fuera = omitidos.map(\.ruta)
-        for f in fichas where f.ruta != Self.raiz(de: f.ruta) && !fuera.contains(where: { f.ruta == $0 || f.ruta.hasPrefix($0 + "/") })
+        for f in fichas where f.ruta != Self.raiz(de: f.ruta) && !fuera.contains(where: { f.ruta == $0 || Self.esta(f.ruta, en: $0) })
         {
             guard let destino = plan.destino(f.ruta, destinos) else { continue }
             let x = try? Self.clase(destino)
@@ -971,7 +1070,7 @@ extension Respaldo
         Self.cerrar(taller, disco)
         avance?(total, total)
 
-        let sinSitio = Set(m.fichas.map { Self.raiz(de: $0.ruta) }).subtracting([GruposDeRespaldo.deLaApp]).filter { r in destinos[r] == nil && m.fichas.contains { $0.ruta.hasPrefix(r + "/") } }.sorted()
+        let sinSitio = Set(m.fichas.map { Self.raiz(de: $0.ruta) }).subtracting([GruposDeRespaldo.deLaApp]).filter { r in destinos[r] == nil && m.fichas.contains { Self.esta($0.ruta, en: r) } }.sorted()
         return Vuelta(manifiesto: m, omitidos: omitidos + m.omitidos.filter { !malas.contains($0.ruta) }, sinSitio: sinSitio)
     }
 }

@@ -79,9 +79,12 @@ final class PerformBackupRestoreOperation: BasePipelineOperation<InstallAppOpera
         
         var (request, result) = try await self.ask(backups, app: app, name: name, openAppURL: openAppURL, tolerant: false)
         // Falta algo, pero se puede seguir sin ello: lo decide la persona, con los nombres delante. Al desactivar no: después se quita la app.
-        if result.codigo != nil, result.conTolera, !self.isDeactivating,
-           await self.context.handler.backupHandler.continueWithoutFiles(Firma.lista(result.omitidos), appName: name, isRestoring: self.action == .restore) {
-            (request, result) = try await self.ask(backups, app: app, name: name, openAppURL: openAppURL, tolerant: true)
+        if result.codigo != nil, result.conTolera, !self.isDeactivating {
+            // al respaldar, lo que no volvió es de una restauración cortada de hace tiempo: no faltan archivos, hay que decir con cuál de los dos se queda
+            let (handler, isOldRestore) = (self.context.handler.backupHandler, self.action == .backup && result.codigo == Respaldo.Falla(motivo: .noVolvio).codigo)
+            if isOldRestore ? await handler.saveAsItIsToday(appName: name) : await handler.continueWithoutFiles(Firma.lista(result.omitidos), appName: name, isRestoring: self.action == .restore) {
+                (request, result) = try await self.ask(backups, app: app, name: name, openAppURL: openAppURL, tolerant: true)
+            }
         }
         if let codigo = result.codigo { throw Firma.NoSePudo(codigo: codigo, detalle: result.mensaje ?? "") }
         
@@ -92,15 +95,15 @@ final class PerformBackupRestoreOperation: BasePipelineOperation<InstallAppOpera
             do {
                 let confirmed = try Respaldo.confirmar(backups, app: app, pedido: request, grupos: suyos)
                 self.context.respaldoConfirmado = confirmed
-                Respaldo.apuntarSello(confirmed)
+                Respaldo.apuntarSello(confirmed, en: Respaldo.lugar(backups, app))
             } catch let falla as Respaldo.Falla {
                 throw Firma.NoSePudo(codigo: falla.codigo, detalle: falla.explicacion)
             }
             self.context.anotarFaltas(result.omitidos)
             Respaldo.quitarMarca(backups, app: app)
         case .restore:
+            // la marca de «sin devolver» sigue hasta que la app de verdad esté puesta: si el iPhone la rechaza ahora, se quita el ayudante y los datos se van con él
             self.context.vuelta = result
-            Respaldo.quitarMarca(backups, app: app)
         }
         self.setProgress(100)
         self.debugLog("[BackupRestoreAppOperation] execute() completed successfully.")
@@ -146,6 +149,7 @@ final class PerformBackupRestoreOperation: BasePipelineOperation<InstallAppOpera
     /// mismo número: si seguía, no empieza de nuevo, y si lo cerraron a mitad, primero deshace lo que dejó.
     private func ask(_ backups: URL, app: String, name: String, openAppURL: URL, tolerant: Bool) async throws -> (request: String, result: Respaldo.Resultado) {
         let (request, patience, inbox) = (UUID().uuidString, Patience.current, Inbox())
+        if self.action == .backup { Respaldo.apuntarPedido(request, de: app) }
         let url = try self.constructURL(request: request, name: name, openAppURL: openAppURL, tolerant: tolerant)
         let observers = [
             NotificationCenter.default.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: nil) { _ in inbox.comeBack() },

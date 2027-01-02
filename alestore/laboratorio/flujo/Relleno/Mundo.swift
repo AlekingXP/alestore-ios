@@ -210,7 +210,7 @@ final class Mundo: @unchecked Sendable
         case .useBackupApp:                try await SwapSignedAppOperation(.use(.backupApp), context: c).execute()
         case .useSignedApp:                try await SwapSignedAppOperation(.use(.app), context: c).execute()
         case .sendApp:                     _ = try await SendAppOperation(context: c).execute()
-        case .installApp:                  try self.instalar(c)
+        case .installApp:                  try await self.instalar(c)
         case .cacheSigningCert:            try await CacheSigningCertOperation(context: c).execute()
         case .cacheResignedMetadata:       try await CacheResignedMetadataOperation(context: c).execute()
         case .refreshApp:                  c.installedApp = try await RefreshAppOperation(context: c).execute()
@@ -293,13 +293,11 @@ final class Mundo: @unchecked Sendable
     nonisolated(unsafe) static var revisadas = 0
     
     /// Lo que hace InstallAppOperation: pedir que se instale lo que se mandó, apuntarla y cerrar su informe.
-    private func instalar(_ c: InstallAppOperationContext) throws
+    private func instalar(_ c: InstallAppOperationContext) async throws
     {
         let nueva = try c.exigirAprobada()
         let esElAyudante = ((nueva.infoPlist["UTExportedTypeDeclarations"] as? [[String: Any]])?.first?["UTTypeDescription"] as? String) == "SideStore Backup App"
-        if esElAyudante { c.ponerAyudante(nueva.bundleIdentifier) }
-        try self.telefono.instalarLoRecibido(c.targetBundleIdentifier, app: c.seMandaElIPA ? nil : nueva.fileURL.lastPathComponent)
-        if !esElAyudante { c.quitarAyudante(nueva.bundleIdentifier) }
+        try await c.ocupar(nueva.bundleIdentifier, conElAyudante: esElAyudante) { try self.telefono.instalarLoRecibido(c.targetBundleIdentifier, app: c.seMandaElIPA ? nil : nueva.fileURL.lastPathComponent) }
         if !esElAyudante
         {
             let target = c.targetBundleIdentifier
@@ -378,6 +376,18 @@ final class Manejador: PipelineExecutionHandler, PreflightChecksHandler, Entitle
     {
         Mundo.actual.pregunta((isRestoring ? "devuelve sin: " : "guarda sin: ") + files)
         return Mundo.actual.sigueSinArchivos
+    }
+    
+    func replaceCurrentData(appName: String) async -> Bool
+    {
+        Mundo.actual.pregunta("cambia los datos de hoy")
+        return Mundo.actual.acepta == true
+    }
+    
+    func saveAsItIsToday(appName: String) async -> Bool
+    {
+        Mundo.actual.pregunta("guarda lo de hoy")
+        return Mundo.actual.acepta == true
     }
     
     /// Uno de antes se acepta siempre: solo se dice.

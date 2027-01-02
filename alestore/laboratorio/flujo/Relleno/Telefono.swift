@@ -196,13 +196,8 @@ final class Telefono: @unchecked Sendable
         }
     }
     func sitio(_ ruta: String, de id: String) -> URL { self.datos(id).appendingPathComponent(ruta) }
-    /// Deja una carpeta sin permiso para mirarla. Quien es root la mira igual, y entonces no hay nada que probar.
-    func cerrar(_ x: URL) -> Bool
-    {
-        guard getuid() != 0 else { return false }
-        return (try? FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: x.path)) != nil
-    }
-    func abrir(carpeta x: URL) { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: x.path) }
+    /// Los archivos que iOS no le deja leer al ayudante, por su nombre.
+    var cerrados: Set<String> = [] { didSet { Ayudante.cerrar(self.cerrados) } }
     /// Pone un archivo en la carpeta de una app, o en la de su primer grupo.
     func poner(_ ruta: String, _ que: String, en id: String, grupo: Bool = false) throws
     {

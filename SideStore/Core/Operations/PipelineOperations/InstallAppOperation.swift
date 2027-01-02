@@ -186,16 +186,16 @@ final class InstallAppOperation: BasePipelineOperation<InstallAppOperationContex
             if let informe = self.context.informeDeFirma { try? Firma.informes.intentos.guardar(informe) }
             self.handleSelfReinstallation(for: installedApp)
         }
-        if isSideBackup { self.context.ponerAyudante(resignedAppBundle.bundleIdentifier) }
         
         // Phase 2: App installation
-        if self.context.seMandaElIPA {
-            try await installIPA(bundleID)
-        } else {
-            try await installAppBundle(bundleID, appName: resignedAppBundle.fileURL.lastPathComponent)
+        try await self.context.ocupar(resignedAppBundle.bundleIdentifier, conElAyudante: isSideBackup) {
+            if self.context.seMandaElIPA {
+                try await installIPA(bundleID)
+            } else {
+                try await installAppBundle(bundleID, appName: resignedAppBundle.fileURL.lastPathComponent)
+            }
         }
         
-        if !isSideBackup { self.context.quitarAyudante(resignedAppBundle.bundleIdentifier) }
         self.setProgress(90)
         
         // Phase 3: Post-install CoreData write — update refreshedDate

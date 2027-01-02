@@ -23,12 +23,6 @@ public extension FileManager {
         return self.backupDirectoryURL(forBundleIdentifier: app.resignedBundleIdentifier)
     }
 
-    /// ¿Hay un respaldo de esta app donde AleStore lo busca?
-    func hayRespaldo(de app: InstalledApp) -> Bool {
-        guard let respaldos = self.appBackupsDirectory else { return false }
-        return Respaldo.hay(respaldos, app: app.resignedBundleIdentifier)
-    }
-
     /// Lo que hay guardado de apps que ya no están en la lista, con sus restos. No se cuenta lo de una que el ayudante tiene entre manos.
     func respaldosSueltos(apuntadas: Set<String>) -> [URL] {
         guard let respaldos = self.appBackupsDirectory else { return [] }
@@ -48,9 +42,16 @@ public extension FileManager {
 
 extension Respaldo {
     /// Se guarda el sello de uno recién confirmado. Los de antes también valen: pueden ser el que la persona tenía antes de importar otro, o uno que exportó.
-    static func apuntarSello(_ m: Manifiesto) {
-        let antes = (Keychain.shared[sellosDeRespaldo: m.app] ?? []).filter { $0 != m.sello }
-        Keychain.shared[sellosDeRespaldo: m.app] = (antes + [m.sello]).suffix(20)
+    static func apuntarSello(_ m: Manifiesto, en carpeta: URL? = nil) {
+        Self.apuntar([m.sello, carpeta.flatMap(Self.seña)], de: m.app)
+    }
+
+    /// Se apunta antes de pedírselo al ayudante: si AleStore se cierra sin confirmarlo, el que traiga este número es suyo. Con uno basta, el último.
+    static func apuntarPedido(_ pedido: String, de app: String) { Self.apuntar(["?" + pedido], de: app) }
+
+    fileprivate static func apuntar(_ nuevos: [String?], de app: String) {
+        let nuevos = nuevos.compactMap { $0 }
+        Keychain.shared[sellosDeRespaldo: app] = ((Keychain.shared[sellosDeRespaldo: app] ?? []).filter { !nuevos.contains($0) && !$0.hasPrefix("?") } + nuevos).suffix(40)
     }
 }
 
@@ -58,7 +59,24 @@ extension FileManager {
     /// De dónde viene el respaldo que se le devolvería a esta app.
     func origenDelRespaldo(_ app: String) throws -> Respaldo.Origen {
         guard let respaldos = self.appBackupsDirectory else { return .viejo }
-        return Respaldo.origen(try Respaldo.manifiesto(de: Respaldo.lugar(respaldos, app)), sellos: Keychain.shared[sellosDeRespaldo: app])
+        let carpeta = Respaldo.lugar(respaldos, app), manifiesto = try Respaldo.manifiesto(de: carpeta)
+        // el último que pidió AleStore y no llegó a confirmar, porque se cerró antes: si está entero, es el suyo
+        if let m = manifiesto, let pedido = m.pedido, Keychain.shared[sellosDeRespaldo: app]?.contains("?" + pedido) == true, (try? Respaldo.comprobar(carpeta, app: app)) != nil {
+            Respaldo.apuntarSello(m, en: carpeta)
+        }
+        let sellos = (Keychain.shared[sellosDeRespaldo: app] ?? []).filter { !$0.hasPrefix("?") }
+        return Respaldo.origen(manifiesto, sellos: sellos.isEmpty ? nil : sellos, carpeta: carpeta)
+    }
+
+    /// Una app apuntada que ya no está en el teléfono, y de la que solo queda su respaldo. Pasa a inactiva, con la marca puesta: si vuelve a entrar vacía, otro
+    /// respaldo no puede guardarse encima. Si no se puede marcar, no se cambia nada. Devuelve si hay que conservarla en la lista.
+    func darPorQuitada(_ app: InstalledApp) -> Bool {
+        guard let respaldos = self.appBackupsDirectory, case let suya = app.resignedBundleIdentifier, Respaldo.hay(respaldos, app: suya) else { return false }
+        do {
+            try Respaldo.marcarSinDevolver(respaldos, app: suya)
+            app.isActive = false
+        } catch { debugLog("[Respaldos] No se pudo marcar \(suya): \(error)") }
+        return true
     }
 
     /// Las versiones de antes de la 0.1.8 quitaban la app sin dejar dicho que sus datos solo quedaban en el respaldo. Sin la marca, volver a firmarla la deja vacía y
@@ -78,10 +96,10 @@ enum LoPendiente: Equatable {
     case restaurar, activar, firmar
 
     /// `haciendo`: lo que se apuntó al ponerlo. Al desactivar, la marca se escribe justo antes de quitar la app: con ella puede que ya no esté, y volver a firmarla la
-    /// pondría vacía. Sin ella no se llegó a quitar, y sus datos son más nuevos que los del respaldo que haya.
+    /// pondría vacía. Sin ella no se llegó a quitar, y sus datos son más nuevos que los del respaldo que haya. Restaurar, solo si el respaldo sigue ahí.
     init(haciendo: String?, app: String, en respaldos: URL) {
         switch haciendo {
-        case "restaurar": self = .restaurar
+        case "restaurar" where Respaldo.hay(respaldos, app: app): self = .restaurar
         case "activar": self = .activar
         case "desactivar" where Respaldo.sinDevolver(respaldos, app: app): self = .activar
         default: self = .firmar
@@ -104,8 +122,8 @@ extension FileManager {
     func importarRespaldo(_ sitio: URL, de app: String, reemplaza: Bool = false) throws -> Bool {
         guard let respaldos = self.appBackupsDirectory else { throw OperationError.missingAppGroup(name: Bundle.baseAltStoreAppGroupID) }
         let entero = try self.traerRespaldo(sitio, de: app, a: respaldos, reemplaza: reemplaza)
-        // desde ahora hay con qué comparar: uno que llega de fuera no pasa por uno de antes de guardar los sellos
-        if Keychain.shared[sellosDeRespaldo: app] == nil { Keychain.shared[sellosDeRespaldo: app] = [] }
+        // desde ahora se sabe que esta carpeta llegó de fuera: sin su lista no pasa por una de antes de guardar los sellos
+        Respaldo.apuntar([Respaldo.seña(Respaldo.lugar(respaldos, app)) ?? "#"], de: app)
         return entero
     }
 

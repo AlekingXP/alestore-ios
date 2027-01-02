@@ -24,11 +24,11 @@ index 0746561..89693a1 100644
 +    static let maxInMemorySize: Int64 = 64 << 20
 +    static let maxLinkSize: Int64 = 1024
 +
-+    /// The path components of an entry, or nil when the name could leave the folder it is extracted to.
++    /// The path components of an entry, or nil when the name could leave the folder it is extracted to. No app has a backslash in its names, but files of a person may.
 +    /// Se parte por bytes, como hace el sistema: para Swift, una barra con una tilde suelta detrás es otra letra, y escondería un «..».
-+    public static func safeComponents(of name: String) -> [String]? {
++    public static func safeComponents(of name: String, allowsBackslash: Bool = false) -> [String]? {
 +        let slash = UInt8(ascii: "/")
-+        guard !name.isEmpty, name.utf8.count <= 1024, name.utf8.first != slash, !name.utf8.contains(0), !name.utf8.contains(UInt8(ascii: "\\")) else { return nil }
++        guard !name.isEmpty, name.utf8.count <= 1024, name.utf8.first != slash, !name.utf8.contains(0), allowsBackslash || !name.utf8.contains(UInt8(ascii: "\\")) else { return nil }
 +        var components = name.utf8.split(separator: slash, omittingEmptySubsequences: false).map { String(decoding: $0, as: UTF8.self) }
 +        if components.last == "" { components.removeLast() }
 +        while components.first == "." { components.removeFirst() }
@@ -36,9 +36,9 @@ index 0746561..89693a1 100644
 +    }
 +
 +    /// Where a symbolic link points to, or nil when it leaves the first `depth` components of its own path at any moment, or contains itself.
-+    static func resolve(link target: String, at components: [String], depth: Int) -> [String]? {
++    static func resolve(link target: String, at components: [String], depth: Int, allowsBackslash: Bool = false) -> [String]? {
 +        let slash = UInt8(ascii: "/")
-+        guard !target.isEmpty, target.utf8.first != slash, !target.utf8.contains(0), !target.utf8.contains(UInt8(ascii: "\\")) else { return nil }
++        guard !target.isEmpty, target.utf8.first != slash, !target.utf8.contains(0), allowsBackslash || !target.utf8.contains(UInt8(ascii: "\\")) else { return nil }
 +        var resolved = Array(components.dropLast())
 +        for part in target.utf8.split(separator: slash).map({ String(decoding: $0, as: UTF8.self) }) where part != "." {
 +            if part != ".." { resolved.append(part) } else if resolved.count > depth { resolved.removeLast() } else { return nil }
@@ -559,7 +559,7 @@ index 46c4c89..8e3fbf6 100644
 -            let outputURL =
 -                directoryURL.appendingPathComponent(name)
 +            // nada se escribe fuera de la carpeta, diga lo que diga el nombre
-+            guard let components = Archive.safeComponents(of: name) else { throw Archive.Error.unsafePath(archiveURL, name) }
++            guard let components = Archive.safeComponents(of: name, allowsBackslash: app == nil) else { throw Archive.Error.unsafePath(archiveURL, name) }
 +            if components.isEmpty || !components.starts(with: app ?? []) { continue }
 +            let path = components.joined(separator: "/")
 +            let outputURL = directoryURL.appendingPathComponent(path, isDirectory: entry.isDirectory)
@@ -611,7 +611,7 @@ index 46c4c89..8e3fbf6 100644
 +        let paths = Set(links.map(\.components))
 +        for link in links {
 +            // uno puesto dentro de otro llevaría a un sitio distinto del que parece
-+            guard let target = Archive.resolve(link: link.target, at: link.components, depth: app?.count ?? 0),
++            guard let target = Archive.resolve(link: link.target, at: link.components, depth: app?.count ?? 0, allowsBackslash: app == nil),
 +                  !link.components.indices.dropFirst().contains(where: { paths.contains(Array(link.components[..<$0])) }) else {
 +                throw Archive.Error.unsafePath(archiveURL, link.components.joined(separator: "/"))
 +            }

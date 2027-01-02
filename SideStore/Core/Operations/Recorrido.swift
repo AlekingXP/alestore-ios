@@ -18,11 +18,44 @@ extension UserDefaults
 
 extension InstallAppOperationContext
 {
+    /// Instala la app o al ayudante, y apunta quién quedó en ese lugar del teléfono. Va por el identificador con que entra: al instalar o actualizar no se sabe antes
+    /// qué había ahí.
+    func ocupar(_ app: String, conElAyudante: Bool, _ instalar: () async throws -> Void) async throws
+    {
+        if conElAyudante { self.ponerAyudante(app) } else { try self.exigirQueSeTermine(app) }
+        try await instalar()
+        guard !conElAyudante else { return }
+        self.quitarAyudante(app)
+        self.darPorDevuelto(app)
+    }
+    
     /// Se apunta antes de mandarlo: si el envío se corta, no se sabe quién quedó.
     func ponerAyudante(_ app: String)
     {
         self.ayudantePuesto = true
         UserDefaults.standard.ayudantesPuestos[app] = self.queSeHace
+    }
+    
+    /// El ayudante se quedó a mitad de devolver los datos, y solo él puede terminar. Firmar encima dejaría la app con una mezcla, y otro respaldo se guardaría en
+    /// lugar del que se quería restaurar. Si la persona ya borró ese respaldo no hay con qué terminar: firmarla es la única salida.
+    func exigirQueSeTermine(_ app: String) throws
+    {
+        guard let hacia = UserDefaults.standard.ayudantesPuestos[app], ["restaurar", "activar"].contains(hacia) else { return }
+        guard let respaldos = FileManager.default.appBackupsDirectory, Respaldo.hay(respaldos, app: app) else { return }
+        switch self.operacion
+        {
+        case .restore?, .activate?: return
+        default: throw Firma.NoSePudo(codigo: "BACKUP-008", detalle: Self.aMediasDeVolver)
+        }
+    }
+    
+    fileprivate static let aMediasDeVolver = "Se quedó a mitad de devolver los datos, y solo él puede dejarlos enteros. Tu respaldo está intacto: termina de restaurarla."
+    
+    /// La app de verdad ya está puesta, con los datos que le devolvió el ayudante: desde aquí su respaldo no es lo único que queda de ellos.
+    private func darPorDevuelto(_ app: String)
+    {
+        guard let vuelta = self.vuelta, let respaldos = FileManager.default.appBackupsDirectory else { return }
+        Respaldo.apuntarVuelta(respaldos, app: app, entera: !vuelta.omitidos.contains(where: \.necesario))
     }
     
     /// La app volvió a su lugar, o ya no hay ninguna.
@@ -51,6 +84,8 @@ struct Recorrido<Resultado>: @unchecked Sendable
         let entraElAyudante = pasos.firstIndex { $0.step == .useBackupApp } ?? pasos.endIndex
         do
         {
+            // renovar solo cambia perfiles, y quitar la app es otra forma de salir de ahí
+            if let app = self.context.installedApp?.resignedBundleIdentifier, pasos.contains(where: { [.resignApp, .useBackupApp].contains($0.step) }) { try self.context.exigirQueSeTermine(app) }
             var ultimo: Resultado?
             for x in pasos[..<entraElAyudante]
             {
@@ -91,7 +126,7 @@ struct Recorrido<Resultado>: @unchecked Sendable
         guard self.context.ayudantePuesto else { return error }
         if self.context.restauracionAMedias
         {
-            return Firma.NoSePudo(codigo: "BACKUP-008", detalle: "Se quedó a mitad de devolver los datos, y solo él puede dejarlos enteros. Tu respaldo está intacto: vuelve a restaurarlo.")
+            return Firma.NoSePudo(codigo: "BACKUP-008", detalle: InstallAppOperationContext.aMediasDeVolver)
         }
         
         // si la app no estaba puesta (una desactivada) se quita el ayudante, y sus datos siguen en el respaldo

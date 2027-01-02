@@ -165,6 +165,9 @@ final class BackupEngine: NSObject, Sendable {
         var sinSitio: [String] = []
     }
     
+    /// Lo que se le pide al disco. Las pruebas ponen uno con archivos que no se dejan leer.
+    nonisolated(unsafe) static var disco = Respaldo.Disco.deVerdad
+    
     private override init() {
         super.init()
     }
@@ -191,7 +194,7 @@ final class BackupEngine: NSObject, Sendable {
         let documentsDirectory = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
         let libraryDirectory = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask)[0]
         return Respaldo.Encargo(app: bundleIdentifier, raices: [documentsDirectory, libraryDirectory].map { (ruta: GruposDeRespaldo.deLaApp + "/" + $0.lastPathComponent, carpeta: $0) },
-                                respaldos: try Self.carpetaDeRespaldos(context: context), taller: libraryDirectory.appendingPathComponent(Respaldo.carpetaDeTrabajo), pedido: orden.pedido, tolera: orden.tolera)
+                                respaldos: try Self.carpetaDeRespaldos(context: context), taller: libraryDirectory.appendingPathComponent(Respaldo.carpetaDeTrabajo), pedido: orden.pedido, tolera: orden.tolera, disco: Self.disco)
     }
     
     private func carpeta(delGrupo grupo: String, context: BackupError.Context) throws -> URL {

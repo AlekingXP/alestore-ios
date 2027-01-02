@@ -19,6 +19,15 @@ public enum Ayudante
 {
     nonisolated(unsafe) static var abierta: Abierta!
     
+    /// Los archivos que iOS no deja leer, por su nombre. Lo dice el disco y no los permisos: quien corre esto como root los lee todos.
+    public static func cerrar(_ nombres: Set<String>)
+    {
+        BackupEngine.disco.copiar = { de, a in
+            if nombres.contains(de.lastPathComponent) { throw CocoaError(.fileReadNoPermission) }
+            try FileManager.default.copyItem(at: de, to: a)
+        }
+    }
+    
     /// Lo que hace SideBackupApp con el enlace que le llega.
     public static func atender(_ url: URL, _ x: Abierta) async throws
     {

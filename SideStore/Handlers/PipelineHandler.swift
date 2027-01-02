@@ -289,6 +289,18 @@ final class PipelineHandler: PipelineExecutionHandler,
         return await self.ask(title: text.titulo, message: text.mensaje, yes: NSLocalizedString("Use This Backup", comment: ""), unattended: origin != .deFuera)
     }
 
+    func replaceCurrentData(appName: String) async -> Bool {
+        await self.ask(title: String(format: NSLocalizedString("“%@” is still on this iPhone", comment: ""), appName),
+                       message: NSLocalizedString("Activating it replaces the data it has today with the data in its backup, and today's data is lost. To keep what it has today, re-sign it instead of activating it.", comment: ""),
+                       yes: NSLocalizedString("Use the Backup's Data", comment: ""), unattended: false)
+    }
+
+    func saveAsItIsToday(appName: String) async -> Bool {
+        await self.ask(title: String(format: NSLocalizedString("“%@” has an unfinished restore", comment: ""), appName),
+                       message: NSLocalizedString("It was cut short, and the app kept being used afterwards. If you continue, the app is saved as it is today, and what it had before that restore is discarded.", comment: ""),
+                       yes: NSLocalizedString("Save It as It Is Today", comment: ""), unattended: false)
+    }
+
     func requestBackgroundSuspension() async {
         await withCheckedContinuation { continuation in
             Task { @MainActor in

@@ -81,10 +81,11 @@ extension Firma.Paquete
         var enlaces: [(ruta: [String], destino: String?)] = []
         for x in entradas
         {
-            guard let partes = Self.partes(x.nombre) else { throw Firma.NoSePudo(codigo: "IPA-008", detalle: "Ruta no permitida: \(x.nombre.prefix(200).debugDescription).") }
+            guard let partes = Self.partes(x.nombre, deApp: deApp) else { throw Firma.NoSePudo(codigo: "IPA-008", detalle: "Ruta no permitida: \(x.nombre.prefix(200).debugDescription).") }
             if x.banderas & 1 != 0 { throw Self.roto("Trae archivos con contraseña: \(x.nombre)") }
             guard x.metodo == 0 || x.metodo == 8 else { throw Self.roto("\(x.nombre) usa una compresión que un iPhone no abre (\(x.metodo))") }
-            let mide = Self.esLista(partes) ? min(limites.maxArchivo, limites.maxLista) : limites.maxArchivo
+            // lo que hay en un respaldo son datos de la app, se llamen como se llamen: no se abren
+            let mide = deApp && Self.esLista(partes) ? min(limites.maxArchivo, limites.maxLista) : limites.maxArchivo
             if x.mide > mide { throw Self.tope("\(x.nombre) mide \(Firma.megas(x.mide))", Firma.megas(mide)) }
             if x.metodo == 0, x.mide != x.comprimido { throw Self.roto("\(x.nombre) no mide lo que dice") }
             let veces = x.mide / max(x.comprimido, 1)
@@ -141,7 +142,7 @@ extension Firma.Paquete
             // el de una app no sale de ella, y fuera de una app no hay enlaces que valgan
             let ruta = x.ruta.joined(separator: "/"), hondo = deApp ? (r.suelta ? 1 : 2) : 0
             let vale = !deApp || (ruta + "/").hasPrefix(r.app + "/")
-            if !vale || x.destino.map({ Self.destino($0, desde: x.ruta, hondo: hondo) == nil }) == true
+            if !vale || x.destino.map({ Self.destino($0, desde: x.ruta, hondo: hondo, deApp: deApp) == nil }) == true
             {
                 throw Firma.NoSePudo(codigo: "IPA-008", detalle: "\(ruta) es un enlace que lleva afuera: \((x.destino ?? "").prefix(200).debugDescription).")
             }
@@ -163,10 +164,11 @@ extension Firma.Paquete
     private static func tope(_ x: String, _ tope: String) -> Firma.NoSePudo { Firma.NoSePudo(codigo: "IPA-009", detalle: "\(x), y el tope es \(tope).") }
     
     /// Las partes de una ruta dentro del paquete, o nada si se sale de él. Un «./» delante y la barra de una carpeta no cambian a dónde va.
-    /// Se parte por bytes, como hace el sistema: para Swift, una barra con una tilde suelta detrás es otra letra, y escondería un «..».
-    static func partes(_ nombre: String) -> [String]?
+    /// Se parte por bytes, como hace el sistema: para Swift, una barra con una tilde suelta detrás es otra letra, y escondería un «..». Una barra invertida no la
+    /// trae ninguna app, pero en el nombre de un archivo de la persona es una letra más (`deApp`: si no es un respaldo).
+    static func partes(_ nombre: String, deApp: Bool = true) -> [String]?
     {
-        guard !nombre.utf8.contains(0), !nombre.utf8.contains(UInt8(ascii: "\\")), nombre.utf8.count <= 1024 else { return nil }
+        guard !nombre.utf8.contains(0), !deApp || !nombre.utf8.contains(UInt8(ascii: "\\")), nombre.utf8.count <= 1024 else { return nil }
         var partes = nombre.utf8.split(separator: UInt8(ascii: "/"), omittingEmptySubsequences: false).map { String(decoding: $0, as: UTF8.self) }
         while partes.count > 1, partes[0] == "." { partes.removeFirst() }
         if partes.count > 1, partes.last == "" { partes.removeLast() }
@@ -176,9 +178,9 @@ extension Firma.Paquete
     
     /// A dónde lleva un enlace, o nada si en algún momento sale de la carpeta en la que tiene que quedarse, que son las `hondo` primeras partes de su ruta.
     /// Tampoco vale el que se contiene a sí mismo: no se acaba nunca.
-    static func destino(_ x: String, desde ruta: [String], hondo: Int) -> [String]?
+    static func destino(_ x: String, desde ruta: [String], hondo: Int, deApp: Bool = true) -> [String]?
     {
-        guard !x.isEmpty, x.utf8.first != UInt8(ascii: "/"), !x.utf8.contains(0), !x.utf8.contains(UInt8(ascii: "\\")) else { return nil }
+        guard !x.isEmpty, x.utf8.first != UInt8(ascii: "/"), !x.utf8.contains(0), !deApp || !x.utf8.contains(UInt8(ascii: "\\")) else { return nil }
         var en = Array(ruta.dropLast())
         for parte in x.utf8.split(separator: UInt8(ascii: "/")).map({ String(decoding: $0, as: UTF8.self) }) where parte != "."
         {
