@@ -36,15 +36,6 @@ extension Firma
         }
     }
     
-    /// El sistema abre el Info.plist de la app y el de cada paquete de dentro sin mirar nada. Uno que se infla al abrirse cerraría AleStore.
-    static func revisarListas(de app: URL) throws
-    {
-        for x in Self.archivos(de: app) where x.nombre == "Info.plist" && Self.leer(app, x).map({ Valor.sana($0) }) == false
-        {
-            throw NoSePudo(codigo: "IPA-010", detalle: "\(x) no se puede abrir sin riesgo.")
-        }
-    }
-    
     /// El nombre y el identificador de una app, sin abrir el paquete entero. Vale un IPA o la carpeta de la app.
     static func quienEs(_ paquete: URL) throws -> (identificador: String, nombre: String)
     {

@@ -1501,6 +1501,21 @@
   },
   {
    "bloquea": true,
+   "clase": "incompatible",
+   "codigo": "IPA-018",
+   "componente": "paquete",
+   "en_la_app": "Pídele a quien la hizo que cambie el identificador de esa biblioteca. Si va en una extensión, instala la app sin esa extensión.",
+   "en_parte": "parcial",
+   "gravedad": "grave",
+   "motor": "ambos",
+   "origen": "apple",
+   "quien": "app",
+   "recomendacion": "Firmar la app con otro identificador, o pedirle a quien la hizo que cambie el de esa biblioteca. Si va en una extensión, se puede firmar sin ella.",
+   "tecnica": "Dos de sus piezas llevan el mismo CFBundleIdentifier: una biblioteca y la app o la extensión que la lleva, o dos extensiones. iOS rechaza la instalación entera («has the same identifier»).",
+   "usuario": "Una biblioteca de la app se llama igual que la app, y el iPhone no la instala."
+  },
+  {
+   "bloquea": true,
    "clase": "corregible",
    "codigo": "CERT-003",
    "componente": "certificado",
@@ -2043,6 +2058,11 @@
    "busca": "0xe8008026",
    "codigo": "DEVICE-001",
    "significa": "El iPhone tiene que comprobar el perfil por internet."
+  },
+  {
+   "busca": "has the same identifier",
+   "codigo": "IPA-018",
+   "significa": "Una biblioteca o una extensión se llama igual que otra parte de la app."
   },
   {
    "busca": "AppexBundleIDNotPrefixed",

@@ -282,6 +282,251 @@ private func ponBiblioteca(_ app: URL, _ nombre: String, _ programa: Data?) thro
         #expect(Firma.Valor.sana(Data(("<plist><dict>" + String(repeating: "<key>a</key><array/><dict/>", count: 5000) + "</dict></plist>").utf8)))
         #expect(Firma.Valor.diccionario(plist: Data()) == nil)
     }
+    
+    /// La misma lista honda, escrita para que quien la cuenta no la vea y quien la abre sí. Antes de esto, abrirla cerraba la app.
+    @Test func unaEscritaParaEnganarTampoco() throws
+    {
+        func escrita(_ abre: String, _ cierra: String = "</array>", cabeza: String = "", codificacion: String = "UTF-8", veces: Int = 100_000) -> String
+        {
+            return "<?xml version=\"1.0\" encoding=\"\(codificacion)\"?>\(cabeza)<plist version=\"1.0\"><dict><key>a</key>" + String(repeating: abre, count: veces) + String(repeating: cierra, count: veces) + "</dict></plist>"
+        }
+        let en16 = escrita("<array>", codificacion: "UTF-16")
+        for (que, x) in [
+            ("UTF-16 con su marca", en16.data(using: .utf16)!), ("sin marca, del byte menor al mayor", en16.data(using: .utf16LittleEndian)!), ("y al revés", en16.data(using: .utf16BigEndian)!),
+            ("cierres en comentarios", Data(escrita("<array><!-- > </array>-->", "<!--<array>--></array>").utf8)), ("en un CDATA", Data(escrita("<array><string><![CDATA[</array>]]></string>").utf8)),
+            ("en la propia etiqueta", Data(escrita("<array a=\"</array\">").utf8)), ("en una orden", Data(escrita("<array><?x > </array>?>").utf8)),
+            ("en su gramática", Data(escrita("", "", cabeza: "<!DOCTYPE plist [<!ENTITY a \"</array>\">]>").utf8)), ("en otra codificación", Data(escrita("", "", codificacion: "utf-7").utf8)),
+            ("la de antes del XML, con los cierres entre comillas", Data(String(repeating: "(\")\",", count: 100_000).utf8))
+        ] { #expect(!Firma.Valor.sana(x) && Firma.Valor.diccionario(plist: x) == nil, "\(que)") }
+        // lo que escriben las herramientas de Apple, y lo que alguien deja a mano, se abre
+        for (que, x) in [
+            ("con la gramática de Apple", escrita("<array>", cabeza: "<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">", veces: 3)),
+            ("con comentarios", escrita("<array><!-- un <array> suelto -->", veces: 3)), ("con un CDATA", escrita("<array><string><![CDATA[<array>]]></string>", veces: 3)), ("con ceros detrás", escrita("<array>", veces: 3) + "\0\0"), ("sin decir en qué va", "<plist version=\"1.0\"><dict><key>encoding</key><string>UTF-16</string></dict></plist>")
+        ] { #expect(Firma.Valor.sana(Data(x.utf8)), "\(que)") }
+        #expect(Firma.Valor.diccionario(plist: Data(escrita("<array><!-- un <array> suelto -->", veces: 3).utf8)) == ["a": .lista([.lista([.lista([])])])])
+        #expect(Firma.Valor.diccionario(plist: Data("{ a = (b, \"c)\"); }".utf8)) == ["a": .textos(["b", "c)"])])
+    }
+    
+    /// El iPhone abre el Info.plist de cada paquete de dentro: uno así no puede llegar a él, esté donde esté.
+    @Test func enUnPaqueteDeDentroSeRechazaElPaqueteEntero() throws
+    {
+        let t = try Taller(); defer { t.limpiar() }
+        let app = try t.app("capacidades")
+        try Firma.revisarListas(de: app)
+        try escribe(app, "a/b/R.bundle/Info.plist", Data(("<plist><array>" + String(repeating: "<array><!-- > </array>-->", count: 9000)).utf8))
+        #expect { try Firma.revisarListas(de: app) } throws: { ($0 as? Firma.NoSePudo)?.codigo == "IPA-010" }
+    }
+}
+
+/// Lo que un programa trae y la firma no puede perder, y el sitio donde va cada cosa.
+@Suite struct LoQueLlevaUnPrograma
+{
+    private static let cola = Data("CONTENIDO PEGADO AL FINAL".utf8) + Data((0 ..< 70_000).map { UInt8(truncatingIfNeeded: $0 &* 7 | 1) })
+    
+    /// Algunos llevan su contenido pegado detrás de todo lo que nombra su cabecera. Se cortaba, y la revisión decía que su código era el mismo.
+    @Test func loPegadoDetrasSigueAhi() throws
+    {
+        for conFirma in [false, true]
+        {
+            let t = try Taller(); defer { t.limpiar() }
+            var limpio = ProgramaInventado(clase: 2).bytes
+            if conFirma { limpio = try MachOSigner(binaryData: limpio, bundleIdentifier: "com.prueba.app", teamIdentifier: "ABCDE12345", entitlementsXML: nil, infoPlistData: nil, codeResourcesData: nil, cmsSigner: CMSSigner(p12Data: Taller.buena.p12)).sign() }
+            let e = try encargo(t) { try escribe($0, "App", limpio + Self.cola) }, r = try Firma.firmar(e), f = try Data(contentsOf: e.carpeta.appendingPathComponent("App"))
+            #expect(r.bien && r.hallazgos.isEmpty && f.dropFirst(limpio.count).starts(with: Self.cola), "con firma: \(conFirma)")
+            // y al renovarla, otra vez
+            try Firma.sellar(e.carpeta, p12: e.p12, permisos: Firma.planear(e).permisos)
+            #expect(try Firma.comprobar(e).bien && Data(contentsOf: e.carpeta.appendingPathComponent("App")).dropFirst(limpio.count).starts(with: Self.cola))
+        }
+    }
+    
+    @Test func elRellenoYLoDeOtraFirmaNo() throws
+    {
+        let uno = ProgramaInventado().bytes
+        for resto in [Data(count: 5000), Data(count: 64) + [0xfa, 0xde, 0x0c, 0xc0] + Data(repeating: 7, count: 900)] { #expect(Firma.Programa.conLoDeDetras(uno + resto) == uno + resto) }
+        #expect(Firma.Programa.conLoDeDetras(uno + [1]) != uno + [1])
+    }
+    
+    /// Lo de dentro de cada arquitectura se conserva. Detrás de la última no hay dónde ponerlo, y se dice.
+    @Test func conVariasArquitecturas() throws
+    {
+        let dos = ProgramaInventado.juntos([ProgramaInventado(), ProgramaInventado(cpu: ProgramaInventado.x86)])
+        #expect(Firma.Programa.porQueNoSeFirma(dos + Data(count: 99)) == nil)
+        #expect(Firma.Programa.porQueNoSeFirma(dos + Self.cola) == "trae datos detrás de su última arquitectura")
+        // la primera, un poco más larga de lo que dice su cabecera: lo de más es relleno hasta la siguiente
+        var b = dos
+        let uno = ProgramaInventado().bytes.count, sitio = 0x4000 + uno
+        b.replaceSubrange(sitio ..< sitio + 12, with: Data("lo de dentro".utf8))
+        b.replaceSubrange(20 ..< 24, with: withUnsafeBytes(of: UInt32(uno + 12).bigEndian) { Data($0) })
+        let t = try Taller(); defer { t.limpiar() }
+        let e = try encargo(t) { try escribe($0, "dos.dylib", b) }
+        #expect(try Firma.firmar(e).bien && Data(contentsOf: e.carpeta.appendingPathComponent("dos.dylib")).dropFirst(sitio).starts(with: Data("lo de dentro".utf8)))
+    }
+    
+    /// Con dos órdenes de firma se actualizaba una, y el iPhone podía mirar la otra.
+    @Test func conDosOrdenesDeFirmaNoSeFirma() throws
+    {
+        var b = ProgramaInventado().bytes
+        let orden = Data([0x1d, 0, 0, 0, 24, 0, 0, 0, 0, 0x40, 0, 0, 16, 0, 0, 0]), sitio = b.range(of: Data([0x32, 0, 0, 0, 24, 0, 0, 0]))!.lowerBound
+        b.replaceSubrange(sitio ..< sitio + 16, with: orden)
+        #expect(Firma.Programa.porQueNoSeFirma(b) == nil)
+        b.replaceSubrange(sitio + 24 ..< sitio + 40, with: orden)
+        let ocupan = Int(b[20]) | Int(b[21]) << 8
+        (b[16], b[20], b[21]) = (b[16] + 1, UInt8((ocupan + 24) & 0xff), UInt8((ocupan + 24) >> 8))
+        #expect(Firma.Programa.porQueNoSeFirma(b) == "trae dos firmas en su cabecera")
+        let t = try Taller(); defer { t.limpiar() }
+        let e = try encargo(t) { try escribe($0, "dos.dylib", b) }
+        #expect { try Firma.firmar(e) } throws: { ($0 as? Firma.NoSePudo)?.codigo == "IPA-006" }
+    }
+    
+    /// Una carpeta con su Info.plist y el programa que nombra es un paquete, se llame como se llame. Se firmaba suelto, la revisión le pedía el sello de paquete, y
+    /// la app quedaba bloqueada cada vez.
+    @Test func unaCarpetaConCualquierFinalEsUnPaquete() throws
+    {
+        for (carpeta, declara) in [("Cosas/Motor.component", true), ("Cosas/Motor.driver", true), ("Cosas/Motor", true), ("Cosas/Motor.component", false), ("Cosas/Motor", false)]
+        {
+            let t = try Taller(); defer { t.limpiar() }
+            let e = try encargo(t) { a in
+                try escribe(a, carpeta + "/Info.plist", lista(["CFBundleIdentifier": "com.prueba.motor"].merging(declara ? ["CFBundleExecutable": "Motor"] : [:]) { $1 }))
+                try escribe(a, carpeta + "/Motor", ProgramaInventado().bytes)
+                try escribe(a, carpeta + "/otra.dylib", ProgramaInventado().bytes)
+            }
+            let esUno = declara || carpeta.hasSuffix(".component"), r = try Firma.firmar(e)
+            #expect(r.bien, "\(carpeta) \(declara): \(r.hallazgos.map(\.detalle))")
+            #expect(Firma.piezas(de: e.carpeta).piezas.filter(\.esPaquete).map(\.ruta).contains(carpeta) == esUno && (Firma.leer(e.carpeta, carpeta + "/_CodeSignature/CodeResources") != nil) == esUno)
+            #expect(Firma.piezas(de: e.carpeta).piezas.contains { $0.ruta == carpeta + "/otra.dylib" && !$0.esPaquete })
+        }
+    }
+    
+    /// Llegara con él o no: sin permiso para correr, iOS no abre el programa.
+    @Test func saleConPermisoParaCorrer() throws
+    {
+        let t = try Taller(); defer { t.limpiar() }
+        let e = try encargo(t) { try ponBiblioteca($0, "F", ProgramaInventado().bytes) }, programas = ["App", widget + "/W", "Frameworks/F.framework/F"]
+        let modo = { (x: String) in try FileManager.default.attributesOfItem(atPath: e.carpeta.appendingPathComponent(x).path)[.posixPermissions] as? Int }
+        for x in programas { try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: e.carpeta.appendingPathComponent(x).path) }
+        #expect(try Firma.firmar(e).bien)
+        for x in programas { #expect(try modo(x) == 0o755, "\(x)") }
+    }
+}
+
+/// Lo que tiene que detener una app ya firmada, una cosa cada vez.
+@Suite struct LoQueNoPasa
+{
+    private func falla(_ r: (partes: [Firma.Parte], hallazgos: [Firma.Hallazgo], bien: Bool), _ ruta: String) -> [String]
+    {
+        return r.bien ? [] : r.partes.first { $0.ruta == ruta }?.revisiones?.filter { !$0.bien && $0.grave }.map(\.que) ?? []
+    }
+    private let suelta = "Frameworks/F.framework/F"
+    
+    private func firmada(_ t: Taller) throws -> Firma.Encargo
+    {
+        let e = try encargo(t) { try ponBiblioteca($0, "F", ProgramaInventado().bytes) }
+        #expect(try Firma.firmar(e).bien)
+        return e
+    }
+    
+    /// Ningún perfil respalda los de una biblioteca.
+    @Test func permisosEnUnaBiblioteca() throws
+    {
+        let t = try Taller(); defer { t.limpiar() }
+        let e = try firmada(t), p = e.carpeta.appendingPathComponent(suelta), marco = p.deletingLastPathComponent()
+        let suyos = try Firma.Valor.xml(["get-task-allow": .booleano(true)])
+        try MachOSigner(binaryData: Data(contentsOf: p), bundleIdentifier: "com.prueba.F", teamIdentifier: "ABCDE12345", entitlementsXML: suyos, infoPlistData: Data(contentsOf: marco.appendingPathComponent("Info.plist")),
+                        codeResourcesData: Data(contentsOf: marco.appendingPathComponent("_CodeSignature/CodeResources")), cmsSigner: CMSSigner(p12Data: e.p12)).sign().write(to: p)
+        #expect(falla(Firma.revisar(Firma.fichas(de: e.carpeta, comprobar: true)), suelta) == ["sin_permisos"])
+    }
+    
+    /// iOS mira el certificado, no solo el equipo.
+    @Test func unaBibliotecaConOtroCertificadoDelMismoEquipo() throws
+    {
+        let t = try Taller(); defer { t.limpiar() }
+        let e = try firmada(t), otro = try Taller.Llave.nueva("ABCDE12345"), aparte = t.sitio.appendingPathComponent("F.app")
+        try FileManager.default.copyItem(at: e.carpeta.appendingPathComponent("Frameworks/F.framework"), to: aparte)
+        try Firma.sellar(aparte, p12: otro.p12, permisos: [:])
+        try escribe(e.carpeta, suelta, Data(contentsOf: aparte.appendingPathComponent("F")))
+        let r = Firma.revisar(Firma.fichas(de: e.carpeta, comprobar: true))
+        #expect(falla(r, suelta) == ["mismo_firmante"] && r.partes.first { $0.ruta == suelta }?.firma?.equipo == "ABCDE12345")
+    }
+    
+    @Test func unResumenQueNoEsSHA256() throws
+    {
+        let t = try Taller(); defer { t.limpiar() }
+        var f = Firma.fichas(de: try firmada(t).carpeta, comprobar: true)
+        let i = try #require(f.partes.firstIndex { $0.ruta == suelta })
+        f.partes[i].firma?.resumen = "sha1"
+        let r = Firma.revisar(f)
+        #expect(falla(r, suelta) == ["resumen"] && r.hallazgos.map(\.codigo) == ["VERIFY-004"])
+    }
+    
+    /// Si la revisión dice que no, no se aprueba, aunque nadie le haya puesto un código.
+    @Test func sinCodigosTampocoSeAprueba() throws
+    {
+        let t = try Taller(); defer { t.limpiar() }
+        let e = try firmada(t)
+        var r = Firma.comprobar(e)
+        #expect(throws: Never.self) { try r.exigir(e.carpeta) }
+        (r.bien, r.hallazgos) = (false, [])
+        #expect { try r.exigir(e.carpeta) } throws: { ($0 as? Firma.NoSePudo)?.codigo == "VERIFY-001" }
+    }
+    
+    /// Lo que hace un programa está en sus secciones, y firmar no las toca.
+    @Test func siElCodigoDeUnProgramaCambio() throws
+    {
+        let t = try Taller(); defer { t.limpiar() }
+        let e = try firmada(t)
+        #expect(Firma.comprobar(e).comparacion?.cuenta["con_codigo_cambiado"] == 0)
+        var otro = ProgramaInventado()
+        otro.codigo = Data("codigo cambiado!".utf8)
+        try escribe(e.original!, suelta, otro.bytes)
+        let r = Firma.comprobar(e)
+        #expect(!r.bien && r.comparacion?.cuenta["con_codigo_cambiado"] == 1 && r.hallazgos.map(\.codigo) == ["VERIFY-006"] && r.hallazgos[0].detalle == "\(suelta) (su código cambió)")
+    }
+    
+    /// Un .o y una biblioteca para compilar empiezan como un programa, y no los firma nadie: si cambian, cambió un archivo de la app.
+    @Test func unObjetoQueCambia() throws
+    {
+        var objeto = ProgramaInventado().bytes
+        objeto[12] = 1
+        let compilar = Data([0xca, 0xfe, 0xba, 0xbe, 0, 0, 0, 1, 1, 0, 0, 12, 0, 0, 0, 0, 0, 0, 0, 28, 0, 0, 0, 16, 0, 0, 0, 2]) + Data("!<arch>\nxxxxxxxx".utf8)
+        for (nombre, b) in [("lib/a.o", objeto), ("lib/b.a", compilar)]
+        {
+            let t = try Taller(); defer { t.limpiar() }
+            let e = try encargo(t) { try escribe($0, nombre, b) }
+            #expect(try Firma.firmar(e).archivos?.inesperados.isEmpty == true)
+            var otro = b
+            otro[otro.count - 1] ^= 1
+            try escribe(e.original!, nombre, otro)
+            let r = Firma.comprobar(e)
+            #expect(!r.bien && r.archivos?.inesperados.map(\.ruta) == [nombre] && r.archivos?.inesperados.map(\.que) == ["cambió"], "\(nombre)")
+        }
+    }
+    
+    /// Una biblioteca que se llama como la app: se dice antes de gastar la firma, y también si la firmó otro.
+    @Test func dosPiezasConElMismoIdentificador() throws
+    {
+        let con = { (ruta: String, id: String) in { (a: URL) in
+            try escribe(a, ruta + "/Info.plist", lista(["CFBundleIdentifier": id, "CFBundleExecutable": "F"]))
+            try escribe(a, ruta + "/F", ProgramaInventado().bytes)
+        } }
+        for (ruta, id, mal) in [("Frameworks/F.framework", "com.prueba.app", true), (widget + "/Frameworks/F.framework", "com.prueba.app.widget", true), (widget + "/Frameworks/F.framework", "com.prueba.app", false), ("Frameworks/F.framework", "com.prueba.otra", false)]
+        {
+            let t = try Taller(); defer { t.limpiar() }
+            let e = try encargo(t, con(ruta, id)), antes = Firma.huella(carpeta: e.carpeta)
+            if !mal { #expect(try Firma.firmar(e).bien); continue }
+            #expect { try Firma.firmar(e) } throws: { ($0 as? Firma.NoSePudo)?.codigo == "IPA-018" && ($0 as? Firma.NoSePudo)?.detalle.contains(ruta) == true }
+            #expect(Firma.huella(carpeta: e.carpeta) == antes, "se queda como estaba")
+            for (parte, perfil) in e.perfiles { try escribe(e.carpeta, (parte.isEmpty ? "" : parte + "/") + "embedded.mobileprovision", perfil.bytes) }
+            let suyos = { (id: String) in ["application-identifier": Firma.Valor.texto("ABCDE12345." + id), "com.apple.developer.team-identifier": .texto("ABCDE12345")] }
+            try Firma.sellar(e.carpeta, p12: e.p12, permisos: ["": suyos("com.prueba.app"), widget: suyos("com.prueba.app.widget")])
+            let r = Firma.revisar(Firma.fichas(de: e.carpeta, comprobar: true))
+            #expect(falla(r, ruta + "/F") == ["identificador_propio"] && r.hallazgos.map(\.codigo) == ["IPA-018"])
+        }
+        // y dos extensiones iguales
+        let t = try Taller(); defer { t.limpiar() }
+        var e = try encargo(t) { try FileManager.default.copyItem(at: $0.appendingPathComponent(widget), to: $0.appendingPathComponent("PlugIns/X.appex")) }
+        (e.perfiles["PlugIns/X.appex"], e.pedidos["PlugIns/X.appex"]) = (e.perfiles[widget], [:])
+        #expect { try Firma.firmar(e) } throws: { ($0 as? Firma.NoSePudo)?.codigo == "IPA-018" }
+    }
 }
 
 /// El certificado y el perfil con que se firmó.

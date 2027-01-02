@@ -599,6 +599,27 @@ private func fallas(_ r: Firma.Resultado, _ ruta: String) -> [String] { r.partes
             #expect(mias == suyas, "\(a.ruta): \(a.revisiones ?? []) / \(suyas)")
 }
     }
+    
+    /// Un programa con datos pegados detrás, y paquetes en carpetas con un final cualquiera: lo que la app da por bueno, la tienda también.
+    @Test func loRaroTambienLoVenIgual() throws
+    {
+        let t = try Taller(); defer { t.limpiar() }
+        let e = try encargo(t), info = try PropertyListSerialization.data(fromPropertyList: ["CFBundleIdentifier": "com.prueba.motor", "CFBundleExecutable": "Motor"], format: .binary, options: 0)
+        let sinNombrar = try PropertyListSerialization.data(fromPropertyList: ["CFBundleIdentifier": "com.prueba.motor"], format: .binary, options: 0), cola = Data("CONTENIDO PEGADO".utf8)
+        for x in [e.carpeta, e.original!]
+        {
+            try escribe(x, "App", Data(contentsOf: x.appendingPathComponent("App")) + cola)
+            try escribe(x, "pegado.dylib", ProgramaInventado().bytes + cola)
+            for (ruta, i) in [("Cosas/Motor.component", info), ("Cosas/Motor", info), ("Otras/Motor.driver", sinNombrar), ("Otras/Motor", sinNombrar)]
+            {
+                try escribe(x, ruta + "/Info.plist", i)
+                try escribe(x, ruta + "/Motor", ProgramaInventado().bytes)
+            }
+        }
+        let mio = try Firma.firmar(e), suyo = try verifica(e, t)
+        #expect(mio.bien && suyo.bien, "\(mio.hallazgos.map(\.detalle)) / \(suyo.partes.filter { $0.estado != "bien" }.map { ($0.ruta, $0.revisiones ?? []) })")
+        for x in ["App", "pegado.dylib"] { #expect(Firma.leer(e.carpeta, x)?.range(of: cola) != nil) }
+    }
 }
 
 /// Firmas estropeadas al azar, ALESTORE_ESTROPEA=cuántas. Los dos motores leen la firma con código distinto: donde uno la dé por buena y el otro no, uno
@@ -682,31 +703,39 @@ private func fallas(_ r: Firma.Resultado, _ ruta: String) -> [String] { r.partes
     }
 }
 
-/// Cambia uno por uno los bytes de un programa firmado y anota cuáles no se notan: ALESTORE_PROGRAMA=ruta. El de la tienda es `cada_byte.rs`.
-@Suite(.enabled(if: ProcessInfo.processInfo.environment["ALESTORE_PROGRAMA"] != nil)) struct CadaByte
+/// Cambia uno por uno los bytes de un programa firmado: ninguno de los que dicen algo se puede cambiar sin que se note. El de la tienda es `cada_byte.rs`.
+@Suite struct CadaByte
 {
+    /// Con ALESTORE_PROGRAMA=ruta se mira ese, con tres cambios en cada byte, y se dejan escritos los que no se notan.
     @Test func queBytesNoSeNotan() throws
     {
-        let ruta = ProcessInfo.processInfo.environment["ALESTORE_PROGRAMA"]!
-        let bueno = try Data(contentsOf: URL(fileURLWithPath: ruta))
-        let queDice = { (d: Data) -> String? in
-            guard let p = Firma.Programa(d, comprobar: true), p.firmado, p.alterado == nil, p.casillasRotas.isEmpty else { return nil }
+        let t = try Taller(); defer { t.limpiar() }
+        let e = try encargo(t), ruta = ProcessInfo.processInfo.environment["ALESTORE_PROGRAMA"]
+        if ruta == nil { #expect(try Firma.firmar(e).bien) }
+        let bueno = try Data(contentsOf: ruta.map { URL(fileURLWithPath: $0) } ?? e.carpeta.appendingPathComponent("App"))
+        let queDice = { @Sendable (d: Data) -> String? in
+            guard let p = Firma.Programa(d, comprobar: true, resumir: false), p.firmado, p.alterado == nil, p.casillasRotas.isEmpty else { return nil }
             return "\(p.certificado?.der.hex ?? "") \(p.local)"
         }
-        let deVerdad = try #require(queDice(bueno))
-        var d = bueno
-        let callados = bueno.indices.filter { i in
-            defer { d[i] = bueno[i] }
-            return [UInt8(0x10), 0x80, 0xff].contains { x in
-                d[i] = bueno[i] ^ x
+        let deVerdad = try #require(queDice(bueno)), cambios: [UInt8] = ruta == nil ? [0xff] : [0x10, 0x80, 0xff]
+        let firma = try #require(bueno.range(of: Data([0xfa, 0xde, 0x0c, 0xc0]), options: .backwards)).lowerBound, acaba = firma + bueno[firma + 4 ..< firma + 8].reduce(0) { $0 << 8 | Int($1) }
+        // el código va por páginas, y detrás de la firma solo hay relleno: con mirar un byte de cada tantos basta
+        let sitios = ruta != nil ? Array(bueno.indices) : bueno.indices.filter { $0 < 1024 || (firma ..< acaba).contains($0) || $0 % 256 == 0 }
+        let callados = zip(sitios, Firma.aLaVez(sitios.count) { n in
+            var d = bueno
+            return cambios.contains { x in
+                d[sitios[n]] = bueno[sitios[n]] ^ x
                 return queDice(d) == deVerdad
             }
-        }
-        try JSONEncoder().encode(callados).write(to: URL(fileURLWithPath: ruta + ".app"))
+        }).filter(\.1).map(\.0)
+        if let ruta { try JSONEncoder().encode(callados).write(to: URL(fileURLWithPath: ruta + ".app")) }
+        // los parámetros vacíos de un algoritmo (05 00) no los lee nadie, y si la firma dice medir más, lo de más es relleno
+        let raros = callados.filter { $0 < acaba && !(firma + 4 ..< firma + 8).contains($0) && bueno[$0 ..< $0 + 2] != Data([5, 0]) }.map { "\($0) (\($0 - firma) desde la firma): \(bueno[max($0 - 6, 0) ..< $0 + 6].hex)" }
+        #expect(raros.isEmpty, "se cambian sin que nada lo note: \(raros)")
     }
     
     /// Una app que llega con la cabecera de su programa estropeada se firma o se rechaza, pero no puede tumbar AleStore.
-    @Test func firmarUnaEstropeadaNoTumbaLaApp() throws
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["ALESTORE_PROGRAMA"] != nil)) func firmarUnaEstropeadaNoTumbaLaApp() throws
     {
         let t = try Taller(); defer { t.limpiar() }
         let e = try encargo(t)
