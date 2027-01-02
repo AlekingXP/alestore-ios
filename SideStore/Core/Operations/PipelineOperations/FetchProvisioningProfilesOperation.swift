@@ -77,6 +77,7 @@ class FetchProvisioningProfilesOperation: BasePipelineOperation<InstallAppOperat
         var profiles = [effectiveBundleId: profile]
         
         guard !self.context.useMainProfile, !appExtensions.isEmpty else {
+            if self.context.useMainProfile { try await self.context.revisarExtensiones(con: profile) }
             self.setProgress(100)
             self.debugLog("[FetchProvisioningProfiles] Total profiles prepared: \(profiles.count) -> keys: \(Array(profiles.keys))")
             return profiles
@@ -209,7 +210,7 @@ class FetchProvisioningProfilesOperation: BasePipelineOperation<InstallAppOperat
                 for x in targetAppBundle.appExtensions {
                     let suya = self.context.permisosInstalados(app: parentID, parte: parentID + x.bundleIdentifier.dropFirst(targetAppBundle.bundleIdentifier.count))
                     let mas = self.context.pedido(id: x.bundleIdentifier, declara: Firma.Valor.diccionario(x.entitlements), instalado: suya)
-                    pide?.merge(mas) { a, b in a.textos.flatMap { xs in b.textos.map { ys in .textos(xs + ys.filter { !xs.contains($0) }) } } ?? a }
+                    pide?.merge(mas) { a, b in a.textos.flatMap { xs in b.textos.map { ys in .textos(xs + ys.filter { !xs.contains($0) }) } } ?? (Firma.noPideNada(a) ? b : a) }
                 }
             }
         }
@@ -224,7 +225,7 @@ class FetchProvisioningProfilesOperation: BasePipelineOperation<InstallAppOperat
         
         self.debugLog("[FetchProvisioningProfiles] Updating app groups for App ID \(updatedAppID.bundleIdentifier)...")
         // los de todas las partes: una extensión que la app no tenía instalada tiene que quedar con el mismo nombre que ella
-        let groupAppID = try await self.updateAppGroups(for: updatedAppID, targetAppBundle: targetAppBundle, team: team, pide: pide, instalados: self.context.gruposInstalados(app: parentID))
+        let groupAppID = try await self.updateAppGroups(for: updatedAppID, targetAppBundle: targetAppBundle, team: team, pide: pide, instalados: self.context.gruposInstalados(app: parentID), suyos: instalado?[Firma.grupos]?.textos ?? [])
         
         verboseLog(targetAppBundle.dumpMachOInfo())
         self.debugLog("[FetchProvisioningProfiles] Fetching provisioning profile from Apple for App ID \(groupAppID.bundleIdentifier)...")
@@ -465,7 +466,7 @@ private extension FetchProvisioningProfilesOperation{
     }
     
     /// `pide`: lo que hay que pedir para esta parte, si firma el motor de AleStore. `instalados`: los grupos que ya lleva la app instalada.
-    func updateAppGroups(for appID: ALTAppID, targetAppBundle: ALTApplication, team: ALTTeam, pide: [String: Firma.Valor]?, instalados: [String]) async throws -> ALTAppID {
+    func updateAppGroups(for appID: ALTAppID, targetAppBundle: ALTApplication, team: ALTTeam, pide: [String: Firma.Valor]?, instalados: [String], suyos: [String]) async throws -> ALTAppID {
         let bundleID = targetAppBundle.bundleIdentifier
         var entitlements = self.context.customEntitlementsByBundleID[bundleID]
             ?? targetAppBundle.entitlements
@@ -519,6 +520,7 @@ private extension FetchProvisioningProfilesOperation{
         let registro = self.context.registroDeFirma
         _ = try await self.gruposDeLaCuenta(team)
         
+        let deTodas = (self.context.targetAppBundle?.allAppBundles ?? []).flatMap { $0.entitlements[.appGroups] as? [String] ?? [] }
         // con qué nombre va cada uno en la cuenta, y cuáles no se dejaron registrar
         var elegidos: [(nombre: String, pedido: String)] = []
         for groupIdentifier in applicationGroups {
@@ -531,7 +533,9 @@ private extension FetchProvisioningProfilesOperation{
             } else if let ya = registro.nombres[pedido] {
                 nombre = ya
             } else {
-                nombre = registro.nombrar(pedido, try await self.nombre(de: groupIdentifier, entre: applicationGroups, instalados: instalados, appID: appID, targetAppBundle: targetAppBundle, team: team))
+                // uno que esta parte pide por primera vez no es el que ya tiene otra, si esa otra lo sigue pidiendo con su nombre
+                let yaLoTenia = suyos.contains { Firma.sinNingunEquipo($0) == Firma.sinNingunEquipo(groupIdentifier) }
+                nombre = registro.nombrar(pedido, try await self.nombre(de: groupIdentifier, entre: applicationGroups + (yaLoTenia ? [] : deTodas), instalados: instalados, appID: appID, targetAppBundle: targetAppBundle, team: team))
             }
             // quitado el equipo de quien la firmó, el nombre puede ser el de AleStore, y antes de quitarlo no se veía
             if !self.context.esAleStoreDeVerdad, !self.context.firmaElRespaldo, self.context.esDeOtraAleStore(nombre) {

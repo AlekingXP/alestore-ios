@@ -373,7 +373,7 @@ extension Respaldo
     private static func anterior(_ respaldos: URL, _ app: String) -> URL { respaldos.appendingPathComponent(".anterior." + app, isDirectory: true) }
     private static func marca(_ respaldos: URL, _ app: String) -> URL { respaldos.appendingPathComponent(".sin-devolver." + app) }
     /// Por qué un respaldo no se borra solo.
-    private enum Razon: Codable, Equatable
+    fileprivate enum Razon: Codable, Equatable, Sendable
     {
         /// Algo suyo no volvió a la app, o es lo último que queda de ella.
         case falta
@@ -404,7 +404,7 @@ extension Respaldo
         Self.apuntar(van, respaldos, app)
     }
     /// El que deja su lugar porque la persona trae otro o lo pide. Con la marca de «sin devolver» es lo único que queda de los datos de la app. Y uno que se guardaba
-    /// por si acaso pasa a ser lo que ella tenía antes de ese: ninguno de los dos se borra solo.
+    /// por si acaso pasa a ser lo que ella tenía antes de ese. Ninguno de los dos se borra solo, aunque después traiga otro.
     private static func conservarAlSalir(_ x: URL, _ respaldos: URL, _ app: String)
     {
         if Self.dudas(x, respaldos, app) != nil || (Self.porQueSeConserva(x, respaldos, app) == nil && Self.tieneLoQueFalta(x, respaldos, app)) { Self.conservar(x, .falta, respaldos, app) }
@@ -507,10 +507,12 @@ extension Respaldo
     {
         guard Self.existe(viejo) else { return }
         let m = (try? Self.manifiesto(de: viejo)).flatMap { $0 }, faltan = m.map { Self.tieneLoUnico($0, sin: nuevo, salioDeEl: true) } == true, razon = Self.porQueSeConserva(viejo, respaldos, app)
-        // el mismo, traído otra vez, ya está guardado
-        let repetido = razon == .traido && Self.losDeAntes(respaldos, app).contains { x in (try? Self.manifiesto(de: x)).flatMap { $0 }?.sello == m?.sello }
-        if let m, m.version > 0, !faltan, razon == nil || repetido { try? Self.tirar(viejo, respaldos, app, disco); return }
-        if faltan { Self.conservar(viejo, .falta, respaldos, app) }
+        if let m, m.version > 0, !faltan, razon == nil { try? Self.tirar(viejo, respaldos, app, disco); return }
+        // el mismo, traído otra vez: basta uno, y es este si está entero. El que ya había puede estar sin señalar, o dañado, y por eso lo trajo
+        let iguales = razon == .traido && m != nil ? Self.losDeAntes(respaldos, app).filter { x in (try? Self.manifiesto(de: x)).flatMap { $0 }?.sello == m?.sello } : []
+        if !iguales.isEmpty, (try? Self.comprobar(viejo, app: app)) != nil { for x in iguales { try? Self.tirar(x, respaldos, app, disco) } }
+        // uno que pidió o trajo lo sigue esperando: al devolverlo se vuelve a ese día
+        if faltan { Self.conservar(viejo, razon == .elegido || razon == .traido ? .elegido : .falta, respaldos, app) }
         else if let suyas = Self.dudas(viejo, respaldos, app)
         {
             // de cada archivo que hizo dudar basta el último respaldo que lo trae: con un reloj que va y viene habría otro cada vez
@@ -1387,9 +1389,9 @@ extension Respaldo
         let intento = taller.appendingPathComponent("\((Self.intentos(taller).last.flatMap { Int($0.lastPathComponent) } ?? 0) + 1)", isDirectory: true)
         guard pendientes.isEmpty else { throw Falla(motivo: .noVolvio, detalle: "Una restauración anterior se cortó y todavía no se pudo deshacer.", omitidos: pendientes) }
         Self.recuperar(e.respaldos, app: e.app, disco: disco)
-        // se pidió volver a ese día y se cortó antes de que volviera: quien después activa la app está terminando aquello
+        // se pidió volver a ese día, o se trajo de fuera, y todavía no ha vuelto: quien después activa la app está terminando aquello
         var e = e
-        if Self.porQueSeConserva(suyo, e.respaldos, e.app) == .elegido { e.aEseDia = true }
+        if let razon = Self.porQueSeConserva(suyo, e.respaldos, e.app), [.elegido, .traido].contains(razon) { e.aEseDia = true }
 
         guard Self.existe(suyo) else { throw Falla(motivo: .noHay) }
         let lista = try Self.manifiesto(de: suyo)
@@ -1735,9 +1737,9 @@ extension Respaldo
             bien = true
             return trae != nil
         }
-        // de uno que trajo y cambia por otro sin haberlo devuelto, ya dijo que no era ese
-        if Self.porQueSeConserva(suyo, respaldos, app) == .traido { Self.conservar(suyo, nil, respaldos, app) }
-        Self.conservarAlSalir(suyo, respaldos, app)
+        // de uno que trajo y cambia por otro sin haberlo devuelto, ya dijo que no era ese. Se olvida al final: si esto se corta, vuelve a su lugar
+        let noEraEse = Self.porQueSeConserva(suyo, respaldos, app) == .traido && !Self.tieneLoQueFalta(suyo, respaldos, app)
+        if !noEraEse { Self.conservarAlSalir(suyo, respaldos, app) }
         // el de antes se va, menos si es de los que no se borran solos, o si guarda de un grupo algo que no está en los otros dos: entonces pasa a esperar detrás
         let (deBak, deSuyo) = ((try? Self.manifiesto(de: bak)).flatMap { $0 }, (try? Self.manifiesto(de: suyo)).flatMap { $0 })
         let esUnico = deBak.map { x in deSuyo.map { Self.tieneLoUnico(x, sin: $0) } == true && trae.map { Self.tieneLoUnico(x, sin: $0) } != false } == true
@@ -1765,31 +1767,54 @@ extension Respaldo
             throw error
         }
         bien = true
+        if noEraEse { Self.conservar(bak, nil, respaldos, app) }
         try? disco.borrar(saliente)
         return trae != nil
     }
 
+    /// Un cambio de un respaldo por otro: cuál estaba en su lugar, y por qué se conservaba cada uno antes de hacerlo. Sirve para desistir.
+    struct DiaPedido: Sendable
+    {
+        fileprivate let estaba: String?
+        fileprivate let antes: [String: Razon]
+    }
+
     /// Cambia el respaldo por uno de los de antes: el que eligió la persona, o el primero. No se borra ninguno, y el que vuelve a su lugar tampoco se irá solo hasta
-    /// que llegue a la app, aunque AleStore se cierre antes. Devuelve si había con cuál cambiarlo: entonces, volver a hacerlo, `desistiendo`, los deja como estaban.
+    /// que llegue a la app, aunque AleStore se cierre antes. Si no había con cuál cambiarlo, no devuelve nada: no hay de qué desistir.
     @discardableResult
-    static func intercambiar(_ respaldos: URL, app: String, con cual: URL? = nil, desistiendo: Bool = false, disco: Disco = .deVerdad) throws -> Bool
+    static func intercambiar(_ respaldos: URL, app: String, con cual: URL? = nil, disco: Disco = .deVerdad) throws -> DiaPedido?
     {
         // al recuperar, el que esperaba detrás puede pasar a ser el primero: el elegido se busca por sus señas, no por su nombre
         let señas = cual.map { Self.seña($0) ?? "" }
         Self.recuperar(respaldos, app: app, disco: disco)
-        let (suyo, bak, cambiando) = (Self.lugar(respaldos, app), Self.lugarDelDeAntes(respaldos, app), Self.cambiando(respaldos, app))
+        let suyo = Self.lugar(respaldos, app)
         guard let elegido = Self.losDeAntes(respaldos, app).first(where: { señas == nil || Self.seña($0) == señas }) else { throw Falla(motivo: .noHay) }
         // antes de moverlos, por si se corta justo después. Si no se dejan mover, queda apuntado lo de antes
-        let conservados = Self.conservados(respaldos, app)
-        if !desistiendo
-        {
-            Self.conservarAlSalir(suyo, respaldos, app)
-            // si lo pone AleStore nadie eligió ese día, a no ser que ya lo hubiera pedido o traído antes y siga sin volver
-            let antes = conservados[Self.seña(elegido) ?? ""]
-            Self.conservar(elegido, cual != nil ? .elegido : antes == .elegido || antes == .traido ? antes : .falta, respaldos, app)
-        }
-        var bien = false
-        defer { if !bien, !desistiendo { Self.apuntar(conservados, respaldos, app) } }
+        let pedido = DiaPedido(estaba: Self.seña(suyo), antes: Self.conservados(respaldos, app))
+        Self.conservarAlSalir(suyo, respaldos, app)
+        // si lo pone AleStore nadie eligió ese día, a no ser que ya lo hubiera pedido o traído antes y siga sin volver
+        let antes = pedido.antes[Self.seña(elegido) ?? ""]
+        Self.conservar(elegido, cual != nil ? .elegido : antes == .elegido || antes == .traido ? antes : .falta, respaldos, app)
+        do { return try Self.cambiarDeLugar(elegido, respaldos, app, disco) ? pedido : nil } catch { Self.apuntar(pedido.antes, respaldos, app); throw error }
+    }
+
+    /// No se restauró: cada uno vuelve a su sitio y a lo que se apuntaba de él. Si lo pedido ya había llegado a la app, lo apuntado se queda: lo que ella tenía
+    /// antes solo está en el otro.
+    static func desistir(_ pedido: DiaPedido, _ respaldos: URL, app: String, disco: Disco = .deVerdad) throws
+    {
+        Self.recuperar(respaldos, app: app, disco: disco)
+        let (suyo, bak) = (Self.lugar(respaldos, app), Self.lugarDelDeAntes(respaldos, app))
+        guard let otro = Self.losDeAntes(respaldos, app).first(where: { Self.seña($0) == pedido.estaba }) else { return }
+        let sinVolver = Self.porQueSeConserva(suyo, respaldos, app) == .elegido
+        try Self.cambiarDeLugar(otro, respaldos, app, disco)
+        if sinVolver { for x in [suyo, bak] { Self.conservar(x, Self.seña(x).flatMap { pedido.antes[$0] }, respaldos, app) } }
+    }
+
+    /// Pone en su lugar uno de los de antes, y el que estaba pasa a ser el primero de ellos. Dice si había alguno.
+    @discardableResult
+    private static func cambiarDeLugar(_ elegido: URL, _ respaldos: URL, _ app: String, _ disco: Disco) throws -> Bool
+    {
+        let (suyo, bak, cambiando) = (Self.lugar(respaldos, app), Self.lugarDelDeAntes(respaldos, app), Self.cambiando(respaldos, app))
         if elegido.lastPathComponent != bak.lastPathComponent
         {
             // pasa a ser el primero, y el cambio es siempre con ese: un corte en medio solo los deja en otro orden
@@ -1797,11 +1822,10 @@ extension Respaldo
             try disco.mover(bak, aparte)
             do { try disco.mover(elegido, bak) } catch { try? disco.mover(aparte, bak); throw error }
         }
-        guard Self.existe(suyo) else { try disco.mover(bak, suyo); bien = true; return false }
+        guard Self.existe(suyo) else { try disco.mover(bak, suyo); return false }
         try disco.mover(suyo, cambiando)
         do { try disco.mover(bak, suyo) } catch { try? disco.mover(cambiando, suyo); throw error }
         do { try disco.mover(cambiando, bak) } catch { try? disco.mover(suyo, bak); try? disco.mover(cambiando, suyo); throw error }
-        bien = true
         return true
     }
 }

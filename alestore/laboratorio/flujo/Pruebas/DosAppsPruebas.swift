@@ -57,6 +57,8 @@ import Testing
         var exportados: [String: [URL]] = [:]
         /// Los días que pidió la persona y todavía no han vuelto, con lo que trae cada uno.
         var pedidos: [String: [[String: String]]] = [:]
+        /// Los que trajo de fuera y todavía no han vuelto: también tienen que seguir enteros.
+        var traidos: [String: [[String: String]]] = [:]
         /// Lo que tenía una app cada vez que se desactivó, mientras no vuelva a ella. Eso no se puede ir ni con su permiso.
         var ultimo: [String: [Set<Int>]] = [:]
         /// Por qué puede tener una app respaldos de antes: cada motivo deja uno, como mucho. De los que se guardan por si acaso, uno por cada archivo que hizo dudar.
@@ -254,10 +256,10 @@ import Testing
                     self.aMedias.remove(app)
                     let suyos = self.lee(self.datos(app).appendingPathComponent("Documents/x"))
                     self.ultimo[app]?.removeAll { $0.isSubset(of: suyos) }
-                    if let i = self.pedidos[app]?.firstIndex(of: trae)
+                    if self.pedidos[app]?.contains(trae) == true || self.traidos[app]?.contains(trae) == true
                     {
                         // ya volvió: cada cosa de ese día está en la app o sigue en un respaldo suyo
-                        self.pedidos[app]!.remove(at: i)
+                        for lista in [\Casa.pedidos, \Casa.traidos] { self[keyPath: lista][app]?.removeAll { $0 == trae } }
                         var hoy = ["App/x": self.texto(self.datos(app).appendingPathComponent("Documents/x"))]
                         for r in e.raices where !r.ruta.hasPrefix("App/") { for x in Self.archivos { hoy[GruposDeRespaldo.sinEquipo(r.ruta) + "/" + x] = self.texto(r.carpeta.appendingPathComponent(x)) } }
                         let guardados = self.respaldos(de: app).map(self.contenido)
@@ -294,7 +296,7 @@ import Testing
         /// Lo escrito que ya no está ni hoy ni en ningún respaldo, y lo que le falte a un día que la persona pidió.
         func perdido() -> [String: [Int]]
         {
-            for (app, dias) in self.pedidos
+            for (app, dias) in self.pedidos.merging(self.traidos, uniquingKeysWith: +)
             {
                 let guardados = self.respaldos(de: app).map(self.contenido)
                 self.faltaDeUnDia += dias.filter { !guardados.contains($0) }.map { "\(app): el día entero, \($0)" }
@@ -364,8 +366,13 @@ import Testing
                 try self.fm.copyItem(at: self.respaldos.appendingPathComponent(app), to: fuera)
                 self.exportados[app, default: []].append(fuera)
                 return "exporta \(corto)"
-            case 17 where seUsa && self.exportados[app] != nil:
+            case 17 where (seUsa || !puesta) && self.exportados[app] != nil:
+                let suyo = Respaldo.lugar(self.respaldos, app), habia = self.contenido(suyo)
+                let esLoUltimo = self.texto(self.respaldos.appendingPathComponent(".sin-devolver." + app)).map { $0 == Respaldo.seña(suyo) } == true
                 _ = try Respaldo.importar(self.exportados[app]!.randomElement(using: &azar)!, app: app, en: self.respaldos)
+                // si cambia uno traído por otro, ya dijo que no era ese, a no ser que fuera lo último que queda de la app
+                if !esLoUltimo { self.traidos[app]?.removeAll { $0 == habia } }
+                self.traidos[app, default: []].append(self.contenido(suyo))
                 // el de antes se va con lo que tenía de la app, y eso se dice. Lo de un grupo, si es lo único que queda, no; ni lo último de una app que se desactivó
                 self.escrito[app]?.formIntersection(self.guardado(de: app).union(self.lee(self.datos(app).appendingPathComponent("Documents/x"))).union((self.ultimo[app] ?? []).joined()))
                 // el que había, y una copia más de algo que quizá ya estaba
@@ -377,7 +384,7 @@ import Testing
                 guard let cual = Respaldo.deAntes(self.respaldos, app: app).map(\.sitio).randomElement(using: &azar) else { return nil }
                 let suyo = self.contenido(cual)
                 if self.pedidos[app]?.contains(suyo) != true { self.pedidos[app, default: []].append(suyo) }
-                let seCambio = try Respaldo.intercambiar(self.respaldos, app: app, con: cual)
+                let pedido = try Respaldo.intercambiar(self.respaldos, app: app, con: cual)
                 self.motivo(app)
                 self.todoNormal = false
                 // AleStore se puede cerrar antes de devolverlo
@@ -389,7 +396,7 @@ import Testing
                     // dijo que no: cada uno vuelve a su sitio, y ese día ya no está pedido
                     self.pedidos[app]!.removeAll { $0 == suyo }
                     if !puesta { try self.quita(app) }
-                    if seCambio { try Respaldo.intercambiar(self.respaldos, app: app, desistiendo: true) }
+                    if let pedido { try Respaldo.desistir(pedido, self.respaldos, app: app); self.motivos[app]! -= 1 }
                 }
                 return "vuelve uno de antes de \(corto)\(puesta ? "" : ", que no estaba"): \(fin)"
             case 19 where Int.random(in: 0 ... 4, using: &azar) == 0:

@@ -388,7 +388,7 @@ extension Firma
     /// El orden importa. Primero, lo que ya lleva la app instalada: cambiarle el nombre al renovar la dejaría sin abrir, y al actualizar, sin los datos que
     /// comparte con su widget. Después, el nombre original si ya está en la cuenta. Y si no, el sufijo. Registrar el original solo se intenta si la persona
     /// dijo que la app es suya (`quiereOriginal`): hacerlo con la de otro le quita el nombre a su autor. Si la app llegó firmada por otra cuenta (`origen`),
-    /// el sufijo de esa cuenta no es parte del nombre: se cambia, no se encadena. `otros`: los demás grupos que pide la misma parte.
+    /// el sufijo de esa cuenta no es parte del nombre: se cambia, no se encadena. `otros`: los demás grupos que pide la misma parte, y los de las otras si este no lo tenía.
     static func nombreDeGrupo(_ pedido: String, equipo: String, origen: String = "", instalados: [String], registrados: [String], renueva: Bool, quiereOriginal: Bool = false, propio: Bool = false, otros: [String] = []) -> NombreDeGrupo
     {
         let sufijo = "." + equipo
@@ -403,9 +403,10 @@ extension Firma
             let quedan = instalados.filter { $0.lowercased() != nombre.lowercased() }
             return quedan.first { Self.sinSufijo($0, equipo) == nombre } ?? quedan.first { Self.sinSufijo($0, equipo).lowercased() == nombre.lowercased() }
         }.first
-        // la versión nueva puede venir de otro sitio, con el equipo de un tercero detrás: sigue siendo el que ya tiene, si no puede ser otro de sus grupos
+        // la versión nueva puede venir de otro sitio, con el equipo de un tercero detrás, o la que lo traía puede ser la que ya está puesta: sigue siendo el que ya
+        // tiene, si no puede ser otro de sus grupos
         let pelado = Self.sinNingunEquipo(base)
-        if suyo == nil, pelado != base, !otros.contains(where: { $0 != pedido && Self.sinNingunEquipo($0) == pelado })
+        if suyo == nil, !otros.contains(where: { $0 != pedido && Self.sinNingunEquipo($0) == pelado })
         {
             suyo = instalados.first { Self.sinNingunEquipo($0) == pelado }
         }

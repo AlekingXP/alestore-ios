@@ -215,6 +215,10 @@ enum AppsApuntadas
     /// Lo que anuncia el iPhone de mentira.
     static func enSuLugar(_ id: String) -> Puesto { Mundo.actual.telefono.apps[id] == nil ? .nadie : Mundo.actual.telefono.esElAyudante(id) ? .elAyudante : .laApp }
     static func estaPuesta(_ id: String) async -> Bool { Mundo.actual.instaladas.contains { $0.resignedBundleIdentifier == id && ($0.isActive || $0.isOnDevice) } }
+    static func puestas(como id: String) async -> [(id: String, cuenta: String?)]
+    {
+        return Mundo.actual.instaladas.filter { ($0.customBundleIdentifier ?? $0.bundleIdentifier) == id || $0.resignedBundleIdentifier == id }.filter { $0.isActive || $0.isOnDevice }.map { ($0.resignedBundleIdentifier, $0.team?.identifier) }
+    }
 }
 public class LoggedError: NSManagedObject { public enum Operation: String { case install, update, refresh, activate, deactivate, backup, restore, sideload, signIn, resign, remove, unknown } }
 

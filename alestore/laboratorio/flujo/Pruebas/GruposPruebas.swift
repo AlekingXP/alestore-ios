@@ -157,6 +157,36 @@ import Testing
         #expect(Set(m.telefono.grupos(self.id)[0]) == [self.conSufijo, self.suyo + ".PRODUCTION.ABCDE12345"] && m.telefono.leen(self.id) == [7])
     }
     
+    /// Al revés: la que está puesta venía de un tercero, con su equipo detrás del grupo, y la siguiente es la limpia de su autor. También es el mismo. Si no, no se
+    /// podía actualizar nunca: el nombre nuevo sería otra carpeta, y la firma se detenía cada vez.
+    @Test func laLimpiaDeSuAutorDespuesDeLaDeUnTercero() async throws
+    {
+        let m = try Mundo(), deTercero = self.suyo + ".ZZZZZ99999"
+        try await m.hacer(.install(self.app(m, [deTercero], equipo: "YYYYY88888")))
+        #expect(m.telefono.grupos(self.id) == [[deTercero + ".ABCDE12345"], [deTercero + ".ABCDE12345"]])
+        try m.telefono.escribir(7, desde: self.id)
+        for pide in [self.suyo, deTercero, self.suyo]
+        {
+            try await m.hacer(.update(self.app(m, [pide], equipo: "YYYYY88888")))
+            #expect(m.telefono.leen(self.id) == [7] && m.telefono.grupos(self.id) == [[deTercero + ".ABCDE12345"], [deTercero + ".ABCDE12345"]], "\(pide)")
+        }
+        // también si solo la app lo pide limpio: las dos partes lo tenían, y lo siguen compartiendo
+        try await m.hacer(.update(self.app(m, [self.suyo], widget: [deTercero], equipo: "YYYYY88888")))
+        #expect(m.telefono.leen(self.id) == [7] && m.telefono.grupos(self.id) == [[deTercero + ".ABCDE12345"], [deTercero + ".ABCDE12345"]])
+        // si pide los dos, son dos: el suyo no se queda con la carpeta del otro
+        try await m.hacer(.update(self.app(m, [self.suyo, deTercero], equipo: "YYYYY88888")))
+        #expect(Set(m.telefono.grupos(self.id)[0]) == [deTercero + ".ABCDE12345", self.conSufijo])
+    }
+    
+    /// El widget tiene un grupo que termina como si llevara un equipo detrás. La app pide por primera vez uno que se llama como su principio: son dos, y no comparten.
+    @Test func unGrupoNuevoDeLaAppNoEsElQueYaTeniaElWidget() async throws
+    {
+        let m = try Mundo(), (otro, delWidget) = ("group.com.ejemplo.otro", self.suyo + ".WIDGETDATA")
+        try await m.hacer(.install(self.app(m, [otro], widget: [otro, delWidget])))
+        try await m.hacer(.update(self.app(m, [otro, self.suyo], widget: [otro, delWidget])))
+        #expect(m.telefono.grupos(self.id) == [[self.conSufijo, otro + ".ABCDE12345"], [delWidget + ".ABCDE12345", otro + ".ABCDE12345"]])
+    }
+    
     /// Una app propia que llegó firmada por otra cuenta: su nombre original es el de antes de ese sufijo. Se pregunta, y si se acepta, sigue pudiéndose firmar.
     @Test func elNombreOriginalDespuesDeInstalada() async throws
     {
@@ -353,6 +383,34 @@ import Testing
         try m.telefono.abrir(self.id)
     }
     
+    /// La app dice que no a una capacidad que su widget sí pide. Lo que se pide para los dos es que sí: si no, se preguntaba si perder algo que Apple da.
+    @Test func conUnSoloPerfilElNoDeLaAppNoTapaElSiDelWidget() async throws
+    {
+        let m = try Mundo(), salud = "com.apple.developer.healthkit"
+        m.unSoloPerfil = true
+        try await m.hacer(.install(m.app("com.ejemplo.d", [salud: false], [".widget": [salud: true]])))
+        #expect(m.telefono.apps[self.id]?[1].permisos[salud] as? Bool == true && !m.preguntas.contains { $0.hasPrefix("pierde:") })
+    }
+    
+    /// Con un solo perfil para todo, el widget vive del de la app. Si al renovar el nuevo ya no le sirve, se dice: antes salía bien, y dejaba de abrir al vencer el viejo.
+    @Test func conUnSoloPerfilRenovarMiraTambienElWidget() async throws
+    {
+        let m = try Mundo(), salud = "com.apple.developer.healthkit"
+        m.unSoloPerfil = true
+        try await m.hacer(.install(m.app("com.ejemplo.d", [Firma.grupos: [self.suyo]], [".widget": [Firma.grupos: [self.suyo, "group.com.ejemplo.widget"], salud: true]])))
+        let app = m.instaladas[0], vence = app.expirationDate
+        for (calla, grupos) in [(["HK421J6T7P"], []), ([], ["group.com.ejemplo.widget.ABCDE12345"])] as [(Set<String>, Set<String>)]
+        {
+            (m.portal.calla, m.portal.callaGrupos) = (calla, grupos)
+            #expect(await self.codigo(m, .refresh(app)) == "PROFILE-008" && app.expirationDate == vence, "\(calla) \(grupos)")
+            #expect(Firma.informes.intentos.uno(self.id)?.hallazgos.contains { $0.codigo == "PROFILE-008" && $0.detalle.contains(" en \(self.id).widget") } == true)
+            try m.telefono.abrir(self.id)
+        }
+        (m.portal.calla, m.portal.callaGrupos) = ([], [])
+        try await m.hacer(.refresh(app))
+        try m.telefono.abrir(self.id)
+    }
+    
     /// Un corte de un momento mientras Apple activa una capacidad no es que Apple diga que no: si se tomara por eso, la app entraría sin ella.
     @Test func unCorteDeUnMomentoNoEsUnaNegativa() async throws
     {
@@ -391,6 +449,36 @@ import Testing
         m.cuenta = Mundo.gratuita
         try await m.hacer(.resign(app))
         #expect(!m.preguntas.contains { $0.hasPrefix("otra cuenta:") })
+    }
+    
+    /// Actualizarla o instalarla otra vez, con otra cuenta, hace lo mismo que volver a firmarla. Y si la persona le había puesto un identificador, AleStore tomaba la
+    /// nueva por la de antes: la primera seguía en el teléfono y desaparecía de la lista.
+    @Test(arguments: [nil, "com.mia.sola"] as [String?]) func actualizarConOtraCuentaTambienSePregunta(propio: String?) async throws
+    {
+        let m = try Mundo(), id = (propio ?? "com.ejemplo.d") + ".ABCDE12345"
+        try await m.hacer(.install(self.app(m, [self.suyo]), customBundleIdentifier: propio))
+        try m.telefono.escribir(4, desde: id)
+        m.cuenta = Mundo.otra
+        for op in [AppOperation.update(try self.app(m, [self.suyo]), customBundleIdentifier: propio), .install(try self.app(m, [self.suyo]), customBundleIdentifier: propio)]
+        {
+            for (dice, espera) in [(nil, "ACCOUNT-003"), (false, "Cancellation")] as [(Bool?, String)]
+            {
+                m.acepta = dice
+                #expect(await self.codigo(m, op)?.contains(espera) == true && m.portal.ids(Mundo.otra.equipo).isEmpty && m.telefono.apps.count == 1, "\(espera)")
+            }
+        }
+        m.acepta = true
+        try await m.hacer(.update(self.app(m, [self.suyo]), customBundleIdentifier: propio))
+        // son dos, en el teléfono y en la lista, y la de siempre sigue con lo suyo
+        #expect(Set(m.telefono.apps.keys) == Set(m.instaladas.map(\.resignedBundleIdentifier)) && m.instaladas.count == 2 && m.telefono.leen(id) == [4])
+        m.olvidarPreguntas()
+        for cuenta in [Mundo.otra, Mundo.gratuita]
+        {
+            // cada una se actualiza ya con la suya, sin preguntar
+            m.cuenta = cuenta
+            try await m.hacer(.update(self.app(m, [self.suyo]), customBundleIdentifier: propio))
+        }
+        #expect(!m.preguntas.contains { $0.hasPrefix("otra cuenta:") } && m.instaladas.count == 2 && m.telefono.leen(id) == [4])
     }
     
     // MARK: El de AleStore no es de nadie más

@@ -17,6 +17,17 @@ enum AppsApuntadas
             InstalledApp.first(satisfying: NSPredicate(format: "%K == %@", #keyPath(InstalledApp.resignedBundleIdentifier), id), in: db).map { $0.isActive || $0.isOnDevice } ?? false
         }
     }
+    
+    /// Las que están puestas y se firmaron para llamarse así: por su identificador de siempre, o por el que les puso la persona. Con cada cuenta queda una distinta.
+    static func puestas(como id: String) async -> [(id: String, cuenta: String?)]
+    {
+        await DatabaseManager.shared.persistentContainer.performBackgroundTask { db in
+            InstalledApp.all(in: db).filter { x in
+                let suyo = x.customBundleIdentifier.flatMap { $0.isEmpty ? nil : $0 } ?? x.bundleIdentifier
+                return (suyo == id || x.resignedBundleIdentifier == id) && (x.isActive || x.isOnDevice)
+            }.map { ($0.resignedBundleIdentifier, $0.team?.identifier) }
+        }
+    }
 }
 
 extension AppsApuntadas

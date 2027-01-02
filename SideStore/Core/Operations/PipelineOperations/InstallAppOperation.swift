@@ -230,12 +230,9 @@ final class InstallAppOperation: BasePipelineOperation<InstallAppOperationContex
             throw OperationError.invalidParameters("InstallAppOperation: context.appBundleFingerprint is nil. CacheAppOperation must guarantee a fingerprint reference.")
         }
         
-        let target = self.context.targetBundleIdentifier
-        let predicate = NSPredicate(
-            format: "(%K == %@) OR (%K == %@)",
-            #keyPath(InstalledApp.customBundleIdentifier), target,
-            #keyPath(InstalledApp.resignedBundleIdentifier), resignedAppBundle.bundleIdentifier
-        )
+        // solo por el identificador con que quedó firmada, que es el que distingue iOS. Por el que le puso la persona aparecía también la que firmó otra cuenta: esa
+        // sigue en el teléfono, y perdía su ficha
+        let predicate = NSPredicate(format: "%K == %@", #keyPath(InstalledApp.resignedBundleIdentifier), resignedAppBundle.bundleIdentifier)
         let customCertSerial = self.context.overrideSigningCertificate?.serialNumber
         let installedApp = try InstalledApp.first(
                                 satisfying: predicate,

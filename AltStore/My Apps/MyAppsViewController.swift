@@ -1882,13 +1882,13 @@ private extension MyAppsViewController
             alertController.addAction(.cancel)
             alertController.addAction(UIAlertAction(title: NSLocalizedString("Restore Backup", comment: ""), style: .destructive, handler: { (action) in
                 let resignedID = installedApp.resignedBundleIdentifier
-                let wasSwapped: Bool
+                let swapped: Respaldo.DiaPedido?
                 do
                 {
-                    wasSwapped = try previous.map { previous in
+                    swapped = try previous.flatMap { previous in
                         guard let backups = FileManager.default.appBackupsDirectory else { throw OperationError.missingAppGroup(name: Bundle.baseAltStoreAppGroupID) }
                         return try Respaldo.intercambiar(backups, app: resignedID, con: previous.url)
-                    } ?? false
+                    }
                 }
                 catch
                 {
@@ -1907,9 +1907,9 @@ private extension MyAppsViewController
                     {
                         debugLog("Failed to restore app: \(error)")
                         // no se restauró: cada respaldo vuelve a su sitio. Si se quedó a medias, no: el que se estaba devolviendo es el que hay que terminar
-                        if wasSwapped, UserDefaults.standard.ayudantesPuestos[resignedID] == nil, let backups = FileManager.default.appBackupsDirectory
+                        if let swapped, UserDefaults.standard.ayudantesPuestos[resignedID] == nil, let backups = FileManager.default.appBackupsDirectory
                         {
-                            try? Respaldo.intercambiar(backups, app: resignedID, desistiendo: true)
+                            try? Respaldo.desistir(swapped, backups, app: resignedID)
                         }
 
                         DispatchQueue.main.async {

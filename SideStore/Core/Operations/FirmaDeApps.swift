@@ -360,10 +360,18 @@ extension InstallAppOperationContext
     /// El perfil que la persona puso a mano no pasa por el portal. Antes de renovar con él, lo mismo que con los de Apple: que sirva para lo instalado.
     func revisarRenovacion(conElPuesto perfil: ALTProvisioningProfile) async throws
     {
-        guard self.soloRenueva, let partes = await self.instalada()?.partes else { return }
+        guard self.soloRenueva, let app = await self.instalada()?.partes[0] else { return }
         guard perfil.expirationDate > Date() else { throw Firma.NoSePudo(codigo: "PROFILE-003", detalle: "Es el que se eligió para esta app: «\(perfil.name)».") }
         try await self.exigirQueSirvan([perfil])
-        for parte in partes
+        if let suyo = self.permisosInstalados(app: app, parte: app) { try self.revisarRenovacion(app: app, parte: app, instalado: suyo, perfil: perfil) }
+        try await self.revisarExtensiones(con: perfil)
+    }
+    
+    /// Con un solo perfil para todo, las extensiones viven del de la app: si el nuevo no les sirve, no las mira nadie más.
+    func revisarExtensiones(con perfil: ALTProvisioningProfile) async throws
+    {
+        guard self.soloRenueva, let partes = await self.instalada()?.partes else { return }
+        for parte in partes.dropFirst()
         {
             guard let instalado = self.permisosInstalados(app: partes[0], parte: parte) else { continue }
             try self.revisarRenovacion(app: partes[0], parte: parte, instalado: instalado, perfil: perfil)
@@ -406,7 +414,7 @@ extension InstallAppOperationContext
         else if !sobran.isEmpty
         {
             let que = sobran.map { $0 == Firma.grupos ? "App Groups (\(perdidos.joined(separator: ", ")))" : Firma.Contrato.capacidad(de: $0)?.nombre ?? $0 }
-            falla = Firma.NoSePudo(codigo: "PROFILE-008", detalle: "No autoriza \(que.joined(separator: ", ")).")
+            falla = Firma.NoSePudo(codigo: "PROFILE-008", detalle: "No autoriza \(que.joined(separator: ", "))\(parte == app ? "" : " en \(parte)").")
         }
         
         let hayInforme = Firma.anotar(en: app) { x in
@@ -543,11 +551,18 @@ extension InstallAppOperationContext
         return h.clave == Firma.grupos ? (x.grupos ?? []).filter { $0.parte == h.parte && $0.enLaFirma != true && h.detalle.contains($0.pedido) }.map(\.pedido) : []
     }
     
-    /// Volver a firmar una app con otra cuenta no cambia la que hay: pone otra al lado, sin sus datos. Se pregunta antes de gastar un identificador en ella.
+    /// Firmar con otra cuenta una app que ya está puesta no cambia la que hay: pone otra al lado, sin sus datos. Se pregunta antes de gastar un identificador en
+    /// ella, al volver a firmarla y también al instalarla o actualizarla.
     func avisarSiEsOtraCuenta(equipo: String, appName: String) async throws
     {
-        guard !self.soloRenueva, !self.llevaAyudante, !self.pipelineSteps.contains(where: { $0.step == .downloadApp }), let x = await self.instalada(),
-              x.nombres.contains(self.targetBundleIdentifier), let quien = self.equipo(de: x.partes[0]) ?? x.cuenta, !quien.isEmpty, quien != equipo else { return }
+        guard !self.soloRenueva, !self.llevaAyudante else { return }
+        let id = self.targetBundleIdentifier
+        var puestas: [(id: String, cuenta: String?)] = []
+        if let x = await self.instalada() { if x.nombres.contains(id) { puestas = [(x.partes[0], x.cuenta)] } }
+        else { puestas = await AppsApuntadas.puestas(como: id) }
+        let equipos = puestas.compactMap { self.equipo(de: $0.id) ?? $0.cuenta }.filter { !$0.isEmpty }
+        // si hay una de esta cuenta, es esa la que se cambia
+        guard let quien = equipos.first, !equipos.contains(equipo) else { return }
         guard let acepta = await self.handler.signingHandler.separateApp(appName: appName) else
         {
             throw Firma.NoSePudo(codigo: "ACCOUNT-003", detalle: "La firmó el equipo \(quien), y la cuenta que está dentro es del \(equipo): quedaría otra app al lado, sin los datos de esta.")
