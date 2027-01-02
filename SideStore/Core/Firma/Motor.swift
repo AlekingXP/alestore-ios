@@ -175,12 +175,21 @@ extension Firma
             filas += c.filas
             hallazgos += c.hallazgos
         }
+        // el iPhone no la instalaría: se sabe antes de gastar la firma, con los identificadores que ya llevan el equipo
+        if let x = Self.repetidos(Self.identificadores(de: e.carpeta, infos)).first { throw NoSePudo(codigo: "IPA-018", detalle: x.porque) }
         hallazgos += Self.gruposRotos(filas, permisos, sinSaber: e.sinDeclarar)
         if let g = e.imprescindible, !(permisos[""]?[Self.grupos]?.textos ?? []).contains(where: { $0.hasPrefix(g) })
         {
             throw NoSePudo(codigo: "GROUP-002", detalle: "Sin «\(g)» en su firma, la app no abriría.")
         }
         return Plan(filas: filas, hallazgos: hallazgos, permisos: permisos, infos: infos)
+    }
+    
+    /// Con qué identificador queda la app, cada extensión y cada biblioteca, por su carpeta.
+    private static func identificadores(de carpeta: URL, _ infos: [String: Data]) -> [(ruta: String, id: String)]
+    {
+        let bibliotecas = Self.contenido(de: carpeta).carpetas.filter { $0.tipo == "framework" }.compactMap { ruta in Self.leer(carpeta, ruta + "/Info.plist").map { (ruta, $0) } }
+        return (infos.map { ($0.key, $0.value) } + bibliotecas).compactMap { ruta, info in Valor.diccionario(plist: info)?["CFBundleIdentifier"]?.comoTexto.map { (ruta, $0) } }
     }
     
     /// Deja en cada parte su perfil y, en su Info.plist, el nombre de sus grupos. Es lo que va antes de firmar, firme quien firme.
@@ -364,10 +373,26 @@ extension Firma
             let hay = access(carpeta.path + "/" + programa, F_OK) == 0
             rotas.append(Hallazgo(ruta.isEmpty && !hay ? "IPA-001" : "IPA-006", parte: ruta, detalle: "\(programa): \(x.porque ?? (hay ? "no es un programa de iPhone" : "no está"))."))
         }
+        // una carpeta con su Info.plist y el programa que nombra también es un paquete, se llame como se llame: la revisión y el iPhone miran que lo selle
+        let conInfo = Set(archivos.filter { $0.hasSuffix("/Info.plist") }.map(\.carpeta))
+        var nombrado: [String: String] = [:]
+        func esDeSuCarpeta(_ ruta: String) -> Bool
+        {
+            let suya = ruta.carpeta
+            guard conInfo.contains(suya) else { return false }
+            if nombrado[suya] == nil
+            {
+                let info = Self.leer(carpeta, suya + "/Info.plist").flatMap(Valor.diccionario(plist:))
+                // sin decir cuál, el que se llama como su carpeta, si su nombre tiene final: así lo busca la tienda
+                nombrado[suya] = info.map { $0["CFBundleExecutable"]?.comoTexto ?? (suya.tipo.isEmpty ? "" : suya.sinTipo) } ?? ""
+            }
+            return nombrado[suya] == ruta.nombre
+        }
         for ruta in archivos where !conPaquete.contains(ruta)
         {
             let x = mirar(ruta)
-            if let porque = x.porque { rotas.append(Hallazgo("IPA-006", parte: ruta, detalle: "\(ruta): \(porque).")) } else if x.esUno { salen.append(Pieza(ruta: ruta, programa: ruta, esPaquete: false)) }
+            if let porque = x.porque { rotas.append(Hallazgo("IPA-006", parte: ruta, detalle: "\(ruta): \(porque).")) }
+            else if x.esUno { let suyo = esDeSuCarpeta(ruta); salen.append(Pieza(ruta: suyo ? ruta.carpeta : ruta, programa: ruta, esPaquete: suyo)) }
         }
         let hondo = { (p: Pieza) in p.ruta.isEmpty ? -1 : p.ruta.utf8.filter { $0 == UInt8(ascii: "/") }.count }
         return (salen.sorted { (hondo($1), $0.ruta) < (hondo($0), $1.ruta) }, rotas)
@@ -418,7 +443,7 @@ extension Firma
                 recursos = lista
             }
             let suyos = p.esPaquete ? permisos[p.ruta] ?? [:] : [:]
-            let firmado = try MachOSigner(binaryData: Data(contentsOf: programa, options: .mappedIfSafe), bundleIdentifier: id, teamIdentifier: equipo, entitlementsXML: suyos.isEmpty ? nil : Valor.xml(suyos),
+            let firmado = try MachOSigner(binaryData: Programa.conLoDeDetras(Data(contentsOf: programa, options: .mappedIfSafe)), bundleIdentifier: id, teamIdentifier: equipo, entitlementsXML: suyos.isEmpty ? nil : Valor.xml(suyos),
                                           infoPlistData: info, codeResourcesData: recursos, cmsSigner: firmante).sign()
             try firmado.write(to: programa, options: .atomic)
             try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: programa.path)

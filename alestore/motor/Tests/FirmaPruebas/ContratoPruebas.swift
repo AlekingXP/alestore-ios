@@ -180,3 +180,55 @@ private func losQueUsaLaApp() throws -> Set<String>
     #expect(Firma.Clasificacion.allCases.map(\.rawValue) == Firma.Contrato.clasificaciones.map(\.id))
     #expect(Firma.Resumen.allCases.map(\.rawValue) == Firma.Contrato.estados.map(\.id))
 }
+
+/// ZIP pequeños, buenos y malos (los arma contrato/paquetes.py, en la tienda). A cada uno se le da el mismo código en la tienda y en la app.
+@Test func losPaquetesBuenosYLosMalos() throws
+{
+    for c in cada("paquetes")
+    {
+        let t = try Taller(); defer { t.limpiar() }
+        let (ipa, abierta) = (t.sitio.appendingPathComponent("a.ipa"), t.sitio.appendingPathComponent("a"))
+        try #require(Data(base64Encoded: c["zip"]!.comoTexto!)).write(to: ipa)
+        var sale: String?
+        do
+        {
+            // lo mismo que hace `Firma.abrir`: primero el paquete sin abrirlo, y después cada lista que trae
+            let suya = try Firma.Paquete.revisar(ipa).app
+            #expect(try Taller.corre(["unzip", "-qq", ipa.path, "-d", abierta.path]).bien)
+            try Firma.revisarListas(de: abierta.appendingPathComponent(suya))
+            #expect(Firma.leer(abierta, suya + "/Info.plist").flatMap(Firma.Valor.diccionario(plist:))?["CFBundleIdentifier"] == .texto("com.x.app"))
+        }
+        catch let x as Firma.NoSePudo { sale = x.codigo }
+        #expect(sale == c["ref"]?.comoTexto, Comment(rawValue: c["que"]!.comoTexto!))
+    }
+}
+
+/// Una biblioteca que se llama como la app, o dos extensiones iguales: ningún iPhone la instala.
+@Test func dosPiezasQueSeLlamanIgual()
+{
+    for c in cada("repetidos")
+    {
+        let piezas = c["piezas"]!.elementos.map { (ruta: $0.elementos[0].comoTexto!, id: $0.elementos[1].comoTexto!) }
+        #expect(Firma.repetidos(piezas).map(\.ruta) == c["espera"]!.textos!, Comment(rawValue: c["que"]!.comoTexto!))
+    }
+}
+
+/// Programas con una firma armada a mano (contrato/firmas.py), cada uno con una sola trampa. Los dos motores tienen que verla, y decir lo mismo de ella.
+@Test func lasFirmasArmadasAMano() throws
+{
+    for c in cada("firmas")
+    {
+        let que = Comment(rawValue: c["que"]!.comoTexto!), espera = c["espera"]!
+        let t = try Taller(); defer { t.limpiar() }
+        guard case .entero(let mide)? = c["mide"] else { Issue.record(que); continue }
+        var b = try #require(Data(base64Encoded: c["programa"]!.comoTexto!))
+        b.append(Data(count: Int(mide) - b.count))
+        try b.write(to: t.sitio.appendingPathComponent("App"))
+        try Data(c["info"]!.comoTexto!.utf8).write(to: t.sitio.appendingPathComponent("Info.plist"))
+        
+        let p = try #require(Firma.fichas(de: t.sitio, comprobar: true).partes.first { $0.ruta == "App" }), f = try #require(p.firma, que)
+        #expect(p.firmado && f.alterado == espera["alterado"]?.comoTexto && p.recursos == espera["recursos"]!.textos!, "\(c["que"]!.comoTexto!): \(f.alterado ?? "bien"), \(p.recursos)")
+        // de una que ni se puede leer no se dice nada más
+        if !f.cdhash.isEmpty { #expect(f.derIgual == espera["der_igual"]!.si && f.casillasRotas.isEmpty, que) }
+    }
+}

@@ -284,12 +284,14 @@ extension Firma
             (x.revisiones, x.estado) = (revisiones, estado)
             return x
         }
+        let repetidos = Self.repetidos(fichas.partes.filter { ["app", "extension", "app_anidada", "biblioteca"].contains($0.tipo) }.map { ($0.paquete, $0.identificador ?? "") })
         let salen = fichas.partes.map { p -> Parte in
             var revisiones: [Revision] = []
             func anota(_ que: String, _ bien: Bool, grave: Bool = true, _ detalle: String) { revisiones.append(Revision(que: que, bien: bien, grave: grave, detalle: bien ? "" : detalle)) }
             
             let firmada = p.firma?.local == false && p.huella != nil
-            anota("firma", firmada, p.firmado ? "Lleva una firma local, sin certificado." : p.arquitecturas.isEmpty ? "Su programa falta o está dañado." : "No lleva firma.")
+            let suya = p.firma?.local == true ? "Lleva una firma local, sin certificado." : "Su firma no se puede leer: \(p.firma?.alterado ?? "no trae su certificado")."
+            anota("firma", firmada, p.firmado ? suya : p.arquitecturas.isEmpty ? "Su programa falta o está dañado." : "No lleva firma.")
             if firmada, let f = p.firma
             {
                 let porque = f.alterado.map { "Su código no es el que se firmó: \($0)" }
@@ -311,6 +313,8 @@ extension Firma
                 }
             }
             
+            if p.tipo != "suelto", let x = repetidos.first(where: { $0.ruta == p.paquete }) { anota("identificador_propio", false, x.porque) }
+            
             let fallas = revisiones.filter { !$0.bien && $0.grave }
             if !fallas.isEmpty
             {
@@ -320,12 +324,33 @@ extension Firma
                 if que == ["certificado"], p.tipo != "app", app?.certificado?.vencido == true { return conRevisiones(p, revisiones, "falla") }
                 let suPerfil = p.perfil?.tipo == "empresa" ? "PROFILE-004" : p.perfil?.alterado != nil ? "PROFILE-005" : p.perfil?.vencido == true ? "PROFILE-003" : "VERIFY-005"
                 let codigo = que == ["certificado"] ? "CERT-001" : que == ["perfil"] ? suPerfil : !que.isDisjoint(with: ["perfil", "identidad", "prefijo_de_la_app"]) ? "VERIFY-005"
-                    : que == ["autorizados"] ? "ENT-003" : "VERIFY-004"
+                    : que == ["autorizados"] ? "ENT-003" : que == ["identificador_propio"] ? "IPA-018" : "VERIFY-004"
                 hallazgos.append(Hallazgo(codigo, parte: p.ruta, detalle: fallas.map(\.detalle).joined(separator: " ")))
             }
             return conRevisiones(p, revisiones, fallas.isEmpty ? "bien" : "falla")
         }
         return (salen, hallazgos, todas)
+    }
+    
+    /// Las piezas que se llaman igual que otra con la que el iPhone las confunde, y por qué: una biblioteca y la app o la extensión que la lleva, o dos extensiones.
+    /// Cada pieza va con su carpeta (la app es "") y el identificador con que queda.
+    static func repetidos(_ piezas: [(ruta: String, id: String)]) -> [(ruta: String, porque: String)]
+    {
+        let de = Dictionary(piezas.filter { !$0.id.isEmpty }.map { ($0.ruta, $0.id) }) { x, _ in x }, enOrden = Self.enOrden(Array(de.keys))
+        return enOrden.compactMap { ruta in
+            let id = de[ruta]!
+            if ruta.tipo == "framework", case let duena = Self.parteQueLaLleva(ruta), de[duena] == id { return (ruta, "\(ruta) se llama «\(id)», igual que \(duena.isEmpty ? "la app" : duena).") }
+            if ruta.tipo == "appex", let otra = enOrden.prefix(while: { $0 != ruta }).first(where: { $0.tipo == "appex" && de[$0] == id }) { return (ruta, "\(ruta) se llama «\(id)», igual que \(otra).") }
+            return nil
+        }
+    }
+    
+    /// La extensión o la app de dentro donde va una pieza. Vacío: la propia app.
+    private static func parteQueLaLleva(_ ruta: String) -> String
+    {
+        var c = ruta.carpeta
+        while !c.isEmpty, !["app", "appex"].contains(c.tipo) { c = c.carpeta }
+        return c
     }
     
     private static func revisarIdentidad(de p: Parte, _ f: Parte.Datos, idApp: String, conPerfilDeLaApp: Bool, anota: (String, Bool, Bool, String) -> Void)
@@ -450,6 +475,8 @@ extension Firma
     /// Lo que este motor escribe en un `Info.plist`: lo necesita para abrir la app y para saber si está instalada.
     static let editables: Set = ["CFBundleIdentifier", claveDeGrupos, "CFBundleURLTypes", "UTExportedTypeDeclarations", "BGTaskSchedulerPermittedIdentifiers", "NSExtension", "DTXcode", "DTXcodeBuild", "ALTCertificateID"]
     
+    private static func esDeCompilar(_ carpeta: URL, _ ruta: String) -> Bool { Self.leer(carpeta, ruta).map { Programa.esObjeto($0) || Programa.esParaCompilar($0) } ?? false }
+    
     /// Qué archivos cambió la firma, comparando la app original con la firmada. `libres`: claves de Info.plist que la persona pidió cambiar.
     /// `propios`: archivos que AleStore añade a propósito. `quitadas`: carpetas de extensiones que se quitaron.
     static func archivos(antes original: URL, despues firmada: URL, quitadas: [String] = [], libres: Set<String> = [], propios: Set<String> = [], avance: (Double) -> Void = { _ in }) -> Archivos
@@ -478,7 +505,8 @@ extension Firma
                 guard let iguales else { raro(x, "no se pudo leer"); continue }
                 if iguales { r.iguales += 1 }
                 else if deFirma(x) { r.deLaFirma += 1 }
-                else if Self.pareceUnPrograma(a), Self.pareceUnPrograma(b) { r.programasFirmados += 1 } // que su código sea el mismo se mira parte por parte
+                // que su código sea el mismo se mira parte por parte. Un .o y uno para compilar no son ninguna parte: nadie los firma, y no pueden cambiar
+                else if Self.pareceUnPrograma(a), Self.pareceUnPrograma(b), ![original, firmada].contains(where: { Self.esDeCompilar($0, x) }) { r.programasFirmados += 1 }
                 else if x == "Info.plist" || x.hasSuffix(".appex/Info.plist"), let da = Self.leer(original, x).flatMap(Valor.diccionario(plist:)), let db = Self.leer(firmada, x).flatMap(Valor.diccionario(plist:))
                 {
                     let claves = Set(da.keys).union(db.keys).filter { da[$0] != db[$0] }.sorted()

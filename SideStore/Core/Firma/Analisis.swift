@@ -64,6 +64,15 @@ extension Firma
     private static let enTodos: Set = ["arm64", "armv7", "accelerometer", "auto-focus-camera", "bluetooth-le", "camera-flash", "front-facing-camera", "gamekit", "gps", "gyroscope", "healthkit", "location-services", "magnetometer", "metal",
                                        "microphone", "opengles-1", "opengles-2", "opengles-3", "peer-peer", "sms", "still-camera", "telephony", "video-camera", "wifi"]
 
+    /// El sistema abre el Info.plist de la app y el de cada paquete de dentro sin mirar nada. Uno que se infla al abrirse cerraría AleStore.
+    static func revisarListas(de app: URL) throws
+    {
+        for x in Self.archivos(de: app) where x.nombre == "Info.plist" && Self.leer(app, x).map({ Valor.sana($0) }) == false
+        {
+            throw NoSePudo(codigo: "IPA-010", detalle: "\(x) no se puede abrir sin riesgo.")
+        }
+    }
+    
     /// Mira la app entera sin tocarla: solo lee sus listas y la cabecera de sus programas. `iOS`: el del aparato donde va, si se sabe.
     static func analizar(_ carpeta: URL, iOS: String? = nil) -> Analisis
     {
