@@ -149,11 +149,13 @@ final class BackupEngine: NSObject, Sendable {
         var pedido: String
         /// La persona ya vio qué falta y dijo que siguiera sin ello.
         var tolera = false
+        /// La persona dijo que se guarde como está hoy, con una restauración vieja sin terminar.
+        var comoHoy = false
         
         init?(_ enlace: URLComponents) {
             guard let que = enlace.host?.lowercased(), ["backup", "restore"].contains(que) else { return nil }
             let dice = { (n: String) in enlace.queryItems?.first { $0.name == n }?.value }
-            (self.guarda, self.pedido, self.tolera) = (que == "backup", dice("pedido") ?? "", dice("tolera") == "1")
+            (self.guarda, self.pedido, self.tolera, self.comoHoy) = (que == "backup", dice("pedido") ?? "", dice("tolera") == "1", dice("hoy") == "1")
         }
     }
     
@@ -194,7 +196,7 @@ final class BackupEngine: NSObject, Sendable {
         let documentsDirectory = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
         let libraryDirectory = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask)[0]
         return Respaldo.Encargo(app: bundleIdentifier, raices: [documentsDirectory, libraryDirectory].map { (ruta: GruposDeRespaldo.deLaApp + "/" + $0.lastPathComponent, carpeta: $0) },
-                                respaldos: try Self.carpetaDeRespaldos(context: context), taller: libraryDirectory.appendingPathComponent(Respaldo.carpetaDeTrabajo), pedido: orden.pedido, tolera: orden.tolera, disco: Self.disco)
+                                respaldos: try Self.carpetaDeRespaldos(context: context), taller: libraryDirectory.appendingPathComponent(Respaldo.carpetaDeTrabajo), pedido: orden.pedido, tolera: orden.tolera, comoHoy: orden.comoHoy, disco: Self.disco)
     }
     
     private func carpeta(delGrupo grupo: String, context: BackupError.Context) throws -> URL {

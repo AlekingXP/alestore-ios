@@ -102,6 +102,8 @@ pantalla() {  # título carpeta prueba: una de las de Fuentes/Pruebas, tocando l
   then echo "bien   $1"
   else echo "FALLA  $1: míralo en $r"; grep -E "error:" "compilado/registros/$nombre.log" | head -5; FALLAS=1
   fi
+  # lo que la prueba dejó pasar también se dice
+  grep -hoE "^(SIN ELEMENTO|NO CUENTA).*" "compilado/registros/$nombre.log" | sort | uniq -c | cut -c1-240 | head -20 || true
 }
 
 # ---- los datos de D: lo que AleStore hace con una app, hecho aquí a mano sobre sus carpetas

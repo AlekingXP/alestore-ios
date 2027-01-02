@@ -338,6 +338,10 @@ class InstallAppOperationContext: PipelineOperationContext
     /// Los permisos que se pedían antes de preparar al ayudante, para que la app no salga con los suyos.
     var permisosDeAntes: [ALTEntitlement: any Sendable]?
     var ayudantePuesto = false
+    /// El identificador con que entró.
+    var lugarDelAyudante: String?
+    /// La que se instala estaba en la lista como desactivada.
+    var figurabaInactiva = false
     /// La app estaba en el teléfono antes de empezar. Una marcada como inactiva también puede estarlo, con sus datos.
     var estabaPuesta = true
     /// El ayudante dejó de contestar mientras devolvía los datos. Solo él puede dejarlos enteros, así que no se quita.

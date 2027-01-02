@@ -17,7 +17,7 @@ import Testing
     private func puesta(_ m: Mundo) async throws -> InstalledApp
     {
         try await m.hacer(.install(self.paquete(m)))
-        for (ruta, que) in [("Documents/notas.txt", "hola"), ("Documents/.oculto", "también"), ("Library/Preferences/a.plist", "ajustes")] { try m.telefono.poner(ruta, que, en: self.id) }
+        for (ruta, que) in [("Documents/notas.txt", "hola"), ("Documents/.oculto", "también"), ("Documents/fotos/a.jpg", "foto a"), ("Library/Preferences/a.plist", "ajustes")] { try m.telefono.poner(ruta, que, en: self.id) }
         try m.telefono.poner("compartido.txt", "de los dos", en: self.id, grupo: true)
         return m.instaladas[0]
     }
@@ -28,21 +28,25 @@ import Testing
     private func respaldos(_ m: Mundo) -> URL { m.respaldo(self.id).deletingLastPathComponent() }
     private func lee(_ x: URL) -> String? { try? String(contentsOf: x, encoding: .utf8) }
     
-    /// Una restauración que se corta de verdad: cambia tres cosas de sitio y el disco deja de contestar, también para deshacerlo. Devuelve dónde quedó su plan.
-    private func cortarLaRestauracion(_ m: Mundo) throws -> URL
+    private func sitio(_ m: Mundo, _ ruta: String) -> URL { m.telefono.sitio(ruta, de: self.id) }
+    private func elGrupo(_ m: Mundo) -> String { m.telefono.apps[self.id]![0].grupos.first { $0.contains("ejemplo") }! }
+    
+    /// El ayudante empieza a devolver los datos y lo matan justo después de poner `tras` en su sitio: ni sigue, ni deshace. Devuelve dónde quedó su plan.
+    @discardableResult private func cortarLaRestauracion(_ m: Mundo, tras: String = "fotos") throws -> URL
     {
-        let sitio = { m.telefono.sitio($0, de: self.id) }, taller = sitio("Library/" + Respaldo.carpetaDeTrabajo)
-        final class Veces: @unchecked Sendable { var n = 0 }
-        let v = Veces()
-        var e = Respaldo.Encargo(app: self.id, raices: [("App/Documents", sitio("Documents")), ("App/Library", sitio("Library"))], respaldos: self.respaldos(m), taller: taller)
+        final class Estado: @unchecked Sendable { var muerto = false }
+        let (v, grupo) = (Estado(), self.elGrupo(m))
+        var e = Respaldo.Encargo(app: self.id, raices: [("App/Documents", self.sitio(m, "Documents")), ("App/Library", self.sitio(m, "Library")), (grupo, m.telefono.carpeta(delGrupo: grupo))],
+                                 respaldos: self.respaldos(m), taller: self.sitio(m, "Library/" + Respaldo.carpetaDeTrabajo))
         e.disco.mover = { de, a in
-            v.n += 1
-            if v.n > 3 { throw CocoaError(.fileWriteUnknown) }
+            if v.muerto { throw CocoaError(.fileWriteUnknown) }
             try FileManager.default.moveItem(at: de, to: a)
+            if a.lastPathComponent == tras { v.muerto = true; throw CocoaError(.fileWriteUnknown) }
         }
+        e.disco.borrar = { if v.muerto { throw CocoaError(.fileWriteUnknown) }; try FileManager.default.removeItem(at: $0) }
         #expect(throws: (any Error).self) { try Respaldo.restaurar(e) }
-        try #require(Respaldo.existe(taller))
-        return taller
+        try #require(v.muerto && Respaldo.existe(e.taller))
+        return e.taller
     }
     
     /// Un archivo con un nombre que empieza por lo que queda de un emoji: desactivar y activar no lo pueden perder.
@@ -170,8 +174,243 @@ import Testing
         m.acepta = true
         try await m.hacer(.backup(app))
         #expect(self.lee(m.respaldo(self.id).appendingPathComponent("App/Documents/notas.txt")) == "tres semanas de trabajo" && self.lee(notas) == "tres semanas de trabajo" && !Respaldo.existe(taller))
+        #expect(self.lee(Respaldo.lugarDelDeAntes(self.respaldos(m), self.id).appendingPathComponent("App/Documents/notas.txt")) == "hola")
         for op in [AppOperation.deactivate(app), .activate(app)] { try await m.hacer(op) }
         #expect(self.lee(notas) == "tres semanas de trabajo")
+    }
+    
+    // MARK: Lo que encontró quien leyó los arreglos
+    
+    /// La app de verdad ya entró y AleStore no llegó a saberlo: se cortó la conexión justo entonces, o la cerraron. No hay nada a medias. Se usa tres semanas, y ni se
+    /// bloquea ni se le cambia lo que tiene sin preguntar.
+    @Test func laAppQueYaEntroNoEstaAMedias() async throws
+    {
+        for (activa, laCierran) in [(false, false), (false, true), (true, false), (true, true)]
+        {
+            let m = try Mundo(), donde = "\(activa ? "restaurar" : "activar"), \(laCierran ? "la cierran" : "se corta")"
+            let app = try await self.puesta(m), guardado = Mundo.raiz.appendingPathComponent("guardado")
+            try await m.hacer(activa ? .backup(app) : .deactivate(app))
+            final class Estado: @unchecked Sendable { var cortado = false; var puestos: [String: String] = [:] }
+            let v = Estado()
+            m.telefono.yaPuesta = { _ in
+                v.puestos = UserDefaults.standard.ayudantesPuestos
+                try? FileManager.default.copyItem(at: self.respaldos(m), to: guardado)
+                if !laCierran { v.cortado = true; throw Self.corte }
+            }
+            m.antesDe = { paso, _, _ in if v.cortado, [.sendApp, .uninstallApp].contains(paso) { throw Self.corte } }
+            let dice = await self.codigo(m, activa ? .restore(app) : .activate(app))
+            (m.telefono.yaPuesta, m.antesDe) = ({ _ in }, { _, _, _ in })
+            if laCierran
+            {
+                // lo que había en el disco en ese momento
+                try FileManager.default.removeItem(at: self.respaldos(m))
+                try FileManager.default.moveItem(at: guardado, to: self.respaldos(m))
+                (UserDefaults.standard.ayudantesPuestos, app.isActive) = (v.puestos, activa)
+            }
+            #expect(laCierran ? dice == nil && !v.puestos.isEmpty : dice != nil && dice != "BACKUP-008", "\(donde): \(dice ?? "nada")")
+            #expect(m.telefono.apps[self.id] != nil && !m.telefono.esElAyudante(self.id) && Respaldo.hay(self.respaldos(m), app: self.id), "\(donde)")
+            
+            let notas = self.sitio(m, "Documents/notas.txt")
+            try m.telefono.poner("Documents/notas.txt", "tres semanas de trabajo", en: self.id)
+            if !app.isActive
+            {
+                m.acepta = false
+                #expect(await self.codigo(m, .activate(app)) != nil && m.preguntas.last == "cambia los datos de hoy" && self.lee(notas) == "tres semanas de trabajo", "\(donde)")
+                m.acepta = true
+            }
+            for op in [AppOperation.resign(app), .update(try self.paquete(m)), .backup(app), .deactivate(app), .activate(app)] { #expect(await self.codigo(m, op) == nil, "\(donde): \(op)") }
+            #expect(self.lee(notas) == "tres semanas de trabajo" && UserDefaults.standard.ayudantesPuestos.isEmpty && !Respaldo.sinDevolver(self.respaldos(m), app: self.id), "\(donde)")
+            // no se supo si volvió todo: el respaldo que se devolvía se guarda
+            #expect(self.lee(Respaldo.lugarDelDeAntes(self.respaldos(m), self.id).appendingPathComponent("App/Documents/notas.txt")) == "hola", "\(donde)")
+        }
+    }
+    
+    /// Recién puesto, iOS puede tardar en anunciar al ayudante. Que todavía no aparezca no quiere decir que la app haya vuelto.
+    @Test func siNoSeVioAlAyudanteNoSeDaPorIdo() async throws
+    {
+        let m = try Mundo()
+        let app = try await self.puesta(m)
+        UserDefaults.standard.ayudantesPuestos = [self.id: "restaurar"]
+        AppsApuntadas.seAcabaDePoner(self.id)
+        #expect(!FileManager.default.olvidarAyudanteSiYaNoEsta(self.id) && UserDefaults.standard.ayudantesPuestos == [self.id: "restaurar"])
+        // en cuanto contesta y se le ve, lo que diga iOS vale
+        UserDefaults.standard.ayudantesPuestos = [:]
+        for op in [AppOperation.backup(app), .restore(app)] { try await m.hacer(op) }
+        UserDefaults.standard.ayudantesPuestos = [self.id: "restaurar"]
+        #expect(FileManager.default.olvidarAyudanteSiYaNoEsta(self.id) && UserDefaults.standard.ayudantesPuestos.isEmpty)
+    }
+    
+    /// Dos cortes al restaurar, y entre ellos otra app con el mismo grupo escribe. Lo que la app tenía antes de empezar sigue ahí hasta que se termina.
+    @Test func reintentarNoTiraLoQueHabiaAntes() async throws
+    {
+        for escribe in [false, true]
+        {
+            let m = try Mundo()
+            let app = try await self.puesta(m)
+            try await m.hacer(.backup(app))
+            try m.telefono.poner("Documents/notas.txt", "de hoy", en: self.id)
+            try m.telefono.poner("Documents/fotos/hoy.jpg", "foto de hoy", en: self.id)
+            m.telefono.ayudante = .muereSiempre
+            #expect(await self.codigo(m, .restore(app)) == "BACKUP-008")
+            m.telefono.ayudante = .contesta
+            try self.cortarLaRestauracion(m, tras: "compartido.txt")
+            let compartido = m.telefono.carpeta(delGrupo: self.elGrupo(m)).appendingPathComponent("compartido.txt")
+            if escribe
+            {
+                try Data("escrito por otra app".utf8).write(to: compartido)
+                try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: 60)], ofItemAtPath: compartido.path)
+            }
+            try self.cortarLaRestauracion(m)
+            // la persona se rinde: borra el respaldo y la vuelve a firmar
+            try FileManager.default.deleteBackup(for: app)
+            m.olvidarPreguntas()
+            for op in [AppOperation.resign(app), .backup(app)] { try await m.hacer(op) }
+            // lo de la otra app es de un día, y lo demás, de otro: el segundo corte no lo hace olvidar
+            #expect(m.preguntas.contains("guarda lo de hoy") == escribe, "escribe: \(escribe), \(m.preguntas)")
+            #expect(self.lee(self.sitio(m, "Documents/notas.txt")) == "de hoy" && self.lee(self.sitio(m, "Documents/fotos/hoy.jpg")) == "foto de hoy", "escribe: \(escribe)")
+            #expect(self.lee(compartido) == (escribe ? "escrito por otra app" : "de los dos"), "escribe: \(escribe)")
+            #expect(try Respaldo.comprobar(m.respaldo(self.id), app: self.id).completo)
+        }
+    }
+    
+    /// La app volvió por otro camino con una restauración cortada, y lo nuevo trae fecha de antes: una foto copiada con la suya, o un archivo que cambió de nombre.
+    @Test func loNuevoConFechaDeAntesTambienCuenta() async throws
+    {
+        for como in ["recién escrito", "copiado con su fecha", "cambiado de nombre", "con otro tamaño", "nada"]
+        {
+            let m = try Mundo()
+            let app = try await self.puesta(m)
+            try await m.hacer(.backup(app))
+            m.telefono.ayudante = .muereSiempre
+            _ = await self.codigo(m, .restore(app))
+            m.telefono.ayudante = .contesta
+            try self.cortarLaRestauracion(m)
+            try FileManager.default.deleteBackup(for: app)
+            try await m.hacer(.resign(app))
+            let (foto, boda) = (self.sitio(m, "Documents/fotos/a.jpg"), self.sitio(m, "Documents/fotos/boda.jpg"))
+            switch como
+            {
+            case "nada": break
+            case "cambiado de nombre": try FileManager.default.moveItem(at: foto, to: boda)
+            case "con otro tamaño":
+                try Data("retocada".utf8).write(to: foto)
+                try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -86400)], ofItemAtPath: foto.path)
+            default:
+                try m.telefono.poner("Documents/fotos/boda.jpg", "la boda", en: self.id)
+                try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: como == "recién escrito" ? 3600 : -86400 * 300)], ofItemAtPath: boda.path)
+            }
+            let antes = m.telefono.todo(self.id).filter { $0.key.contains("fotos") }
+            m.olvidarPreguntas()
+            try await m.hacer(.backup(app))
+            #expect(m.preguntas.contains("guarda lo de hoy") == (como != "nada"), "\(como): \(m.preguntas)")
+            #expect(m.telefono.todo(self.id).filter { $0.key.contains("fotos") } == antes, "\(como)")
+        }
+    }
+    
+    /// La daban por quitada y seguía puesta. La persona hace lo que dice el aviso, volver a firmarla: la app queda sana, y el respaldo viejo, guardado.
+    @Test func firmarUnaQueNuncaSeFueNoLaBloquea() async throws
+    {
+        let m = try Mundo()
+        let app = try await self.puesta(m)
+        try await m.hacer(.backup(app))
+        try m.telefono.poner("Documents/notas.txt", "de hoy", en: self.id)
+        #expect(FileManager.default.darPorQuitada(app) && !app.isActive && Respaldo.sinDevolver(self.respaldos(m), app: self.id))
+        m.acepta = false
+        #expect(await self.codigo(m, .activate(app)) != nil && m.preguntas.last == "cambia los datos de hoy")
+        m.acepta = true
+        for op in [AppOperation.resign(app), .backup(app), .deactivate(app), .activate(app)] { #expect(await self.codigo(m, op) == nil, "\(op)") }
+        #expect(self.lee(self.sitio(m, "Documents/notas.txt")) == "de hoy")
+        #expect(self.lee(Respaldo.lugarDelDeAntes(self.respaldos(m), self.id).appendingPathComponent("App/Documents/notas.txt")) == "hola")
+    }
+    
+    /// Un archivo que iOS no deja leer, dentro de una carpeta. El respaldo se aceptó sin él: al restaurar se queda donde está, y no lo impide.
+    @Test func unArchivoIlegibleNoImpideRestaurar() async throws
+    {
+        for ruta in ["Documents/bloqueado.db", "Documents/fotos/bloqueado.db"]
+        {
+            let m = try Mundo()
+            let app = try await self.puesta(m)
+            try m.telefono.poner(ruta, "cerrado", en: self.id)
+            m.telefono.cerrados = ["bloqueado.db"]
+            defer { m.telefono.cerrados = [] }
+            m.sigueSinArchivos = true
+            try await m.hacer(.backup(app))
+            try m.telefono.poner("Documents/notas.txt", "de hoy", en: self.id)
+            try await m.hacer(.restore(app))
+            #expect(self.lee(self.sitio(m, "Documents/notas.txt")) == "hola" && self.lee(self.sitio(m, ruta)) == "cerrado", "\(ruta)")
+        }
+    }
+    
+    /// El respaldo que tiene lo que no volvió a la app no se borra por importar otro, por quitar la app del iPhone ni por vaciar la caché, y se puede elegir.
+    @Test func elQueTieneLoQueFaltaNoSePierde() async throws
+    {
+        let m = try Mundo()
+        let app = try await self.puesta(m)
+        func activarSinNotas() async throws
+        {
+            try await m.hacer(.deactivate(app))
+            (m.telefono.cerrados, m.sigueSinArchivos) = (["notas.txt"], true)
+            try await m.hacer(.activate(app))
+            (m.telefono.cerrados, m.sigueSinArchivos) = ([], false)
+        }
+        func conNotas() -> [URL] { Respaldo.deAntes(self.respaldos(m), app: self.id).map(\.sitio).filter { self.lee($0.appendingPathComponent("App/Documents/notas.txt")) == "hola" } }
+        try await activarSinNotas()
+        try await m.hacer(.backup(app))
+        #expect(conNotas().count == 1)
+        // se importa otro, dos veces
+        let zip = try FileManager.default.comprimirRespaldo(de: self.id, nombre: "D")
+        for _ in 1 ... 2 { #expect(try FileManager.default.importarRespaldo(zip, de: self.id) && conNotas().count == 1) }
+        // solo quedan los de antes, y la borra desde la pantalla de inicio
+        for op in [AppOperation.deactivate(app), .activate(app)] { try await m.hacer(op) }
+        #expect(!Respaldo.hay(self.respaldos(m), app: self.id) && conNotas().count == 1)
+        m.telefono.desinstalar(self.id)
+        #expect(FileManager.default.darPorQuitada(app) && !app.isActive && Respaldo.sinDevolver(self.respaldos(m), app: self.id))
+        try await m.vaciarCache()
+        // se elige ese, esté donde esté
+        if let suyo = conNotas().first { try Respaldo.intercambiar(self.respaldos(m), app: self.id, con: suyo) }
+        try await m.hacer(.activate(app))
+        #expect(self.lee(self.sitio(m, "Documents/notas.txt")) == "hola")
+    }
+    
+    /// Son dos preguntas: aceptar que se guarde como está hoy no es aceptar que falten archivos.
+    @Test func guardarLoDeHoyNoAceptaQueFaltenArchivos() async throws
+    {
+        for acepta in [false, true]
+        {
+            let m = try Mundo()
+            let app = try await self.puesta(m)
+            try await m.hacer(.backup(app))
+            m.telefono.ayudante = .muereSiempre
+            _ = await self.codigo(m, .restore(app))
+            m.telefono.ayudante = .contesta
+            try self.cortarLaRestauracion(m)
+            try FileManager.default.deleteBackup(for: app)
+            try await m.hacer(.resign(app))
+            try m.telefono.poner("Documents/fotos/tesis.doc", "la tesis", en: self.id)
+            m.telefono.cerrados = ["tesis.doc"]
+            defer { m.telefono.cerrados = [] }
+            (m.acepta, m.sigueSinArchivos) = (true, acepta)
+            m.olvidarPreguntas()
+            #expect((await self.codigo(m, .backup(app)) == nil) == acepta)
+            #expect(m.preguntas.contains("guarda lo de hoy") && m.preguntas.contains { $0.contains("tesis.doc") }, "\(m.preguntas)")
+            #expect(Respaldo.hay(self.respaldos(m), app: self.id) == acepta)
+        }
+    }
+    
+    /// El primero se quedó sin confirmar y el segundo intento no llegó a nada: el que hay sigue siendo suyo.
+    @Test func unSegundoIntentoNoBorraDeQuienEsElPrimero() async throws
+    {
+        let m = try Mundo()
+        let app = try await self.puesta(m)
+        try await m.hacer(.backup(app))
+        let antes = Keychain.shared.sellos
+        try await m.hacer(.backup(app))
+        let pedido = try #require(try Respaldo.manifiesto(de: m.respaldo(self.id))?.pedido)
+        Keychain.shared.sellos = antes
+        Respaldo.apuntarPedido(pedido, de: self.id)
+        m.telefono.ayudante = .noHaceNada
+        #expect(await self.codigo(m, .backup(app)) != nil)
+        #expect(try FileManager.default.origenDelRespaldo(self.id) == .suyo)
     }
     
     /// Figura como desactivada y sigue en el iPhone, con datos de hoy. Activarla los cambiaría por los del respaldo: se pregunta, y sin nadie delante no se hace.

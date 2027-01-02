@@ -86,7 +86,10 @@ final class LecturaEnPantalla: XCTestCase {
                 // un identificador como com.ejemplo.app no es una palabra, y es lo que hay que enseñar
                 let esUnIdentificador = nombre.range(of: "^[A-Za-z0-9-]+([.][A-Za-z0-9-]+)+$", options: .regularExpression) != nil
                 let seSabe = queja.auditType == .dynamicType || (queja.auditType == .sufficientElementDescription && esUnIdentificador)
-                if !seSabe, donde.isNull || seVe.contains(donde) { XCTFail(que) } else { print("NO CUENTA \(que)") }
+                if seSabe { print("NO CUENTA \(que)") }
+                // a veces la queja no dice de qué elemento es, y no hay dónde mirar: queda escrita, con una foto de la pantalla
+                else if queja.element == nil || donde.isNull { print("SIN ELEMENTO \(que) \(queja.detailedDescription)"); foto("6 queja sin elemento") }
+                else if seVe.contains(donde) { XCTFail(que) } else { print("NO CUENTA, está tapado: \(que)") }
                 return true
             }
             app.swipeUp()

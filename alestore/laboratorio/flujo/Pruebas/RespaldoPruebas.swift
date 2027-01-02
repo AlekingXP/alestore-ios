@@ -747,7 +747,7 @@ import Testing
             let m = try Respaldo.respaldar(sin)
             #expect(m.completo && m.omitidos.map(\.ruta) == ["group.com.ejemplo/borrado.txt", "group.com.ejemplo/cambiado.txt"] && m.fichas.contains { $0.ruta == "group.com.ejemplo/numero" }, "\(vez): \(m.omitidos)")
             try self.confirma(vez, grupos: [])
-            #expect(try FileManager.default.contentsOfDirectory(atPath: self.respaldos.path).sorted() == [".en-curso", self.app, self.app + ".bak"], "\(vez)")
+            #expect(try FileManager.default.contentsOfDirectory(atPath: self.respaldos.path).sorted() == [".a-medias." + self.app, ".en-curso", self.app, self.app + ".bak"], "\(vez)")
         }
         // y si no se deja leer, no se hace otro: sería el que lo borra
         let bueno = self.foto(self.suyo), tubo = self.suyo.appendingPathComponent("group.com.ejemplo/tubo")
@@ -776,11 +776,17 @@ import Testing
             try self.confirma(vez)
             #expect(self.lee("App/Documents/notas.txt", en: bak) == "hola" && self.lee("App/Documents/notas.txt", en: self.suyo) == nil, "\(vez)")
         }
-        #expect(try FileManager.default.contentsOfDirectory(atPath: self.respaldos.path).sorted() == [".en-curso", self.app, self.app + ".bak"])
-        // entero, no queda nada apuntado
-        Respaldo.apuntarVuelta(self.respaldos, app: self.app, entera: false)
+        let (lista, curso) = (".a-medias." + self.app, ".en-curso")
+        #expect(try FileManager.default.contentsOfDirectory(atPath: self.respaldos.path).sorted() == [lista, curso, self.app, self.app + ".bak"])
+        // el de ahora volvió entero: se va al hacer el siguiente, y el que sigue teniendo lo que falta, no
+        for entera in [false, true] { Respaldo.apuntarVuelta(self.respaldos, app: self.app, entera: entera) }
+        try self.respalda("cuatro")
+        try self.confirma("cuatro")
+        #expect(try FileManager.default.contentsOfDirectory(atPath: self.respaldos.path).sorted() == [lista, curso, self.app, self.app + ".bak"] && self.lee("App/Documents/notas.txt", en: bak) == "hola")
+        // cuando ya no está, no queda nada apuntado
+        try FileManager.default.removeItem(at: bak)
         Respaldo.apuntarVuelta(self.respaldos, app: self.app, entera: true)
-        #expect(Respaldo.porApp(en: self.respaldos)[self.app]?.count == 2)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: self.respaldos.path).sorted() == [curso, self.app])
     }
     
     /// Un apagón a mitad de borrar el respaldo anterior. Lo que queda no trae su lista y le faltan archivos: no se puede ofrecer como uno de antes.
@@ -833,15 +839,30 @@ import Testing
                     try FileManager.default.moveItem(at: de, to: a)
                 })) }
                 #expect(self.lee("Documents/notas.txt") == "tres semanas de trabajo")
+                // lo que queda es parte de un día y parte de otro: el siguiente respaldo no lo guarda callado en lugar del bueno, aunque restaurar falle antes de empezar
+                let bueno = self.foto(self.suyo)
+                for _ in 1 ... 2
+                {
+                    let e = #expect(throws: Respaldo.Falla.self) { try self.respalda("dos") }
+                    #expect(e?.motivo == .noVolvio && e?.conTolera == true && self.foto(self.suyo) == bueno)
+                    #expect(self.motivo { try self.restaura(self.disco(libre: 1)) } == .sinEspacio)
+                }
                 try self.restaura()
-                #expect(self.lee("Documents/notas.txt") == "hola")
+                #expect(self.lee("Documents/notas.txt") == "hola" && !Respaldo.existe(self.taller))
+                try self.respalda("dos")
                 continue
             }
             let bueno = self.foto(self.suyo)
             let e = #expect(throws: Respaldo.Falla.self) { try self.respalda("dos") }
             #expect(e?.motivo == .noVolvio && e?.conTolera == true && e?.omitidos.isEmpty == false && self.lee("Documents/notas.txt") == "tres semanas de trabajo" && self.foto(self.suyo) == bueno)
-            try self.respalda("dos", tolera: true)
+            #expect(self.motivo { try self.respalda("dos", tolera: true) } == .noVolvio, "aceptar que falten archivos es otra cosa")
+            var hoy = self.encargo("dos")
+            hoy.comoHoy = true
+            _ = try Respaldo.respaldar(hoy)
             #expect(self.lee("App/Documents/notas.txt", en: self.suyo) == "tres semanas de trabajo" && self.lee("Documents/notas.txt") == "tres semanas de trabajo" && !Respaldo.existe(self.taller))
+            // el que se estaba devolviendo aquel día no se pierde
+            try self.confirma("dos")
+            #expect(self.lee("App/Documents/notas.txt", en: Respaldo.lugarDelDeAntes(self.respaldos, self.app)) == "hola")
         }
     }
     
@@ -874,12 +895,81 @@ import Testing
         try self.pon("Documents/notas.txt", "de hoy")
         let ahora = self.foto(self.datos)
         #expect(self.motivo { try self.restaura(self.disco(copiar: { de, a in
-            if de.path.contains("/antes/") { throw CocoaError(.fileReadUnknown) }
             try FileManager.default.copyItem(at: de, to: a)
+        }, mover: { de, a in
+            if de.path.contains("/antes/"), a.lastPathComponent == "cerrado" { throw CocoaError(.fileWriteUnknown) }
+            try FileManager.default.moveItem(at: de, to: a)
         })) } == .noVolvio)
         #expect(self.foto(self.datos) == ahora)
         try self.restaura()
         #expect(self.lee("Documents/libros/cerrado") == "solo está aquí" && self.lee("Documents/notas.txt") == "hola")
+    }
+    
+    /// Lo que el respaldo no tenía ya volvió a su sitio, y entonces algo falla: al deshacer no se pierde, aunque esté dentro de una carpeta que se cambió entera.
+    @Test func loRescatadoTambienSeDeshace() throws
+    {
+        try self.llenar()
+        try self.pon("Documents/libros/cerrado", "solo está aquí")
+        try self.respalda(tolera: true, self.disco(copiar: { de, a in
+            if de.lastPathComponent == "cerrado" { throw CocoaError(.fileReadNoPermission) }
+            try FileManager.default.copyItem(at: de, to: a)
+        }))
+        try self.pon("Documents/notas.txt", "de hoy")
+        let ahora = self.foto(self.datos)
+        for seApaga in [false, true]
+        {
+            final class Estado: @unchecked Sendable { var muerto = false }
+            let v = Estado()
+            // justo después de devolverlo, el disco deja un archivo donde no va: la revisión del final lo nota. O se apaga todo
+            let malo = self.disco(mover: { de, a in
+                if v.muerto { throw CocoaError(.fileWriteUnknown) }
+                try FileManager.default.moveItem(at: de, to: a)
+                guard de.path.contains("/antes/"), a.lastPathComponent == "cerrado" else { return }
+                if seApaga { v.muerto = true; throw CocoaError(.fileWriteUnknown) }
+                try FileManager.default.removeItem(at: self.datos.appendingPathComponent("Documents/base.sqlite"))
+            })
+            #expect(throws: (any Error).self) { try self.restaura(malo) }
+            if seApaga
+            {
+                #expect(Respaldo.existe(self.taller))
+                #expect(Respaldo.deshacer(self.taller, Dictionary(uniqueKeysWithValues: self.raices.map { ($0.ruta, $0.carpeta) })).isEmpty)
+            }
+            #expect(self.foto(self.datos) == ahora, "se apaga: \(seApaga)")
+        }
+        try self.restaura()
+        #expect(self.lee("Documents/libros/cerrado") == "solo está aquí" && self.lee("Documents/notas.txt") == "hola")
+    }
+    
+    /// Con varios guardados se elige cualquiera, haya o no uno de ahora, y falte o no el primero de los de antes. Nunca se pierde ninguno.
+    @Test func seEligeCualquieraDeLosDeAntes() throws
+    {
+        for conActual in [true, false]
+        {
+            for conPrimero in [true, false]
+            {
+                for elegido in 1 ... 3
+                {
+                    try? FileManager.default.removeItem(at: self.respaldos)
+                    func pon(_ nombre: String, _ que: String) throws
+                    {
+                        let x = self.respaldos.appendingPathComponent(nombre + "/App")
+                        try FileManager.default.createDirectory(at: x, withIntermediateDirectories: true)
+                        try Data(que.utf8).write(to: x.appendingPathComponent("cual"))
+                    }
+                    func hay() -> [String] { ((try? FileManager.default.contentsOfDirectory(at: self.respaldos, includingPropertiesForKeys: nil)) ?? []).compactMap { try? String(contentsOf: $0.appendingPathComponent("App/cual"), encoding: .utf8) }.sorted() }
+                    if conActual { try pon(self.app, "el de ahora") }
+                    for n in (conPrimero ? 1 : 2) ... 4 { try pon(self.app + (n == 1 ? ".bak" : ".bak.\(n)"), "el \(n)") }
+                    let (antes, los) = (hay(), Respaldo.deAntes(self.respaldos, app: self.app).map(\.sitio))
+                    let cual = try String(contentsOf: los[elegido - 1].appendingPathComponent("App/cual"), encoding: .utf8)
+                    let caso = "\(conActual) \(conPrimero) \(elegido)"
+                    #expect(try Respaldo.intercambiar(self.respaldos, app: self.app, con: los[elegido - 1]) == conActual, "\(caso)")
+                    #expect(self.lee("App/cual", en: self.suyo) == cual && hay() == antes, "\(caso)")
+                    guard conActual else { continue }
+                    try Respaldo.intercambiar(self.respaldos, app: self.app)
+                    #expect(self.lee("App/cual", en: self.suyo) == "el de ahora" && hay() == antes, "\(caso)")
+                }
+            }
+        }
     }
     
     // MARK: Lo que se podía quitar sin que nadie lo notara

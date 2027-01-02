@@ -9,7 +9,7 @@ Mira el contenido y el nombre, y abre los paquetes que haya dentro de otros. Nun
 Lo aprobado va en `secretos_permitidos.txt`, al lado de este guion, por su SHA-256. Si cambia un byte hay que volver a aprobarlo.
 Sale con 0 si está limpio, con 1 si encontró algo y con 2 si algo no se pudo mirar. Solo necesita Python 3.8 y, para --git, git.
 """
-import argparse, base64, bz2, gzip, hashlib, io, lzma, os, plistlib, re, subprocess, sys, tarfile, zipfile, zlib
+import argparse, base64, bz2, gzip, hashlib, io, lzma, os, plistlib, re, shutil, subprocess, sys, tarfile, tempfile, zipfile, zlib
 from urllib.parse import unquote_to_bytes
 
 HONDO = 8        # paquetes dentro de paquetes
@@ -24,6 +24,7 @@ SU_PERFIL = re.compile(r"\.(app|appex)/(Contents/)?embedded\.(mobileprovision|pr
 # comprimidos que Python abre solo, y otros que no: de esos hay que decir que no se miraron
 COMPRIMIDOS = {b"\x1f\x8b": (gzip.open, r"\.t?gz$"), b"BZh": (bz2.open, r"\.t?bz2?$"), b"\xfd7zXZ\x00": (lzma.open, r"\.t?xz$")}
 SIN_ABRIR = {b"7z\xbc\xaf\x27\x1c": "7z", b"Rar!\x1a\x07": "RAR", b"\x28\xb5\x2f\xfd": "zstd", b"\x04\x22\x4d\x18": "lz4", b"LZIP\x01": "lzip", b"xar!": "un instalador de Mac", b"MSCF\x00\x00\x00\x00": "CAB"}
+ZSTD = b"\x28\xb5\x2f\xfd"
 PROGRAMAS = (b"\xcf\xfa\xed\xfe", b"\xca\xfe\xba\xbe", b"\xca\xfe\xba\xbf", b"\x7fELF")
 
 COMIENZOS = {
@@ -173,6 +174,30 @@ def huecos(b, z):
     return salen + [b[desde:z.start_dir]]
 
 
+class ConZstd:
+    """Un zstd, abierto con el programa `zstd`: así vienen los resultados de Xcode, con sus fotos y sus registros."""
+    def __init__(self, f):
+        self.de = tempfile.TemporaryFile()
+        self.de.write(f.read())
+        self.de.seek(0)
+        self.p = subprocess.Popen(["zstd", "-dcq"], stdin=self.de, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+
+    def read(self, n):
+        b = self.p.stdout.read(n)
+        if len(b) < n and self.p.wait():
+            raise OSError("el zstd no está entero")
+        return b
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        self.p.kill()
+        self.p.wait()
+        self.p.stdout.close()
+        self.de.close()
+
+
 class Revision:
     def __init__(self, permitidos=(), firmada=False):
         self.permitidos, self.firmada = set(permitidos), firmada
@@ -198,7 +223,9 @@ class Revision:
         """Si es un paquete, mira lo que lleva. Devuelve si lo era. Un programa con un ZIP pegado detrás se mira de las dos maneras."""
         es_zip, es_tar = b[:4] in (b"PK\x03\x04", b"PK\x05\x06"), b[257:262] == b"ustar"
         comprimido = next((x for marca, x in COMPRIMIDOS.items() if b.startswith(marca)), None)
-        ajeno = next((x for marca, x in SIN_ABRIR.items() if b.startswith(marca)), "una imagen de disco" if b[-512:-508] == b"koly" else None)
+        if b.startswith(ZSTD) and shutil.which("zstd"):
+            comprimido = (ConZstd, r"\.t?zst$")
+        ajeno = None if comprimido else next((x for marca, x in SIN_ABRIR.items() if b.startswith(marca)), "una imagen de disco" if b[-512:-508] == b"koly" else None)
         if ajeno:
             self.sin_mirar.append((ruta, f"es {ajeno} y no se sabe abrir"))
             return True

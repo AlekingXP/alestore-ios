@@ -77,15 +77,18 @@ final class PerformBackupRestoreOperation: BasePipelineOperation<InstallAppOpera
         }
         defer { Task.detached { await AppDelegate.dumpSideBackupLogsIfNeeded() } }
         
-        var (request, result) = try await self.ask(backups, app: app, name: name, openAppURL: openAppURL, tolerant: false)
+        var accepted: Set<Acceptance> = []
+        var (request, result) = try await self.ask(backups, app: app, name: name, openAppURL: openAppURL, accepted: accepted)
         // Falta algo, pero se puede seguir sin ello: lo decide la persona, con los nombres delante. Al desactivar no: después se quita la app.
-        if result.codigo != nil, result.conTolera, !self.isDeactivating {
-            // al respaldar, lo que no volvió es de una restauración cortada de hace tiempo: no faltan archivos, hay que decir con cuál de los dos se queda
+        while result.codigo != nil, result.conTolera, !self.isDeactivating {
+            // al respaldar, lo que no volvió es de una restauración cortada de hace tiempo: no faltan archivos, hay que decir con cuál de los dos se queda. Son dos
+            // preguntas: decir que sí a una no es decir que sí a la otra
             let (handler, isOldRestore) = (self.context.handler.backupHandler, self.action == .backup && result.codigo == Respaldo.Falla(motivo: .noVolvio).codigo)
-            if isOldRestore ? await handler.saveAsItIsToday(appName: name) : await handler.continueWithoutFiles(Firma.lista(result.omitidos), appName: name, isRestoring: self.action == .restore) {
-                (request, result) = try await self.ask(backups, app: app, name: name, openAppURL: openAppURL, tolerant: true)
-            }
+            guard accepted.insert(isOldRestore ? .asItIsToday : .missingFiles).inserted else { break }
+            guard isOldRestore ? await handler.saveAsItIsToday(appName: name) : await handler.continueWithoutFiles(Firma.lista(result.omitidos), appName: name, isRestoring: self.action == .restore) else { break }
+            (request, result) = try await self.ask(backups, app: app, name: name, openAppURL: openAppURL, accepted: accepted)
         }
+        AppsApuntadas.yaContesto(app)
         if let codigo = result.codigo { throw Firma.NoSePudo(codigo: codigo, detalle: result.mensaje ?? "") }
         
         switch self.action {
@@ -112,7 +115,10 @@ final class PerformBackupRestoreOperation: BasePipelineOperation<InstallAppOpera
     
     private var isDeactivating: Bool { if case .deactivate? = self.context.operacion { return true } else { return false } }
     
-    private func constructURL(request: String, name: String, openAppURL: URL, tolerant: Bool) throws -> URL {
+    /// Lo que la persona ya aceptó, con el nombre que lleva en el enlace.
+    private enum Acceptance: String, CaseIterable { case missingFiles = "tolera", asItIsToday = "hoy" }
+    
+    private func constructURL(request: String, name: String, openAppURL: URL, accepted: Set<Acceptance>) throws -> URL {
         var returnURLComponents = URLComponents(string: Bundle.Info.urlScheme + "://")
         returnURLComponents?.host = "appBackupResponse"
         // con su número: cualquier app puede abrir un enlace de AleStore, y una respuesta inventada cortaría el respaldo
@@ -123,7 +129,7 @@ final class PerformBackupRestoreOperation: BasePipelineOperation<InstallAppOpera
         if OperationsLoggingControl.isLoggingEnabled(for: Self.self) {
             queryItems.append(URLQueryItem(name: "verbose", value: "true"))
         }
-        if tolerant { queryItems.append(URLQueryItem(name: "tolera", value: "1")) }
+        queryItems += Acceptance.allCases.filter(accepted.contains).map { URLQueryItem(name: $0.rawValue, value: "1") }
 
         var openURLComponents = URLComponents()
         openURLComponents.scheme = openAppURL.scheme
@@ -147,10 +153,10 @@ final class PerformBackupRestoreOperation: BasePipelineOperation<InstallAppOpera
     
     /// Abre al ayudante y espera su respuesta. Mientras diga que sigue, se espera lo que haga falta; si se calla con AleStore delante, se le vuelve a abrir con el
     /// mismo número: si seguía, no empieza de nuevo, y si lo cerraron a mitad, primero deshace lo que dejó.
-    private func ask(_ backups: URL, app: String, name: String, openAppURL: URL, tolerant: Bool) async throws -> (request: String, result: Respaldo.Resultado) {
+    private func ask(_ backups: URL, app: String, name: String, openAppURL: URL, accepted: Set<Acceptance>) async throws -> (request: String, result: Respaldo.Resultado) {
         let (request, patience, inbox) = (UUID().uuidString, Patience.current, Inbox())
         if self.action == .backup { Respaldo.apuntarPedido(request, de: app) }
-        let url = try self.constructURL(request: request, name: name, openAppURL: openAppURL, tolerant: tolerant)
+        let url = try self.constructURL(request: request, name: name, openAppURL: openAppURL, accepted: accepted)
         let observers = [
             NotificationCenter.default.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: nil) { _ in inbox.comeBack() },
             NotificationCenter.default.addObserver(forName: AppDelegate.appBackupDidFinish, object: nil, queue: nil) { notification in

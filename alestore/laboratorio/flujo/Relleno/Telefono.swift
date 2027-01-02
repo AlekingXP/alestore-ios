@@ -80,16 +80,25 @@ final class Telefono: @unchecked Sendable
     /// Instala lo que se le mandó. `app`: la carpeta de la app; nada, si es el IPA.
     func instalarLoRecibido(_ id: String, app: String?) throws
     {
+        let puesta = try self.ponerLoRecibido(id, app: app)
+        if !self.esElAyudante(puesta) { try self.yaPuesta(puesta) }
+    }
+    /// La app de verdad acaba de entrar, y AleStore todavía no lo sabe. Aquí se corta la conexión, o se la cierra.
+    var yaPuesta: (String) throws -> Void = { _ in }
+    
+    /// Devuelve el identificador con que entró, que no tiene por qué ser el que pidió AleStore.
+    private func ponerLoRecibido(_ id: String, app: String?) throws -> String
+    {
         let suya = self.llegada(id)
         if let app { return try self.instalar(suya.appendingPathComponent(app)) }
         let abierto = Self.raiz.appendingPathComponent("abriendo")
         defer { try? FileManager.default.removeItem(at: abierto) }
         guard try Taller.corre(["unzip", "-q", suya.appendingPathComponent("app.ipa").path, "-d", abierto.path]).bien else { throw Rechazo("PackageExtractionFailed") }
         let carga = abierto.appendingPathComponent("Payload")
-        try self.instalar(carga.appendingPathComponent(try FileManager.default.contentsOfDirectory(atPath: carga.path).first { $0.hasSuffix(".app") } ?? ""))
+        return try self.instalar(carga.appendingPathComponent(try FileManager.default.contentsOfDirectory(atPath: carga.path).first { $0.hasSuffix(".app") } ?? ""))
     }
     
-    func instalar(_ carpeta: URL) throws
+    @discardableResult func instalar(_ carpeta: URL) throws -> String
     {
         self.candado.lock()
         defer { self.candado.unlock() }
@@ -121,6 +130,7 @@ final class Telefono: @unchecked Sendable
         if self.esElAyudante(partes[0].id) { self.ayudantes.append(partes[0].permisos) }
         for x in ["Documents", "Library"].map(self.datos(partes[0].id).appendingPathComponent) + partes.flatMap(\.grupos).map(self.carpeta(delGrupo:)) { try FileManager.default.createDirectory(at: x, withIntermediateDirectories: true) }
         self.vaciarSinUso()
+        return partes[0].id
     }
     
     func instalarPerfil(_ x: ALTProvisioningProfile) { self.candado.withLock { self.perfiles[x.bundleIdentifier] = x } }

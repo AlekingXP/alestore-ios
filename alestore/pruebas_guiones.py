@@ -189,6 +189,16 @@ class Secretos(Carpeta):
         os.makedirs(self.sitio + "/vacia")
         self.assertEqual(self.busca(self.sitio + "/vacia")[0], 2)
 
+    @unittest.skipUnless(shutil.which("zstd"), "hace falta el programa zstd")
+    def test_los_resultados_de_xcode_se_miran(self):
+        zstd = lambda b: subprocess.run(["zstd", "-qc"], input=b, stdout=subprocess.PIPE, check=True).stdout
+        self.pon("r/Data/data.0~a", zstd(b"una foto y sus registros " * 500))
+        self.assertEqual(self.busca(self.sitio + "/r")[0], 0)
+        self.pon("r/Data/data.0~b", zstd(b"registro " + PKCS1))
+        sale, dice = self.busca(self.sitio + "/r")
+        self.assertEqual(sale, 1, dice)
+        self.assertIn("data.0~b!data.0~b: ", dice)
+
     def test_lo_permitido_es_por_su_huella(self):
         with open(os.path.join(AQUI, "..", "SideStore.conf"), "rb") as f:
             conf = f.read()

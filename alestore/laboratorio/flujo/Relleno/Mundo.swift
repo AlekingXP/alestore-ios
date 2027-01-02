@@ -297,6 +297,7 @@ final class Mundo: @unchecked Sendable
     {
         let nueva = try c.exigirAprobada()
         let esElAyudante = ((nueva.infoPlist["UTExportedTypeDeclarations"] as? [[String: Any]])?.first?["UTTypeDescription"] as? String) == "SideStore Backup App"
+        c.figurabaInactiva = self.instaladas.first { $0.resignedBundleIdentifier == nueva.bundleIdentifier }?.isActive == false
         try await c.ocupar(nueva.bundleIdentifier, conElAyudante: esElAyudante) { try self.telefono.instalarLoRecibido(c.targetBundleIdentifier, app: c.seMandaElIPA ? nil : nueva.fileURL.lastPathComponent) }
         if !esElAyudante
         {

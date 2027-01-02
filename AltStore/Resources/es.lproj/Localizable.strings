@@ -2401,7 +2401,7 @@
 "Activating it replaces the data it has today with the data in its backup, and today's data is lost. To keep what it has today, re-sign it instead of activating it." = "Al activarla, lo que la app tiene hoy se cambia por lo de su respaldo, y lo de hoy se pierde. Si quieres quedarte con lo de hoy, vuelve a firmarla en vez de activarla.";
 "Use the Backup's Data" = "Poner lo del respaldo";
 "“%@” has an unfinished restore" = "«%@» tiene una restauración sin terminar";
-"It was cut short, and the app kept being used afterwards. If you continue, the app is saved as it is today, and what it had before that restore is discarded." = "Se cortó, y la app siguió usándose después. Si sigues, se guarda como está hoy, y lo que tenía antes de aquella restauración se descarta.";
+"It was cut short, and the app kept being used afterwards. If you continue, the app is saved as it is today, and what it had before that restore is discarded. The backup you were restoring is kept." = "Se cortó, y la app siguió usándose después. Si sigues, se guarda como está hoy, y lo que tenía antes de aquella restauración se descarta. El respaldo que estabas restaurando se conserva.";
 "Save It as It Is Today" = "Guardarla como está hoy";
 "Part of the backup of “%@” is damaged" = "Una parte del respaldo de «%@» está dañada";
 "Some files of “%@” cannot be backed up" = "Hay archivos de «%@» que no se pueden respaldar";
@@ -2409,7 +2409,8 @@
 "You can save everything else. The app and its data stay as they are." = "Puedes guardar todo lo demás. La app y sus datos se quedan como están.";
 "Continue Without Them" = "Seguir sin ellos";
 "The backup helper is using it right now." = "El ayudante de respaldos lo está usando ahora mismo.";
-"Restore the backup you had before importing another one?" = "¿Restaurar el respaldo que tenías antes de importar otro?";
+"Restore the backup from %@?" = "¿Restaurar el respaldo del %@?";
+"Unknown Date" = "Fecha desconocida";
 "This will replace all data you currently have in %@ with what was saved. Once everything is back, the backup is deleted." = "Todo lo que hay ahora en %@ se cambia por lo que se guardó. Cuando ha vuelto entero, el respaldo se borra.";
 "“%@” was left halfway" = "«%@» se quedó a medias";
 "AleStore closed while its backup helper was in the app's place. Your data is safe. Finish now to get the app back." = "AleStore se cerró mientras su ayudante de respaldos ocupaba el lugar de la app. Tus datos están a salvo. Termina ahora y la app vuelve.";

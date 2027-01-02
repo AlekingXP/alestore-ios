@@ -46,8 +46,12 @@ extension Respaldo {
         Self.apuntar([m.sello, carpeta.flatMap(Self.seña)], de: m.app)
     }
 
-    /// Se apunta antes de pedírselo al ayudante: si AleStore se cierra sin confirmarlo, el que traiga este número es suyo. Con uno basta, el último.
-    static func apuntarPedido(_ pedido: String, de app: String) { Self.apuntar(["?" + pedido], de: app) }
+    /// Se apunta antes de pedírselo al ayudante: si AleStore se cierra sin confirmarlo, el que traiga este número es suyo. Con uno basta, el último: si el de antes
+    /// se quedó sin confirmar, se reconoce ahora.
+    static func apuntarPedido(_ pedido: String, de app: String) {
+        _ = try? FileManager.default.origenDelRespaldo(app)
+        Self.apuntar(["?" + pedido], de: app)
+    }
 
     fileprivate static func apuntar(_ nuevos: [String?], de app: String) {
         let nuevos = nuevos.compactMap { $0 }
@@ -71,7 +75,10 @@ extension FileManager {
     /// Una app apuntada que ya no está en el teléfono, y de la que solo queda su respaldo. Pasa a inactiva, con la marca puesta: si vuelve a entrar vacía, otro
     /// respaldo no puede guardarse encima. Si no se puede marcar, no se cambia nada. Devuelve si hay que conservarla en la lista.
     func darPorQuitada(_ app: InstalledApp) -> Bool {
-        guard let respaldos = self.appBackupsDirectory, case let suya = app.resignedBundleIdentifier, Respaldo.hay(respaldos, app: suya) else { return false }
+        guard let respaldos = self.appBackupsDirectory, case let suya = app.resignedBundleIdentifier else { return false }
+        // si solo queda uno de antes, es lo que hay de sus datos: pasa a ser el suyo
+        if !Respaldo.hay(respaldos, app: suya) { try? Respaldo.intercambiar(respaldos, app: suya) }
+        guard Respaldo.hay(respaldos, app: suya) else { return false }
         do {
             try Respaldo.marcarSinDevolver(respaldos, app: suya)
             app.isActive = false
@@ -88,6 +95,18 @@ extension FileManager {
             guard Respaldo.hay(respaldos, app: suya), !Respaldo.sinDevolver(respaldos, app: suya) else { continue }
             do { try Respaldo.marcarSinDevolver(respaldos, app: suya) } catch { debugLog("[Respaldos] No se pudo marcar \(suya): \(error)") }
         }
+    }
+}
+
+extension FileManager {
+    /// La app de verdad entró y AleStore no llegó a saberlo: se cerró, o se cortó la conexión, justo entonces. Si el ayudante ya no está no hay nada a medias, y
+    /// terminarlo cambiaría lo de hoy por lo del respaldo. Como no se sabe si volvió todo, ese respaldo se guarda al hacer el siguiente. Devuelve si era así.
+    @discardableResult
+    func olvidarAyudanteSiYaNoEsta(_ app: String) -> Bool {
+        guard let hacia = UserDefaults.standard.ayudantesPuestos[app], !AppsApuntadas.sinVer.contains(app), AppsApuntadas.enSuLugar(app) == .laApp else { return false }
+        UserDefaults.standard.ayudantesPuestos[app] = nil
+        if ["restaurar", "activar"].contains(hacia), let respaldos = self.appBackupsDirectory { Respaldo.apuntarVuelta(respaldos, app: app, entera: false) }
+        return true
     }
 }
 

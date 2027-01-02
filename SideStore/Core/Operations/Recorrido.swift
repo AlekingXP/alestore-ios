@@ -23,23 +23,28 @@ extension InstallAppOperationContext
     func ocupar(_ app: String, conElAyudante: Bool, _ instalar: () async throws -> Void) async throws
     {
         if conElAyudante { self.ponerAyudante(app) } else { try self.exigirQueSeTermine(app) }
+        // figuraba como desactivada y seguía puesta, con sus datos de hoy: no le falta nada del respaldo. Se guarda aparte al hacer el siguiente, por si acaso
+        let nuncaSeFue = !conElAyudante && self.figurabaInactiva && AppsApuntadas.enSuLugar(app) == .laApp
         try await instalar()
         guard !conElAyudante else { return }
         self.quitarAyudante(app)
+        if nuncaSeFue, self.vuelta == nil, let respaldos = FileManager.default.appBackupsDirectory { Respaldo.apuntarVuelta(respaldos, app: app, entera: false) }
         self.darPorDevuelto(app)
     }
     
     /// Se apunta antes de mandarlo: si el envío se corta, no se sabe quién quedó.
     func ponerAyudante(_ app: String)
     {
-        self.ayudantePuesto = true
+        (self.ayudantePuesto, self.lugarDelAyudante) = (true, app)
         UserDefaults.standard.ayudantesPuestos[app] = self.queSeHace
+        AppsApuntadas.seAcabaDePoner(app)
     }
     
     /// El ayudante se quedó a mitad de devolver los datos, y solo él puede terminar. Firmar encima dejaría la app con una mezcla, y otro respaldo se guardaría en
     /// lugar del que se quería restaurar. Si la persona ya borró ese respaldo no hay con qué terminar: firmarla es la única salida.
     func exigirQueSeTermine(_ app: String) throws
     {
+        FileManager.default.olvidarAyudanteSiYaNoEsta(app)
         guard let hacia = UserDefaults.standard.ayudantesPuestos[app], ["restaurar", "activar"].contains(hacia) else { return }
         guard let respaldos = FileManager.default.appBackupsDirectory, Respaldo.hay(respaldos, app: app) else { return }
         switch self.operacion
@@ -124,6 +129,13 @@ struct Recorrido<Resultado>: @unchecked Sendable
         // si no se quitó, no está inactiva
         if desactivaba, self.context.respaldoConfirmado != nil { _ = try? await self.paso(.markAppActive, false) }
         guard self.context.ayudantePuesto else { return error }
+        // la app ya entró, y lo que se cortó fue la respuesta: no hay a quién sacar de su lugar
+        if let app = self.context.lugarDelAyudante, FileManager.default.olvidarAyudanteSiYaNoEsta(app)
+        {
+            self.context.ayudantePuesto = false
+            if case .activate? = self.context.operacion { _ = try? await self.paso(.markAppActive, false) }
+            return error
+        }
         if self.context.restauracionAMedias
         {
             return Firma.NoSePudo(codigo: "BACKUP-008", detalle: InstallAppOperationContext.aMediasDeVolver)

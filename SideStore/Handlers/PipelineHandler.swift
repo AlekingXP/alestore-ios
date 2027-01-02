@@ -297,7 +297,7 @@ final class PipelineHandler: PipelineExecutionHandler,
 
     func saveAsItIsToday(appName: String) async -> Bool {
         await self.ask(title: String(format: NSLocalizedString("“%@” has an unfinished restore", comment: ""), appName),
-                       message: NSLocalizedString("It was cut short, and the app kept being used afterwards. If you continue, the app is saved as it is today, and what it had before that restore is discarded.", comment: ""),
+                       message: NSLocalizedString("It was cut short, and the app kept being used afterwards. If you continue, the app is saved as it is today, and what it had before that restore is discarded. The backup you were restoring is kept.", comment: ""),
                        yes: NSLocalizedString("Save It as It Is Today", comment: ""), unattended: false)
     }
 

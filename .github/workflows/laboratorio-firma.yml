@@ -55,6 +55,7 @@ jobs:
       - name: Que lo que se guarda no lleve llaves
         if: always()
         run: |
+          command -v zstd > /dev/null || brew install zstd # los resultados de Xcode vienen así
           cd alestore/laboratorio/apps
           for x in salida compilado/registros; do [ ! -d "$x" ] || python3 ../../buscar_secretos.py "$x" || { rm -rf "$x"; mal=1; }; done
           exit "${mal:-0}"

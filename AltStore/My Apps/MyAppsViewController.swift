@@ -288,6 +288,8 @@ class MyAppsViewController: UICollectionViewController
         guard !AppManager.shared.isActivelyManagingAnyApp, self.presentedViewController == nil, let backups = FileManager.default.appBackupsDirectory else { return }
 
         let installedApps = InstalledApp.all(in: DatabaseManager.shared.viewContext).filter { !self.dismissedBackupOffers.contains($0.resignedBundleIdentifier) }
+        // «terminar» con la app ya en su sitio cambiaría lo que tiene hoy por lo del respaldo
+        for id in UserDefaults.standard.ayudantesPuestos.keys { FileManager.default.olvidarAyudanteSiYaNoEsta(id) }
         let halfway = UserDefaults.standard.ayudantesPuestos
         let title: String, message: String, actionTitle: String, action: () -> Void
         let installedApp: InstalledApp
@@ -1839,38 +1841,43 @@ private extension MyAppsViewController
         }
     }
 
-    private func hasPreviousBackup(_ installedApp: InstalledApp) -> Bool
+    /// Los respaldos de antes que se conservan: el que había al importar otro, y los que tienen algo que no volvió a la app.
+    private func previousBackups(of installedApp: InstalledApp) -> [PreviousBackup]
     {
-        guard let backups = FileManager.default.appBackupsDirectory else { return false }
-        return Respaldo.existe(Respaldo.lugarDelDeAntes(backups, installedApp.resignedBundleIdentifier))
+        guard let backups = FileManager.default.appBackupsDirectory else { return [] }
+        return Respaldo.deAntes(backups, app: installedApp.resignedBundleIdentifier).map { backup in
+            PreviousBackup(url: backup.sitio, date: backup.dia.map { DateFormatter.localizedString(from: $0, dateStyle: .medium, timeStyle: .short) } ?? NSLocalizedString("Unknown Date", comment: ""))
+        }
     }
 
-    /// Vuelve al respaldo que había antes de importar otro. Se cambian de lugar, no se borra ninguno, y solo después de que la persona diga que sí.
-    func restorePreviousBackup(for installedApp: InstalledApp){
-        restore(installedApp, previous: true)
+    private struct PreviousBackup
+    {
+        let url: URL
+        let date: String
     }
 
-    func restore(_ installedApp: InstalledApp, previous: Bool = false)
+    /// Con `previous` vuelve uno de antes. Se cambian de lugar, no se borra ninguno, y solo después de que la persona diga que sí.
+    private func restore(_ installedApp: InstalledApp, previous: PreviousBackup? = nil)
     {
         Task { @MainActor in
             let message = String(format: NSLocalizedString("This will replace all data you currently have in %@ with what was saved. Once everything is back, the backup is deleted.", comment: ""), installedApp.name)
-            let title = previous ? NSLocalizedString("Restore the backup you had before importing another one?", comment: "") : NSLocalizedString("Are you sure you want to restore this backup?", comment: "")
+            let title = previous.map { String(format: NSLocalizedString("Restore the backup from %@?", comment: ""), $0.date) } ?? NSLocalizedString("Are you sure you want to restore this backup?", comment: "")
             let alertController = UIAlertController(title: title, message: message, preferredStyle: .actionSheet)
             alertController.addAction(.cancel)
             alertController.addAction(UIAlertAction(title: NSLocalizedString("Restore Backup", comment: ""), style: .destructive, handler: { (action) in
                 let resignedID = installedApp.resignedBundleIdentifier
-                if previous
+                let wasSwapped: Bool
+                do
                 {
-                    do
-                    {
+                    wasSwapped = try previous.map { previous in
                         guard let backups = FileManager.default.appBackupsDirectory else { throw OperationError.missingAppGroup(name: Bundle.baseAltStoreAppGroupID) }
-                        try Respaldo.intercambiar(backups, app: resignedID)
-                    }
-                    catch
-                    {
-                        ToastView(error: error, opensLog: true).show(in: self)
-                        return
-                    }
+                        return try Respaldo.intercambiar(backups, app: resignedID, con: previous.url)
+                    } ?? false
+                }
+                catch
+                {
+                    ToastView(error: error, opensLog: true).show(in: self)
+                    return
                 }
                 AppManager.shared.restore(installedApp, presentingViewController: self) { (result) in
                     do
@@ -1883,8 +1890,11 @@ private extension MyAppsViewController
                     catch
                     {
                         debugLog("Failed to restore app: \(error)")
-                        // no se restauró: cada respaldo vuelve a su sitio
-                        if previous, let backups = FileManager.default.appBackupsDirectory { try? Respaldo.intercambiar(backups, app: resignedID) }
+                        // no se restauró: cada respaldo vuelve a su sitio. Si se quedó a medias, no: el que se estaba devolviendo es el que hay que terminar
+                        if wasSwapped, UserDefaults.standard.ayudantesPuestos[resignedID] == nil, let backups = FileManager.default.appBackupsDirectory
+                        {
+                            try? Respaldo.intercambiar(backups, app: resignedID)
+                        }
 
                         DispatchQueue.main.async {
                             ToastView(error: error, opensLog: true).show(in: self)
@@ -2438,9 +2448,14 @@ extension MyAppsViewController
             self.restore(installedApp)
         }
 
-        let restorePreviousBackupAction = UIAction(title: NSLocalizedString("Restore Previous Backup", comment: "Restores the backup saved before the current backup was created."), image: UIImage(systemName: "arrow.down.doc")) { (action) in
-            self.restorePreviousBackup(for: installedApp)
-        }
+        // con más de uno se elige por su fecha
+        let previousBackups = self.previousBackups(of: installedApp)
+        let restorePreviousBackupTitle = NSLocalizedString("Restore Previous Backup", comment: "Restores the backup saved before the current backup was created.")
+        let restorePreviousBackupElement: UIMenuElement = previousBackups.count > 1
+            ? UIMenu(title: restorePreviousBackupTitle, image: UIImage(systemName: "arrow.down.doc"), children: previousBackups.map { backup in
+                UIAction(title: backup.date) { _ in self.restore(installedApp, previous: backup) }
+            })
+            : UIAction(title: restorePreviousBackupTitle, image: UIImage(systemName: "arrow.down.doc")) { _ in self.restore(installedApp, previous: previousBackups.first) }
         
         let deleteBackupAction = UIAction(title: NSLocalizedString("Delete Backup", comment: ""), image: UIImage(systemName: "trash"), attributes: .destructive) { (action) in
             self.deleteBackup(for: installedApp)
@@ -2519,8 +2534,8 @@ extension MyAppsViewController
         }
         
         // have an option to restore the n-1 backup
-        if self.hasPreviousBackup(installedApp){
-            backupSubmenuActions.append(restorePreviousBackupAction)
+        if !previousBackups.isEmpty {
+            backupSubmenuActions.append(restorePreviousBackupElement)
         }
         
         let backupMenu = UIMenu(title: NSLocalizedString("Backup", comment: ""), image: UIImage(systemName: "archivebox"), children: backupSubmenuActions)

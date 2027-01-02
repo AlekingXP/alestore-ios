@@ -202,7 +202,16 @@ public class AppVersion: NSManagedObject
     var localizedVersion: String { self.version }
 }
 public class StoreApp: NSManagedObject { static let altstoreAppID = Bundle.Info.appbundleIdentifier; public var (name, bundleIdentifier) = ("", ""); public var latestAvailableVersion: AppVersion?; var latestSupportedVersion: AppVersion?; var installedApp: InstalledApp? }
-enum AppsApuntadas { static func estaPuesta(_ id: String) async -> Bool { Mundo.actual.instaladas.contains { $0.resignedBundleIdentifier == id && ($0.isActive || $0.isOnDevice) } } }
+enum AppsApuntadas
+{
+    enum Puesto: Equatable { case nadie, laApp, elAyudante }
+    nonisolated(unsafe) private(set) static var sinVer: Set<String> = []
+    static func seAcabaDePoner(_ id: String) { self.sinVer.insert(id) }
+    static func yaContesto(_ id: String) { if self.enSuLugar(id) == .elAyudante { self.sinVer.remove(id) } }
+    /// Lo que anuncia el iPhone de mentira.
+    static func enSuLugar(_ id: String) -> Puesto { Mundo.actual.telefono.apps[id] == nil ? .nadie : Mundo.actual.telefono.esElAyudante(id) ? .elAyudante : .laApp }
+    static func estaPuesta(_ id: String) async -> Bool { Mundo.actual.instaladas.contains { $0.resignedBundleIdentifier == id && ($0.isActive || $0.isOnDevice) } }
+}
 public class LoggedError: NSManagedObject { public enum Operation: String { case install, update, refresh, activate, deactivate, backup, restore, sideload, signIn, resign, remove, unknown } }
 
 public protocol OptionalProtocol { associatedtype Wrapped; static var none: Self { get } }
