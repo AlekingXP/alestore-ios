@@ -113,6 +113,10 @@ final class LecturaEnPantalla: XCTestCase {
                 // de la letra grande solo adivina: eso lo mide testConLaLetraMasGrande, texto por texto
                 let seSabe = [.dynamicType, .textClipped].contains(queja.auditType) || (queja.auditType == .sufficientElementDescription && esUnIdentificador)
                 if seSabe { print("NO CUENTA \(que)") }
+                // el contraste se mide: «Contrast failed» ha salido con letra negra sobre blanco
+                else if queja.auditType == .contrast, !donde.isNull, case let medido = app.screenshot().contraste(en: donde), medido >= 4.5 {
+                    print("NO CUENTA, medido \((medido * 10).rounded() / 10) a 1: \(que)")
+                }
                 // a veces la queja no dice de qué elemento es, y no hay dónde mirar: queda escrita, con una foto de la pantalla
                 else if queja.element == nil || donde.isNull { print("SIN ELEMENTO \(que) \(queja.detailedDescription)"); self.foto("7 queja sin elemento") }
                 else if seVe.contains(donde) { XCTFail(que) } else { print("NO CUENTA, está tapado: \(que)") }

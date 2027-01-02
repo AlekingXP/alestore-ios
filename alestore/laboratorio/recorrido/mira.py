@@ -20,7 +20,7 @@ NO_CUENTAN = re.compile(r"^(?:https?://\S+|[\w.\-/]+|.*\bMIT\b.*|.*(?:License|Co
 
 def main(adjuntos, salida):
     lista = json.load(open(os.path.join(adjuntos, "manifest.json")))
-    mal, cuantas, avisos = [], 0, collections.defaultdict(list)
+    mal, cuantas, legibles, avisos = [], 0, 0, collections.defaultdict(list)
     for prueba in lista:
         cual = "grande" if "LetraGrande" in prueba["testIdentifier"] else "oscuro" if "EnOscuro" in prueba["testIdentifier"] else "normal"
         for x in prueba["attachments"]:
@@ -32,7 +32,11 @@ def main(adjuntos, salida):
                         mal.append(f"{cual}: la app se cerró sola en «{p['pantalla']}»")
                         continue
                     cuantas += 1
-                    for a in p["avisos"]: avisos[(a["que"], p["pantalla"])].append((cual, a["quien"][:70]))
+                    for a in p["avisos"]:
+                        # el contraste se mide en la foto: la revisión de Apple llama ilegible a una letra negra sobre blanco
+                        medido = a.get("medido")
+                        if medido and float(medido) >= 4.5: legibles += 1
+                        else: avisos[(a["que"], p["pantalla"])].append((cual, a["quien"][:70] + (f" ({medido} a 1)" if medido else "")))
                     if p["pantalla"] in DE_FUENTES or p["pantalla"] == "Licencias": continue
                     for t in p["textos"]:
                         if INGLES.search(t) and not NO_CUENTAN.match(t): mal.append(f"{cual}: inglés en «{p['pantalla']}»: {t[:140]!r}")
@@ -44,6 +48,7 @@ def main(adjuntos, salida):
     for (que, pantalla), quien in sorted(avisos.items()):
         print(f"  {pantalla}: {que} ({len(quien)}): " + "; ".join(sorted({q or '(sin nombre)' for _, q in quien})[:4]))
     if not avisos: print("  nada")
+    if legibles: print(f"  Sin contar {legibles} avisos de contraste: medidos en la foto, pasan de 4,5 a 1")
     for x in dict.fromkeys(mal): print("FALLA  " + x)
     if not cuantas: print("FALLA  no se abrió ninguna pantalla")
     return 1 if mal or not cuantas else 0

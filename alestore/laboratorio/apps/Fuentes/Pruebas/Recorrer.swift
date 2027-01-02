@@ -28,3 +28,33 @@ extension XCTestCase {
         add(foto)
     }
 }
+
+extension XCUIScreenshot {
+    /// Cuánto se distingue la letra de su fondo, de 1 a 21: el color que más hay en ese sitio contra el que más se le aleja. Lo mide en la foto, porque la
+    /// revisión de Apple mira a veces donde el texto ya no está, y dice que no se lee una letra negra sobre blanco.
+    func contraste(en sitio: CGRect) -> Double {
+        guard let foto = image.cgImage, image.size.width > 0 else { return 0 }
+        let escala = CGFloat(foto.width) / image.size.width
+        guard let trozo = foto.cropping(to: sitio.applying(CGAffineTransform(scaleX: escala, y: escala)).integral) else { return 0 }
+        let (ancho, alto) = (trozo.width, trozo.height)
+        var b = [UInt8](repeating: 0, count: ancho * alto * 4)
+        b.withUnsafeMutableBytes { m in
+            let lienzo = CGContext(data: m.baseAddress, width: ancho, height: alto, bitsPerComponent: 8, bytesPerRow: ancho * 4,
+                                   space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+            lienzo?.draw(trozo, in: CGRect(x: 0, y: 0, width: ancho, height: alto))
+        }
+        var veces: [UInt32: Int] = [:]
+        for i in stride(from: 0, to: b.count, by: 4) { veces[UInt32(b[i]) << 16 | UInt32(b[i + 1]) << 8 | UInt32(b[i + 2]), default: 0] += 1 }
+        func luz(_ c: UInt32) -> Double {
+            func lineal(_ v: UInt32) -> Double {
+                let x = Double(v & 0xff) / 255
+                return x <= 0.03928 ? x / 12.92 : pow((x + 0.055) / 1.055, 2.4)
+            }
+            return 0.2126 * lineal(c >> 16) + 0.7152 * lineal(c >> 8) + 0.0722 * lineal(c)
+        }
+        guard let fondo = veces.max(by: { $0.value < $1.value }).map({ luz($0.key) }) else { return 0 }
+        // los bordes de las letras son mezclas: un color suelto en menos de ocho puntos no es el de la letra
+        let letras = veces.filter { $0.value >= 8 }.map { luz($0.key) }
+        return letras.map { (max($0, fondo) + 0.05) / (min($0, fondo) + 0.05) }.max() ?? 0
+    }
+}
