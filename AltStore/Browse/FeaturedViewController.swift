@@ -183,7 +183,8 @@ private extension FeaturedViewController
             
             let spacing = 10.0
             let interSectionSpacing = 30.0
-            let titleSize = NSCollectionLayoutSize(widthDimension: .estimated(100), heightDimension: .estimated(30))
+            // the full width, so a long title in a large font wraps instead of running off the screen
+            let titleSize = NSCollectionLayoutSize(widthDimension: .fractionalWidth(1.0), heightDimension: .estimated(30))
             
             switch section
             {
