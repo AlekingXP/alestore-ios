@@ -1423,6 +1423,20 @@ import Testing
         }
     }
     
+    /// Cuando se guardó no había nada en el grupo, porque alguien lo había borrado todo, y la otra app ha vuelto con lo suyo. Un respaldo vacío no vacía la carpeta.
+    @Test func unRespaldoSinNadaDelGrupoNoSeLlevaLoDeLaOtra() throws
+    {
+        try self.llenar()
+        try self.guardaLaOtra("con algo")
+        try FileManager.default.removeItem(at: self.grupo.appendingPathComponent("numero"))
+        try self.respalda()
+        try self.vaciar()
+        try self.otraCarpeta()
+        var (esta, otra) = (self.encargo(), try self.laOtra())
+        (esta.noEstaba, esta.deOtras, otra.noEstaba) = (true, ["group.com.ejemplo"], true)
+        #expect(try Respaldo.restaurar(otra).entera && Respaldo.restaurar(esta).entera && self.lee("numero", en: self.grupo) == "7")
+    }
+    
     /// La app perdió un grupo y ha vuelto a tenerlo: su carpeta entra vacía, y lo que guardaba solo está en un respaldo. Hacer otro no se lo lleva por delante.
     @Test(arguments: [true, false]) func unGrupoQueVuelveVacioNoCuestaLoDeAntes(conOtroEntreMedias: Bool) throws
     {
@@ -1625,14 +1639,15 @@ import Testing
         #expect(try Respaldo.restaurar(otra).entera && self.lee("numero", en: self.grupo) == "lo de la otra, con el reloj bien")
     }
     
-    /// Lo que un día no se pudo guardar falta en ese respaldo, no en los que vengan después. Ni se acumulan, ni se pregunta cada vez.
-    @Test func unHuecoNoEsParaSiempre() throws
+    /// Lo que un día no se pudo guardar, o no volvió, falta en lo de ese día, no en lo que venga después. Ni se acumulan, ni se pregunta cada vez.
+    @Test(arguments: [true, false]) func unHuecoNoEsParaSiempre(alGuardar: Bool) throws
     {
         try self.llenar()
         try self.pon("cerrado", "no se deja", en: self.grupo)
-        try self.respalda(tolera: true, self.terco(alCopiar: { $0.lastPathComponent == "cerrado" }))
+        let terco = self.terco(alCopiar: { $0.lastPathComponent == "cerrado" })
+        try self.respalda(tolera: true, alGuardar ? terco : .deVerdad)
         try self.confirma()
-        try self.restaura()
+        #expect(try self.restaura(tolera: true, alGuardar ? .deVerdad : terco).contains { $0.ruta.hasSuffix("cerrado") })
         for dia in 1 ... 4
         {
             for x in ["cerrado", "numero"] { try self.pon(x, "día \(dia)", en: self.grupo) }
