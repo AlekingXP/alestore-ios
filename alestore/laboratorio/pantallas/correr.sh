@@ -23,10 +23,14 @@ xcrun simctl boot "$ID" 2>/dev/null || true
 hasta 900 xcrun simctl bootstatus "$ID" -b | tail -n 1
 xcrun simctl list devices | grep "$ID"
 hasta 180 xcrun simctl install "$ID" compilado/Build/Products/Debug-iphonesimulator/Pantallas.app
+DATOS="$(xcrun simctl get_app_container "$ID" $APP data)/Documents"
 for idioma in es en; do
-  hasta 600 xcrun simctl launch --console --terminate-running-process "$ID" $APP -AppleLanguages "($idioma)" -AppleLocale "${idioma}_GT" -idioma $idioma 2>&1 | grep -E "FOTO|EN BLANCO|SE SALE|error" | tee -a salida/fotos.txt || true
+  hasta 600 xcrun simctl launch --console --terminate-running-process "$ID" $APP -AppleLanguages "($idioma)" -AppleLocale "${idioma}_GT" -idioma $idioma > /dev/null 2>&1 || true
+  # lo que cuenta lo escribe la app, que termina con FIN
+  for _ in $(seq 1 60); do ! grep -q "^FIN" "$DATOS/fotos-$idioma.txt" 2>/dev/null || break; sleep 5; done
+  cat "$DATOS/fotos-$idioma.txt" | tee -a salida/fotos.txt
 done
-cp "$(xcrun simctl get_app_container "$ID" $APP data)"/Documents/*.png salida/
+cp "$DATOS"/*.png salida/
 xcrun simctl ui "$ID" appearance dark
 for cual in lista 2-grupo-con-otro-nombre intentos/5-la-rechazo-el-iphone; do
   hasta 120 xcrun simctl launch --terminate-running-process "$ID" $APP -AppleLanguages "(es)" -AppleLocale es_GT -queda "$cual" > /dev/null

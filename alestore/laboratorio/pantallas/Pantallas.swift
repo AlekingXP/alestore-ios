@@ -97,7 +97,7 @@ private struct Una: UIViewControllerRepresentable
                     let sobra = lista.contentSize.height + lista.adjustedContentInset.top + lista.adjustedContentInset.bottom - lista.bounds.height
                     if sobra > 0 { ventana.frame.size.height = min(ventana.frame.height + sobra, Self.tope) }
                     await Self.espera(0.6)
-                    if lista.contentSize.width > lista.bounds.width + 0.5 { print("SE SALE \(cual) a \(Int(ancho)): \(lista.contentSize.width)") }
+                    if lista.contentSize.width > lista.bounds.width + 0.5 { Self.apunta("SE SALE \(cual) a \(Int(ancho)): \(lista.contentSize.width)") }
                 }
                 let nombre = "\(idioma)-\(cual.replacingOccurrences(of: "intentos/", with: ""))-\(Int(ancho))-\(estilo == .dark ? "oscuro" : "claro")"
                 for trozo in 1 ... 9
@@ -106,7 +106,7 @@ private struct Una: UIViewControllerRepresentable
                     forma.scale = 2
                     let foto = UIGraphicsImageRenderer(size: ventana.bounds.size, format: forma).image { _ in ventana.drawHierarchy(in: ventana.bounds, afterScreenUpdates: true) }
                     try? foto.pngData()?.write(to: sale.appendingPathComponent("\(nombre)-\(trozo).png"))
-                    print("\(Self.pintada(foto) ? "FOTO" : "EN BLANCO") \(nombre)-\(trozo) \(Int(ventana.bounds.height))")
+                    Self.apunta("\(Self.pintada(foto) ? "FOTO" : "EN BLANCO") \(nombre)-\(trozo) \(Int(ventana.bounds.height))")
                     guard let lista, case let fin = lista.contentSize.height + lista.adjustedContentInset.bottom - lista.bounds.height, lista.contentOffset.y < fin - 1 else { break }
                     // con un poco de lo anterior, para que se vea que siguen
                     lista.contentOffset.y = min(lista.contentOffset.y + lista.bounds.height - lista.adjustedContentInset.top - lista.adjustedContentInset.bottom - 60, fin)
@@ -115,6 +115,16 @@ private struct Una: UIViewControllerRepresentable
                 ventana.isHidden = true
             }
         }
+        Self.apunta("FIN \(idioma)")
+    }
+    
+    /// Va a un archivo, y no solo a la consola: en un Mac de GitHub se perdió una vez la mitad de lo que se había escrito en ella.
+    private static func apunta(_ que: String)
+    {
+        print(que)
+        let sitio = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("fotos-\(UserDefaults.standard.string(forKey: "idioma") ?? "es").txt")
+        let antes = (try? String(contentsOf: sitio, encoding: .utf8)) ?? ""
+        try? (antes + que + "\n").write(to: sitio, atomically: true, encoding: .utf8)
     }
     
     /// Una foto de un solo color es que no se pintó nada.
