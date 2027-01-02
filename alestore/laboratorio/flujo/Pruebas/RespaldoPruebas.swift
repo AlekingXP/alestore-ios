@@ -1117,6 +1117,82 @@ import Testing
         #expect(sale.pendientes.isEmpty && sale.despues.map(\.ruta) == ["App/Documents/notas.txt"] && self.foto(self.datos).filter { !$0.key.contains(".alestore") } == hoy, "\(sale)")
     }
     
+    private struct Azar: RandomNumberGenerator
+    {
+        var x: UInt64
+        mutating func next() -> UInt64 { self.x = self.x &* 6364136223846793005 &+ 1442695040888963407; return self.x ^ (self.x >> 29) }
+    }
+    
+    /// Historias al azar: restauraciones que se cortan en cualquier paso, la app o otra de su grupo que escriben entre medias, y vueltas atrás que también se cortan. Al
+    /// terminar cada una, los datos de la app y los del grupo están como los dejó quien escribió el último, o como el respaldo si la restauración terminó.
+    /// HISTORIAS=3000 SEMILLA=7 corre otras, y más.
+    @Test func cualquierHistoriaTerminaSinMezclas() throws
+    {
+        let deFuera = { (x: String) in ProcessInfo.processInfo.environment[x].flatMap(Int.init) }
+        var (azar, cuenta) = (Azar(x: UInt64(deFuera("SEMILLA") ?? 20270102)), [String: Int]())
+        for (r, que) in [("Documents/a.txt", "a0"), ("Documents/sub/b.txt", "b0"), ("Documents/sub/cerrado", "solo está aquí"), ("Documents/sub/hondo/c.txt", "c0"), ("Library/Preferences/p.plist", "p0")] { try self.pon(r, que) }
+        for (r, que) in [("base.sqlite", "t0"), ("base.sqlite-wal", "d0"), ("otros/x.txt", "x0")] { try self.pon(r, que, en: self.grupo) }
+        try self.respalda(tolera: true, self.disco(copiar: { de, a in
+            if de.lastPathComponent == "cerrado" { throw CocoaError(.fileReadNoPermission) }
+            try FileManager.default.copyItem(at: de, to: a)
+        }))
+        let suyos = { [self.foto(self.datos), self.foto(self.grupo)].map { $0.filter { $0.value != "carpeta" && !$0.key.contains(".alestore") } } }
+        let delRespaldo = suyos()
+        for historia in 1 ... (deFuera("HISTORIAS") ?? 400)
+        {
+            try self.vaciar()
+            try FileManager.default.removeItem(at: self.grupo)
+            for (r, que) in [("Documents/a.txt", "a1"), ("Documents/nuevo/n.txt", "n1"), ("Documents/sub/cerrado", "solo está aquí"), ("Documents/sub/hondo/c.txt", "c1"), ("Library/Preferences/p.plist", "p1")] { try self.pon(r, que) }
+            for (r, que) in [("base.sqlite", "t1"), ("base.sqlite-wal", "d1"), ("otros/y.txt", "y1")] { try self.pon(r, que, en: self.grupo) }
+            var (espera, pasos) = (suyos(), [String]())
+            for vez in 1 ... Int.random(in: 1 ... 4, using: &azar)
+            {
+                let corte = Apagon(en: Int.random(in: 0 ... 34, using: &azar))
+                let volvio = (try? self.restaura(tolera: true, corte.disco)) != nil
+                pasos.append("restaurar \(volvio)")
+                if volvio { espera = delRespaldo }
+                for quien in [0, 1] where Int.random(in: 0 ... 2, using: &azar) == 0
+                {
+                    let (donde, hay) = ([self.datos, self.grupo][quien], suyos()[quien].keys.filter { !$0.hasSuffix("cerrado") }.sorted())
+                    let uno = hay.randomElement(using: &azar) ?? "Documents/otro.txt"
+                    switch Int.random(in: 0 ... 2, using: &azar)
+                    {
+                    case 0: try self.pon(uno, "z\(vez)", en: donde)
+                    case 1: try self.pon((quien == 0 ? "Documents/" : "") + "creado \(vez)/z.txt", "nuevo", en: donde)
+                    default:
+                        guard Respaldo.existe(donde.appendingPathComponent(uno)) else { continue }
+                        try FileManager.default.moveItem(at: donde.appendingPathComponent(uno), to: donde.appendingPathComponent(uno + "-movido\(vez)"))
+                    }
+                    espera[quien] = suyos()[quien]
+                    pasos.append(["escribe la app", "escribe otra"][quien])
+                }
+                if Bool.random(using: &azar) { self.deshace(Apagon(en: Int.random(in: 0 ... 20, using: &azar)).disco); pasos.append("deshacer, cortado") }
+                #expect(self.lee("Documents/sub/cerrado") == "solo está aquí", "\(historia): \(pasos)")
+            }
+            let sale = self.deshace()
+            #expect(sale.pendientes.isEmpty && suyos() == espera, "\(historia): \(pasos)")
+            cuenta[sale.despues.isEmpty ? "sin preguntar" : "preguntando", default: 0] += 1
+            // y nunca queda atascada: se guarda como está hoy, o se restaura
+            if historia % 2 == 0
+            {
+                if !sale.despues.isEmpty { #expect(self.motivo { try self.respalda("dos", tolera: true) } == .noVolvio, "\(historia): \(pasos)") }
+                try self.restaura(tolera: true)
+                espera = delRespaldo
+            }
+            else
+            {
+                let aparte = self.sitio.appendingPathComponent("otro sitio")
+                try FileManager.default.createDirectory(at: aparte, withIntermediateDirectories: true)
+                var e = self.encargo("dos", tolera: true)
+                (e.comoHoy, e.respaldos) = (true, aparte)
+                _ = try Respaldo.respaldar(e)
+                try FileManager.default.removeItem(at: aparte)
+            }
+            #expect(suyos() == espera && !Respaldo.existe(self.taller), "\(historia): \(pasos)")
+        }
+        #expect(cuenta.values.allSatisfy { $0 > 50 } && cuenta.count == 2, "\(cuenta)")
+    }
+    
     /// Donde la app tiene una carpeta con algo que el respaldo no tiene, el respaldo trae un archivo. Se queda la carpeta, y se dice.
     @Test func unArchivoNoQuitaUnaCarpetaConAlgoUnico() throws
     {
