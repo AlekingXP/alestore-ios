@@ -119,6 +119,8 @@ final class LecturaEnPantalla: XCTestCase {
                 return true
             }
             app.swipeUp()
+            // el contraste lo mide en una foto: con la lista todavía en movimiento, mira donde el texto ya no está
+            sleep(3)
         }
     }
 }

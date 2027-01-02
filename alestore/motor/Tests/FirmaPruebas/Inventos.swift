@@ -116,8 +116,18 @@ struct ZipInventado
         return Self([Entrada("Payload/"), Entrada("Payload/A.app/"), Entrada("Payload/A.app/Info.plist", Self.info), Entrada("Payload/A.app/A", ProgramaInventado(clase: 2).bytes, modo: 0o100755)] + mas)
     }
     
-    private static let tabla = (0 ..< 256).map { n in (0 ..< 8).reduce(UInt32(n)) { x, _ in x & 1 == 1 ? x >> 1 ^ 0xedb8_8320 : x >> 1 } }
-    static func crc(_ d: Data) -> UInt32 { ~d.reduce(~UInt32(0)) { Self.tabla[Int(($0 ^ UInt32($1)) & 0xff)] ^ $0 >> 8 } }
+    // por partes: entera, el Swift de los Mac no termina de averiguar sus tipos
+    private static let tabla: [UInt32] = (0 ..< 256).map { (n: UInt32) -> UInt32 in
+        var x = n
+        for _ in 0 ..< 8 { x = x & 1 == 1 ? (x >> 1) ^ 0xedb8_8320 : x >> 1 }
+        return x
+    }
+    static func crc(_ d: Data) -> UInt32
+    {
+        var x: UInt32 = ~0
+        for b in d { x = Self.tabla[Int((x ^ UInt32(b)) & 0xff)] ^ (x >> 8) }
+        return ~x
+    }
     
     var bytes: Data
     {

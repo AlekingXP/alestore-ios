@@ -22,7 +22,7 @@ def main(adjuntos, salida):
     lista = json.load(open(os.path.join(adjuntos, "manifest.json")))
     mal, cuantas, avisos = [], 0, collections.defaultdict(list)
     for prueba in lista:
-        cual = "grande" if "LetraGrande" in prueba["testIdentifier"] else "normal"
+        cual = "grande" if "LetraGrande" in prueba["testIdentifier"] else "oscuro" if "EnOscuro" in prueba["testIdentifier"] else "normal"
         for x in prueba["attachments"]:
             de = os.path.join(adjuntos, x["exportedFileName"])
             nombre = re.sub(r"_\d+_[0-9A-F-]{36}(?=\.\w+$)", "", x["suggestedHumanReadableName"])

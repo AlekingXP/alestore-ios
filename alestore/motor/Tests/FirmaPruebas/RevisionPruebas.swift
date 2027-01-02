@@ -257,13 +257,18 @@ private func ponBiblioteca(_ app: URL, _ nombre: String, _ programa: Data?) thro
         for x in objetos { sitios.append(UInt8(d.count)); d += x }
         let tabla = UInt8(d.count)
         d += sitios
-        return d + Data(count: 6) + [1, 1] + Data(count: 7) + [UInt8(objetos.count)] + Data(count: 7) + [raiz] + Data(count: 7) + [tabla]
+        let final: [(ceros: Int, siguen: [UInt8])] = [(6, [1, 1]), (7, [UInt8(objetos.count)]), (7, [raiz]), (7, [tabla])]
+        for x in final { d += Data(count: x.ceros); d += x.siguen }
+        return d
     }
     
     @Test func unaQueSeInflaNoSeAbre()
     {
         // diez listas, cada una con diez veces la de antes: diez mil millones de unos
-        let bomba = binaria([[0x10, 1]] + (0 ..< 10).map { n in [0xaa] + Array(repeating: UInt8(n), count: 10) } + [[0x51, 0x61], [0xd1, 11, 10]], raiz: 12)
+        var objetos: [[UInt8]] = [[0x10, 1]]
+        for n in 0 ..< 10 { objetos.append([0xaa] + [UInt8](repeating: UInt8(n), count: 10)) }
+        objetos += [[0x51, 0x61], [0xd1, 11, 10]]
+        let bomba = binaria(objetos, raiz: 12)
         #expect(!Firma.Valor.sana(bomba) && Firma.Valor.diccionario(plist: bomba) == nil)
         // la misma repetida pocas veces no es ninguna bomba
         let buena = binaria([[0x10, 1], [0xa3, 0, 0, 0], [0x51, 0x61], [0xd1, 2, 1]], raiz: 3)

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Compila la AleStore de verdad para un simulador de iPhone 15 Pro Max, la abre y entra en cada pantalla, con la letra de siempre y con letra grande.
+# Compila la AleStore de verdad para un simulador de iPhone 15 Pro Max, la abre y entra en cada pantalla: con la letra de siempre, con letra grande y en oscuro.
 # Falla si no abre, si se cierra sola, si falta una pantalla o si un ajuste enseña una frase en inglés. Lo de accesibilidad se cuenta y queda escrito, sin fallar.
 # Hacen falta un Mac con Xcode, xcodegen, los submódulos y alestore/parches/aplicar.sh. No usa ninguna cuenta de Apple.
 set -euo pipefail

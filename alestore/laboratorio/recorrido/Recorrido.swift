@@ -17,10 +17,15 @@ final class Recorrido: XCTestCase {
 
     func testCadaPantalla() throws { try recorre(letra: nil) }
     func testConLetraGrande() throws { try recorre(letra: "UICTContentSizeCategoryAccessibilityL") }
+    func testEnOscuro() throws {
+        XCUIDevice.shared.appearance = .dark
+        defer { XCUIDevice.shared.appearance = .light }
+        try recorre(letra: nil)
+    }
 
     private func recorre(letra: String?) throws {
         let deSiempre = ["-AppleLanguages", "(es)", "-AppleLocale", "es_GT"] + (letra.map { ["-UIPreferredContentSizeCategoryName", $0] } ?? [])
-        // la bienvenida sale una sola vez por instalación: aquí, una por cada tamaño de letra
+        // la bienvenida sale una sola vez por instalación: aquí, una en cada pasada
         app.launchArguments = deSiempre + ["-hasCompletedOnboarding", "NO"]
         abre()
         app.launchArguments = deSiempre
