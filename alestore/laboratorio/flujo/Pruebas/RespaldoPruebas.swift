@@ -1193,6 +1193,27 @@ import Testing
         #expect(cuenta.values.allSatisfy { $0 > 50 } && cuenta.count == 2, "\(cuenta)")
     }
     
+    /// El día del respaldo no se dejó mirar Documents, y la persona lo aceptó así. Al restaurar se queda la de hoy, no una vacía.
+    @Test func unaCarpetaQueNuncaSePudoMirarSeQuedaEntera() throws
+    {
+        try self.llenar()
+        try self.respalda()
+        var m = try #require(try Respaldo.manifiesto(de: self.suyo))
+        m.fichas.removeAll { $0.ruta.hasPrefix("App/Documents/") }
+        m.omitidos.append(.init(ruta: "App/Documents", porque: "iOS no lo permite", necesario: true))
+        m.sello = m.suSello()
+        let guardada = self.suyo.appendingPathComponent("App/Documents")
+        try FileManager.default.removeItem(at: guardada)
+        try FileManager.default.createDirectory(at: guardada, withIntermediateDirectories: true)
+        try JSONEncoder().encode(m).write(to: self.suyo.appendingPathComponent(Respaldo.archivoDelManifiesto))
+        try self.pon("Documents/notas.txt", "de hoy")
+        try self.pon("Library/Preferences/com.ejemplo.plist", "de hoy")
+        let documentos = self.foto(self.datos.appendingPathComponent("Documents"))
+        let faltaron = try self.restaura()
+        #expect(self.foto(self.datos.appendingPathComponent("Documents")) == documentos && self.lee("Library/Preferences/com.ejemplo.plist") == "ajustes")
+        #expect(faltaron.contains { $0.ruta == "App/Documents" && $0.nuncaEstuvo == true })
+    }
+    
     /// Donde la app tiene una carpeta con algo que el respaldo no tiene, el respaldo trae un archivo. Se queda la carpeta, y se dice.
     @Test func unArchivoNoQuitaUnaCarpetaConAlgoUnico() throws
     {

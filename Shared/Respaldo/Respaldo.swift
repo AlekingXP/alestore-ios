@@ -1174,8 +1174,13 @@ extension Respaldo
             while !arriba.isEmpty, encima.insert(arriba).inserted { arriba = Self.arriba(de: arriba) }
         }
         let puesto = fichas.filter { $0.clase != .carpeta }.reduce(into: [String: Estado]()) { sale, f in sale[f.ruta] = Estado(nuevo.appendingPathComponent(f.ruta)) }
-        try disco.escribir(JSONEncoder().encode(Self.foto(destinos)), intento.appendingPathComponent(Self.archivoDeLoQueHabia))
-        try disco.escribir(JSONEncoder().encode(puesto), intento.appendingPathComponent(Self.archivoDeLoPuesto))
+        func apunta(_ x: some Encodable, _ nombre: String) throws
+        {
+            do { try disco.escribir(JSONEncoder().encode(x), intento.appendingPathComponent(nombre)) }
+            catch where Self.sinEspacio(error) { throw Falla(motivo: .sinEspacio, detalle: "Se llenó al apuntar lo que se iba a cambiar.") }
+        }
+        try apunta(Self.foto(destinos), Self.archivoDeLoQueHabia)
+        try apunta(puesto, Self.archivoDeLoPuesto)
 
         /// Qué hay que cambiar en una carpeta: lo que trae el respaldo, y lo que no estaba ese día. Lo del sistema y lo que se crea solo se queda.
         func cambios(en carpeta: String) throws -> [Cambio]
@@ -1193,13 +1198,13 @@ extension Respaldo
             }
             return sale
         }
-        var faltan = try e.raices.filter { enLista.contains($0.ruta) }.flatMap { try cambios(en: $0.ruta) }
+        var faltan = try e.raices.filter { enLista.contains($0.ruta) && !intocables.contains($0.ruta) }.flatMap { try cambios(en: $0.ruta) }
         while !faltan.isEmpty
         {
             let desde = plan.cambios.count
             for c in faltan { plan.cambios.append(Cambio(ruta: c.ruta, habia: c.habia, numero: plan.cambios.count)) }
             faltan = []
-            try disco.escribir(JSONEncoder().encode(plan), intento.appendingPathComponent(Self.archivoDelPlan))
+            try apunta(plan, Self.archivoDelPlan)
             for c in plan.cambios[desde...]
             {
                 let (copia, guardado) = (nuevo.appendingPathComponent(c.ruta), Self.apartado(c.numero, intento))
