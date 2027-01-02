@@ -1247,6 +1247,8 @@
 "Search files" = "Buscar archivos";
 "Select Files" = "Elige archivos";
 "Selected: %lld" = "Elegidos: %lld";
+"Selected" = "Elegido";
+"Not selected" = "Sin elegir";
 "Items: %lld" = "Archivos y carpetas: %lld";
 "Export File" = "Exportar archivo";
 "Extracting %@..." = "Abriendo %@…";
@@ -1856,6 +1858,8 @@
 
 /* Ajustes › Buscar en la red */
 "Discovery" = "Buscar en la red";
+"Automatic search, on" = "Búsqueda automática, encendida";
+"Automatic search, off" = "Búsqueda automática, apagada";
 "Domains" = "Dominios";
 "Searching…" = "Buscando…";
 "Searching for domains…" = "Buscando dominios…";

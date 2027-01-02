@@ -8,10 +8,22 @@ extension XCUIApplication {
         for haciaAbajo in [true, false, true].prefix(pasadas) {
             for _ in 0..<12 {
                 if elemento.exists && elemento.isHittable { return true }
+                if seAcerca(a: elemento) { continue }
                 if haciaAbajo { swipeUp() } else { swipeDown() }
             }
         }
         return false
+    }
+    
+    /// Si ya se sabe que está a menos de una pantalla, un empujón hacia ahí. Un barrido entero se la salta cada vez en un iPhone chico.
+    private func seAcerca(a elemento: XCUIElement) -> Bool {
+        guard elemento.exists, case let (sitio, pantalla) = (elemento.frame, frame), !sitio.isEmpty, !pantalla.isEmpty else { return false }
+        let falta = (sitio.midY - pantalla.midY) / pantalla.height
+        guard (0.05...1).contains(abs(falta)) else { return false }
+        let empujon = max(-0.3, min(0.3, falta)) / 2
+        coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5 + empujon))
+            .press(forDuration: 0.05, thenDragTo: coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5 - empujon)), withVelocity: .slow, thenHoldForDuration: 0.1)
+        return true
     }
     
     /// Los textos que hay en la pantalla, para decir qué salió en lugar de lo que se esperaba.
@@ -33,9 +45,20 @@ extension XCUIScreenshot {
     /// Cuánto se distingue la letra de su fondo, de 1 a 21: el color que más hay en ese sitio contra el que más se le aleja. Lo mide en la foto, porque la
     /// revisión de Apple mira a veces donde el texto ya no está, y dice que no se lee una letra negra sobre blanco.
     func contraste(en sitio: CGRect) -> Double {
-        guard let foto = image.cgImage, image.size.width > 0 else { return 0 }
+        let veces = colores(en: sitio)
+        guard let fondo = veces.max(by: { $0.value < $1.value }).map({ Self.luz($0.key) }) else { return 0 }
+        // los bordes de las letras son mezclas: un color suelto en menos de ocho puntos no es el de la letra
+        let letras = veces.filter { $0.value >= 8 }.map { Self.luz($0.key) }
+        return letras.map { (max($0, fondo) + 0.05) / (min($0, fondo) + 0.05) }.max() ?? 0
+    }
+    
+    /// Lo claro que es el fondo de la pantalla, de 0 a 1. Lo mira en el borde izquierdo, donde no llega nada.
+    var fondo: Double { colores(en: CGRect(x: 2, y: image.size.height * 0.2, width: 6, height: image.size.height * 0.5)).max { $0.value < $1.value }.map { Self.luz($0.key) } ?? 0 }
+    
+    private func colores(en sitio: CGRect) -> [UInt32: Int] {
+        guard let foto = image.cgImage, image.size.width > 0 else { return [:] }
         let escala = CGFloat(foto.width) / image.size.width
-        guard let trozo = foto.cropping(to: sitio.applying(CGAffineTransform(scaleX: escala, y: escala)).integral) else { return 0 }
+        guard let trozo = foto.cropping(to: sitio.applying(CGAffineTransform(scaleX: escala, y: escala)).integral) else { return [:] }
         let (ancho, alto) = (trozo.width, trozo.height)
         var b = [UInt8](repeating: 0, count: ancho * alto * 4)
         b.withUnsafeMutableBytes { m in
@@ -45,16 +68,14 @@ extension XCUIScreenshot {
         }
         var veces: [UInt32: Int] = [:]
         for i in stride(from: 0, to: b.count, by: 4) { veces[UInt32(b[i]) << 16 | UInt32(b[i + 1]) << 8 | UInt32(b[i + 2]), default: 0] += 1 }
-        func luz(_ c: UInt32) -> Double {
-            func lineal(_ v: UInt32) -> Double {
-                let x = Double(v & 0xff) / 255
-                return x <= 0.03928 ? x / 12.92 : pow((x + 0.055) / 1.055, 2.4)
-            }
-            return 0.2126 * lineal(c >> 16) + 0.7152 * lineal(c >> 8) + 0.0722 * lineal(c)
+        return veces
+    }
+    
+    private static func luz(_ c: UInt32) -> Double {
+        func lineal(_ v: UInt32) -> Double {
+            let x = Double(v & 0xff) / 255
+            return x <= 0.03928 ? x / 12.92 : pow((x + 0.055) / 1.055, 2.4)
         }
-        guard let fondo = veces.max(by: { $0.value < $1.value }).map({ luz($0.key) }) else { return 0 }
-        // los bordes de las letras son mezclas: un color suelto en menos de ocho puntos no es el de la letra
-        let letras = veces.filter { $0.value >= 8 }.map { luz($0.key) }
-        return letras.map { (max($0, fondo) + 0.05) / (min($0, fondo) + 0.05) }.max() ?? 0
+        return 0.2126 * lineal(c >> 16) + 0.7152 * lineal(c >> 8) + 0.0722 * lineal(c)
     }
 }

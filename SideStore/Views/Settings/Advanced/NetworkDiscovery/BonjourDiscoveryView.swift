@@ -9,6 +9,17 @@
 import SwiftUI
 import Network
 
+/// Enciende o apaga la búsqueda que se repite sola. El dibujo no dice nada a quien usa VoiceOver.
+private struct AutomaticSearchIcon: View {
+    let isOn: Bool
+
+    var body: some View {
+        Image(systemName: isOn ? "antenna.radiowaves.left.and.right.circle.fill" : "antenna.radiowaves.left.and.right.circle")
+            .foregroundColor(isOn ? .blue : .secondary)
+            .accessibilityLabel(Text(isOn ? "Automatic search, on" : "Automatic search, off"))
+    }
+}
+
 // MARK: - Root View (Domains List)
 
 // Entry point: discovers and lists browsable Bonjour domains.
@@ -55,8 +66,7 @@ struct BonjourDiscoveryView: View {
                         stopAutoRefresh()
                     }
                 } label: {
-                    Image(systemName: isAutoRefreshEnabled ? "antenna.radiowaves.left.and.right.circle.fill" : "antenna.radiowaves.left.and.right.circle")
-                        .foregroundColor(isAutoRefreshEnabled ? .blue : .secondary)
+                    AutomaticSearchIcon(isOn: isAutoRefreshEnabled)
                 }
                 
                 #if !os(tvOS)
@@ -257,8 +267,7 @@ struct ServiceTypesView: View {
                         stopAutoRefresh()
                     }
                 } label: {
-                    Image(systemName: isAutoRefreshEnabled ? "antenna.radiowaves.left.and.right.circle.fill" : "antenna.radiowaves.left.and.right.circle")
-                        .foregroundColor(isAutoRefreshEnabled ? .blue : .secondary)
+                    AutomaticSearchIcon(isOn: isAutoRefreshEnabled)
                 }
                 
                 #if !os(tvOS)
@@ -503,8 +512,7 @@ struct ServiceInstancesView: View {
                         stopAutoRefresh()
                     }
                 } label: {
-                    Image(systemName: isAutoRefreshEnabled ? "antenna.radiowaves.left.and.right.circle.fill" : "antenna.radiowaves.left.and.right.circle")
-                        .foregroundColor(isAutoRefreshEnabled ? .blue : .secondary)
+                    AutomaticSearchIcon(isOn: isAutoRefreshEnabled)
                 }
                 
                 #if !os(tvOS)
@@ -734,8 +742,7 @@ struct ServiceDetailView: View {
                         stopAutoRefresh()
                     }
                 } label: {
-                    Image(systemName: isAutoRefreshEnabled ? "antenna.radiowaves.left.and.right.circle.fill" : "antenna.radiowaves.left.and.right.circle")
-                        .foregroundColor(isAutoRefreshEnabled ? .blue : .secondary)
+                    AutomaticSearchIcon(isOn: isAutoRefreshEnabled)
                 }
                 
                 #if !os(tvOS)

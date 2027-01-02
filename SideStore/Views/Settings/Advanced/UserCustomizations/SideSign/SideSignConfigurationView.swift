@@ -186,6 +186,7 @@ struct SideSignConfigurationView: View {
                     Text("Raw JSON").tag(1)
                 }
                 .pickerStyle(.segmented)
+                .environment(\.colorScheme, .dark) // de día, la opción sin elegir salía en negro sobre el morado
                 .padding(.horizontal, 16)
                 .padding(.top, 4)
 

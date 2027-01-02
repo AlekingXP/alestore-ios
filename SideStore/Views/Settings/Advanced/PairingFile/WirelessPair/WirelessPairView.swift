@@ -15,8 +15,11 @@ struct WirelessPairView: View {
     private let pulse = Animation.interactiveSpring(response: 1.5, dampingFraction: 0.55)
     
     var body: some View {
-        VStack(spacing: 24) {
-            // Pulsing Status Orb
+        VStack(spacing: 0) {
+            // con letra grande no cabe todo: esto se desliza, y el botón sigue a la vista
+            ScrollView {
+                VStack(spacing: 24) {
+                // Pulsing Status Orb
                 ZStack {
                     // Outer breathing glow
                     Circle()
@@ -68,6 +71,7 @@ struct WirelessPairView: View {
                 .frame(height: 220)
                 .padding(.top, 20)
                 .padding(.bottom, 20)
+                .accessibilityHidden(true)
                 
                 // Status Info
                 VStack(spacing: 8) {
@@ -75,7 +79,8 @@ struct WirelessPairView: View {
                         .font(.title2)
                         .fontWeight(.bold)
                         .multilineTextAlignment(.center)
-                    
+                        .padding(.horizontal, 16)
+
                     if viewModel.serviceID == nil {
                         Text(viewModel.subStatusText)
                             .font(.subheadline)
@@ -111,9 +116,11 @@ struct WirelessPairView: View {
                         .padding(.horizontal, 32)
                         .transition(.opacity)
                 }
-                
-                Spacer()
-                
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.bottom, 24)
+            }
+
                 // Main Button
                 SwiftUI.Button(action: togglePairing) {
                     HStack {
@@ -127,11 +134,13 @@ struct WirelessPairView: View {
                     }
                     .font(.headline)
                     .foregroundColor(.white)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 56)
-                    .background(viewModel.isAdvertising ? Color.red : Color.accentColor)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 24)
+                    .padding(.vertical, 8)
+                    .frame(maxWidth: .infinity, minHeight: 56)
+                    .background(viewModel.isAdvertising ? Color.borrar : Color.accentColor)
                     .clipShape(Capsule())
-                    .shadow(color: (viewModel.isAdvertising ? Color.red : Color.accentColor).opacity(0.3), radius: 10, y: 5)
+                    .shadow(color: (viewModel.isAdvertising ? Color.borrar : Color.accentColor).opacity(0.3), radius: 10, y: 5)
                 }
                 .animation(.spring(response: 0.28, dampingFraction: 0.65), value: viewModel.isAdvertising)
                 .padding(.horizontal, 32)

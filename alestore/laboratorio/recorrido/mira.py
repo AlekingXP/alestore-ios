@@ -18,6 +18,11 @@ INGLES = re.compile(r"\b(?:the|and|with|your|you|this|that|from|not|are|was|were
 NO_CUENTAN = re.compile(r"^(?:https?://\S+|[\w.\-/]+|.*\bMIT\b.*|.*(?:License|Copyright|Permission is hereby).*)$", re.S)
 
 
+def claras(archivo):
+    """Las pantallas con el fondo claro."""
+    return {p["pantalla"] for p in json.load(open(archivo)) if p.get("fondo", 0) > 0.5} if os.path.exists(archivo) else set()
+
+
 def main(adjuntos, salida):
     lista = json.load(open(os.path.join(adjuntos, "manifest.json")))
     mal, cuantas, legibles, avisos = [], 0, 0, collections.defaultdict(list)
@@ -40,6 +45,9 @@ def main(adjuntos, salida):
                     if p["pantalla"] in DE_FUENTES or p["pantalla"] == "Licencias": continue
                     for t in p["textos"]:
                         if INGLES.search(t) and not NO_CUENTAN.match(t): mal.append(f"{cual}: inglés en «{p['pantalla']}»: {t[:140]!r}")
+                if cual == "oscuro" and (siguen := claras(de)):
+                    print(f"En oscuro siguen claras {len(siguen)}: " + ", ".join(sorted(siguen)))
+                    if siguen >= claras(os.path.join(salida, "normal-pantallas.json")): mal.append("oscuro: el teléfono no se puso en oscuro, o AleStore no le hace caso")
                 shutil.copy(de, os.path.join(salida, f"{cual}-pantallas.json"))
             elif nombre.lower().endswith((".png", ".jpg", ".jpeg", ".heic")):
                 shutil.copy(de, os.path.join(salida, f"{cual}-{nombre}".replace("/", "-")))

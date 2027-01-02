@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Compila la AleStore de verdad para el simulador, la abre y entra en cada pantalla: en un iPhone 15 Pro Max, con la letra de siempre y en oscuro; y con letra
-# grande en un iPhone SE, el más angosto, que es donde algo deja de caber.
+# Compila la AleStore de verdad para el simulador, la abre y entra en cada pantalla: en un iPhone 15 Pro Max, en claro y en oscuro; y con letra grande en un
+# iPhone SE, el más angosto, que es donde algo deja de caber.
 # Falla si no abre, si se cierra sola, si falta una pantalla o si un ajuste enseña una frase en inglés. Lo de accesibilidad se cuenta y queda escrito, sin fallar.
 # Hacen falta un Mac con Xcode, xcodegen, los submódulos y alestore/parches/aplicar.sh. No usa ninguna cuenta de Apple.
 set -euo pipefail
@@ -40,13 +40,14 @@ codesign --force --sign - --preserve-metadata=identifier,flags --entitlements co
 
 xcodegen generate -q
 BIEN=0
-recorre() { # en qué simulador, cómo se llama lo que deja, y qué pruebas
-  local en="$1" como="$2" datos; shift 2
+recorre() { # en qué simulador, claro u oscuro, cómo se llama lo que deja, y qué prueba
+  local en="$1" aspecto="$2" como="$3" prueba="$4" datos
   hasta 900 xcrun simctl bootstatus "$en" -b | tail -n 1
+  xcrun simctl ui "$en" appearance "$aspecto"
   hasta 180 xcrun simctl install "$en" "$APP"
   aviso "Recorro las pantallas: $como"
   TEST_RUNNER_ALESTORE_ID="$SUYO" hasta 3000 xcodebuild test -project Recorrido.xcodeproj -scheme Recorrido -destination "id=$en" -derivedDataPath compilado/prueba \
-    -resultBundlePath "compilado/$como.xcresult" -collect-test-diagnostics never CODE_SIGN_IDENTITY=- "$@" > "salida/$como.log" 2>&1 || BIEN=1
+    -resultBundlePath "compilado/$como.xcresult" -collect-test-diagnostics never CODE_SIGN_IDENTITY=- "-only-testing:RecorridoEnPantalla/Recorrido/$prueba" > "salida/$como.log" 2>&1 || BIEN=1
   grep -E "error:|Test Case.*(passed|failed)" "salida/$como.log" | sort -u | cut -c1-300 | head -40 || true
   # lo que la app apuntó mientras tanto: sin cuenta ni iPhone, no hay nada de nadie
   datos="$(xcrun simctl get_app_container "$en" "$SUYO" data 2>/dev/null || true)"
@@ -55,7 +56,7 @@ recorre() { # en qué simulador, cómo se llama lo que deja, y qué pruebas
   python3 mira.py "compilado/fotos-$como" salida || BIEN=1
   xcrun simctl shutdown "$en" 2>/dev/null || true # de uno en uno: dos a la vez no caben en la memoria del Mac
 }
-GRANDE=RecorridoEnPantalla/Recorrido/testConLetraGrande
-recorre "$ID" recorrido "-skip-testing:$GRANDE"
-recorre "$CHICO" letra-grande "-only-testing:$GRANDE"
+recorre "$ID" light recorrido testCadaPantalla
+recorre "$ID" dark oscuro testEnOscuro
+recorre "$CHICO" light letra-grande testConLetraGrande
 exit $BIEN

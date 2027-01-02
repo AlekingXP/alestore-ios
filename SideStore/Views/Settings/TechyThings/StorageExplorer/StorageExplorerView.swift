@@ -242,7 +242,8 @@ private struct StorageLocationRowView: View {
             Image(systemName: location.iconName)
                 .font(.title2)
                 .foregroundColor(.accentColor)
-            
+                .accessibilityHidden(true)
+
             VStack(alignment: .leading, spacing: 2) {
                 Text(location.name)
                     .font(.headline)
@@ -256,6 +257,7 @@ private struct StorageLocationRowView: View {
             Image(systemName: "chevron.right")
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundColor(Color.secondary.opacity(0.4))
+                .accessibilityHidden(true)
         }
         .padding(.vertical, 4)
         .contentShape(Rectangle())
@@ -268,6 +270,8 @@ private struct StorageLocationRowView: View {
                 verboseLog("[StorageLocationRowView] Tapped container location: \(location.name) (\(location.url.path))")
                 onSelectFolder?(location.url)
             }
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isButton)
         #else
         SwiftUI.Button {
             verboseLog("[StorageLocationRowView] Tapped container location: \(location.name) (\(location.url.path))")

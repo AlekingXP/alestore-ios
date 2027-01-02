@@ -19,11 +19,8 @@ final class Recorrido: XCTestCase {
 
     func testCadaPantalla() throws { try recorre(letra: nil) }
     func testConLetraGrande() throws { try recorre(letra: "UICTContentSizeCategoryAccessibilityL") }
-    func testEnOscuro() throws {
-        XCUIDevice.shared.appearance = .dark
-        defer { XCUIDevice.shared.appearance = .light }
-        try recorre(letra: nil)
-    }
+    /// El teléfono lo pone en oscuro correr.sh: pedírselo desde aquí no hacía nada.
+    func testEnOscuro() throws { try recorre(letra: nil) }
 
     private func recorre(letra: String?) throws {
         let deSiempre = ["-AppleLanguages", "(es)", "-AppleLocale", "es_GT"] + (letra.map { ["-UIPreferredContentSizeCategoryName", $0] } ?? [])
@@ -108,7 +105,7 @@ final class Recorrido: XCTestCase {
             avisos.append(suyo)
             return true
         }
-        pantallas.append(["pantalla": nombre, "textos": Array(NSOrderedSet(array: textos)) as? [String] ?? textos, "avisos": avisos])
+        pantallas.append(["pantalla": nombre, "textos": Array(NSOrderedSet(array: textos)) as? [String] ?? textos, "avisos": avisos, "fondo": app.screenshot().fondo])
     }
 
     private func vuelve(de fila: String) {

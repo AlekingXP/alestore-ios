@@ -80,15 +80,18 @@ final class SourcesViewController: UICollectionViewController
         self.placeholderView.detailTextLabel.textAlignment = .natural
         backgroundView.addSubview(self.placeholderView)
         
-        let fontDescriptor = UIFontDescriptor.preferredFontDescriptor(withTextStyle: .title3).bolded()
+        // va detrás de la lista y no se desliza: con la letra más grande se metía debajo de la tarjeta
+        let category = self.traitCollection.preferredContentSizeCategory
+        let largestThatFits = UITraitCollection(preferredContentSizeCategory: category.isAccessibilityCategory ? .extraExtraExtraLarge : category)
+        let fontDescriptor = UIFontDescriptor.preferredFontDescriptor(withTextStyle: .title3, compatibleWith: largestThatFits).bolded()
         self.placeholderView.textLabel.font = UIFont(descriptor: fontDescriptor, size: 0.0)
-        self.placeholderView.detailTextLabel.font = UIFont.preferredFont(forTextStyle: .body)
+        self.placeholderView.detailTextLabel.font = UIFont.preferredFont(forTextStyle: .body, compatibleWith: largestThatFits)
         self.placeholderView.detailTextLabel.textAlignment = .natural
         
         self.placeholderViewButton = UIButton(type: .system, primaryAction: UIAction(title: NSLocalizedString("View Recommended Sources", comment: "")) { [weak self] _ in
             self?.performSegue(withIdentifier: "addSource", sender: nil)
         })
-        self.placeholderViewButton.titleLabel?.font = UIFont.preferredFont(forTextStyle: .body)
+        self.placeholderViewButton.titleLabel?.font = UIFont.preferredFont(forTextStyle: .body, compatibleWith: largestThatFits)
         self.placeholderView.stackView.spacing = 15
         self.placeholderView.stackView.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 15, leading: 15, bottom: 15, trailing: 15)
         self.placeholderView.stackView.isLayoutMarginsRelativeArrangement = true

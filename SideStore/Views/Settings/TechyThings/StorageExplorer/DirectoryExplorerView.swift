@@ -604,12 +604,14 @@ private struct ItemRow: View {
                 Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
                     .foregroundColor(isSelected ? .accentColor : .secondary)
                     .imageScale(.large)
+                    .accessibilityLabel(Text(isSelected ? "Selected" : "Not selected"))
             }
-            
+
             Image(systemName: item.isDirectory ? "folder.fill" : fileIcon(for: item.url))
                 .font(.title2)
                 .foregroundColor(item.isDirectory ? .blue : .secondary)
-            
+                .accessibilityHidden(true)
+
             VStack(alignment: .leading, spacing: 2) {
                 if isTextWrapEnabled {
                     Text(item.name)
@@ -676,6 +678,8 @@ private struct AdaptiveTappableRow<Content: View>: View {
         content()
             .contentShape(Rectangle())
             .onTapGesture(perform: action)
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isButton)
         #else
         SwiftUI.Button(action: action) {
             content()

@@ -291,9 +291,10 @@ struct AnisetteDataView: View {
                     Text("Raw JSON").tag(1)
                 }
                 .pickerStyle(.segmented)
+                .environment(\.colorScheme, .dark) // de día, la opción sin elegir salía en negro sobre el morado
                 .padding(.horizontal, 16)
                 .padding(.top, 4)
-                
+
                 if viewModel.viewMode == 0 {
                     // SECTION 1: PRIMARY CLIENT HEADERS
                     VStack(alignment: .leading, spacing: 8) {
@@ -456,13 +457,14 @@ struct AnisetteDataView: View {
                         
                         VStack(spacing: 12) {
                             TextEditor(text: $viewModel.rawEditableJSON)
-                                .font(.system(size: 12, design: .monospaced))
-                                .foregroundColor(.primary)
+                                .font(.system(.footnote, design: .monospaced))
+                                .foregroundColor(.white)
                                 .frame(minHeight: 320)
                                 .padding(8)
-                                .background(Color.white.opacity(0.06))
+                                .aspectoDeEscribir()
                                 .cornerRadius(10)
-                            
+                                .accessibilityLabel(Text("RAW CONFIGURATION JSON"))
+
                             SwiftUI.Button {
                                 Task {
                                     await viewModel.saveRawJSON()
@@ -747,29 +749,31 @@ struct AnisetteDataView: View {
             if isMultiline {
                 #if !os(tvOS)
                 TextEditor(text: text)
-                    .font(.system(size: 12, design: .monospaced))
-                    .foregroundColor(.primary)
+                    .font(.system(.footnote, design: .monospaced))
+                    .foregroundColor(.white)
                     .frame(minHeight: 64)
                     .padding(6)
-                    .background(Color.white.opacity(0.06))
+                    .aspectoDeEscribir()
                     .cornerRadius(8)
+                    .accessibilityLabel(Text(title))
                 #else
                 TextField(placeholder, text: text)
-                    .font(.system(size: 13, design: .monospaced))
-                    .foregroundColor(.white)
+                    .font(.system(.footnote, design: .monospaced))
                     .padding(8)
-                    .background(Color.white.opacity(0.06))
+                    .aspectoDeEscribir()
                     .cornerRadius(8)
+                    .accessibilityLabel(Text(title))
                 #endif
             } else {
                 TextField(placeholder, text: text)
-                    .font(.system(size: 13, design: .monospaced))
-                    .foregroundColor(.white)
+                    .font(.system(.footnote, design: .monospaced))
                     .autocapitalization(autocapitalization)
                     .disableAutocorrection(true)
                     .padding(8)
-                    .background(Color.white.opacity(0.06))
+                    .frame(minHeight: 44)
+                    .aspectoDeEscribir()
                     .cornerRadius(8)
+                    .accessibilityLabel(Text(title))
             }
         }
         .padding(.horizontal, 16)
