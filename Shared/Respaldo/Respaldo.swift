@@ -1354,7 +1354,7 @@ extension Respaldo
     }
 
     /// Las carpetas de grupos que usa también otra app y hoy tienen algo. `siguen`: no hay nada que devolverles, porque están igual que en el respaldo, porque este no
-    /// trae nada suyo, o porque la app no estaba puesta y en esa misma carpeta sigue todo lo que dejó. `cambiaron`: devolverlas quitaría lo que hay.
+    /// trae nada suyo, o porque la app no estaba puesta y en esa misma carpeta sigue todo lo que dejó, o algo posterior. `cambiaron`: devolverlas quitaría lo que hay.
     private static func compartidas(_ e: Encargo, _ m: Manifiesto) -> (siguen: [String], cambiaron: [String])
     {
         var sale = (siguen: [String](), cambiaron: [String]())
@@ -1367,7 +1367,9 @@ extension Respaldo
                 guard let x = hoy[f.ruta], x.clase == f.clase, x.destino == f.destino else { return false }
                 return f.clase != .archivo || (x.bytes == f.bytes && (try? Self.resumen(carpeta.appendingPathComponent(Self.resto(f.ruta, de: g))).sha256) == f.sha256)
             }
-            let esLaQueDejo = e.noEstaba && m.carpetas?[g] != nil && m.carpetas?[g] == Self.identidad(carpeta) && suyas.allSatisfy { hoy[$0.ruta] != nil }
+            // uno distinto y más viejo no lo escribió la otra después: lo trajo un respaldo suyo de antes
+            func posterior(_ f: Ficha) -> Bool { hoy[f.ruta]?.cambio.map { $0.timeIntervalSince1970 > Double(m.cuando) } == true }
+            let esLaQueDejo = e.noEstaba && m.carpetas?[g] != nil && m.carpetas?[g] == Self.identidad(carpeta) && suyas.allSatisfy { posterior($0) || igual($0) }
             if suyas.isEmpty || esLaQueDejo || (suyas.count == hoy.count && suyas.allSatisfy(igual)) { sale.siguen.append(g) } else { sale.cambiaron.append(g) }
         }
         return sale

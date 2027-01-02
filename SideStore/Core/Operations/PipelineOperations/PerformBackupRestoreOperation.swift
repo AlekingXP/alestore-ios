@@ -196,12 +196,14 @@ final class PerformBackupRestoreOperation: BasePipelineOperation<InstallAppOpera
         var lastSign = Date()
         while true {
             await self.pause(patience.step)
+            // primero el enlace: el ayudante lo manda después de escribir cómo terminó, así que si ya llegó, lo que se lee ahora es lo último
+            let link = inbox.link
             let result = Respaldo.resultado(backups, app: app).flatMap { $0.pedido == request ? $0 : nil }
             if let result {
                 if result.terminado { return (request, result) }
                 if result.total > 0 { self.setProgress(Int64(Double(result.hechos) / Double(result.total) * 95)) }
                 if result.sigueVivo { lastSign = Date(); continue }
-            } else if let link = inbox.link {
+            } else if let link {
                 // volvió por el enlace sin dejar nada escrito: no alcanza la carpeta de AleStore
                 switch link {
                 case .success: throw Firma.NoSePudo(codigo: "GROUP-010", detalle: "El ayudante no dejó nada donde AleStore lo ve.")

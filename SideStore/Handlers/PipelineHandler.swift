@@ -284,12 +284,14 @@ final class PipelineHandler: PipelineExecutionHandler,
     }
 
     func keepSharedFolders(appName: String, sharedWith others: [String]) async -> Bool {
+        let names = ListFormatter.localizedString(byJoining: others)
         let title = others.isEmpty
             ? String(format: NSLocalizedString("“%@” shares data with another app", comment: ""), appName)
-            : String(format: NSLocalizedString("“%1$@” shares data with %2$@", comment: ""), appName, ListFormatter.localizedString(byJoining: others))
-        return await self.ask(title: title,
-                              message: NSLocalizedString("What they share is not the same today as in the backup. If you continue, it stays as it is today, and everything else goes back to the day of the backup. The backup is kept.", comment: ""),
-                              yes: NSLocalizedString("Restore Everything Else", comment: ""), unattended: false)
+            : String(format: NSLocalizedString("“%1$@” shares data with %2$@", comment: ""), appName, names)
+        var message = NSLocalizedString("What they share is not the same today as in the backup. If you continue, it stays as it is today, and everything else goes back to the day of the backup. The backup is kept.", comment: "")
+        // con la otra fuera, esa carpeta es solo de esta app, y vuelve con lo demás
+        if !others.isEmpty { message += "\n\n" + String(format: NSLocalizedString("To bring back what they shared that day instead, cancel and deactivate %@ first.", comment: ""), names) }
+        return await self.ask(title: title, message: message, yes: NSLocalizedString("Restore Everything Else", comment: ""), unattended: false)
     }
 
     /// Uno de antes vale: sin pantalla, sigue. Uno que no reconoce nunca se devuelve sin que la persona lo diga.

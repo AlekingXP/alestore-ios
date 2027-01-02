@@ -557,6 +557,22 @@ import Testing
         #expect(Firma.informes.uno(self.id)?.hallazgos.contains { $0.codigo == "BACKUP-009" && $0.detalle.contains(self.elGrupo(m)) } == true)
     }
     
+    /// Lo que aconseja esa pregunta: con la otra desactivada, lo que compartían ese día vuelve con lo demás, sin preguntar. Da igual si la primera estaba puesta.
+    @Test(arguments: [true, false]) func conLaOtraFueraVuelveLoQueCompartian(activando: Bool) async throws
+    {
+        let m = try Mundo()
+        let app = try await self.puesta(m), (otra, compartida) = try await self.conOtra(m)
+        try await m.hacer(activando ? .deactivate(app) : .backup(app))
+        try FileManager.default.removeItem(at: compartida.appendingPathComponent("compartido.txt"))
+        try self.escribe(["fotos/nueva.jpg": "de la otra"], compartida)
+        try await m.hacer(.deactivate(otra))
+        m.olvidarPreguntas()
+        try await m.hacer(activando ? .activate(app) : .restore(app))
+        #expect(self.lee(compartida.appendingPathComponent("compartido.txt")) == "de los dos" && m.preguntas.isEmpty && !Respaldo.hay(self.respaldos(m), app: self.id), "\(m.preguntas)")
+        // y lo de la otra sigue en el suyo
+        #expect(self.lee(m.respaldo(otra.resignedBundleIdentifier).appendingPathComponent("\(self.elGrupo(m))/fotos/nueva.jpg")) == "de la otra")
+    }
+    
     /// La app pasa por una versión sin su grupo, se respalda así, y vuelve a tenerlo con la carpeta vacía. Lo que guardaba ahí sigue en algún respaldo.
     @Test func unGrupoQueVuelveVacioNoPierdeLoQueGuardaba() async throws
     {

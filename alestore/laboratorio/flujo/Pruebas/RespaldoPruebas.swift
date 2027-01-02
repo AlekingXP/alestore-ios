@@ -1262,6 +1262,10 @@ import Testing
         for (r, que) in [("ajustes.plist", "de la otra"), ("foto", "nueva")] { try self.pon(r, que, en: self.grupo) }
         let deHoy = self.foto(self.grupo)
         #expect(try Respaldo.restaurar(e).entera && self.foto(self.grupo) == deHoy && self.lee("Documents/notas.txt") == "hola")
+        // la otra restauró un respaldo suyo de antes: lo que hay es más viejo que lo que esta dejó
+        try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -3600)], ofItemAtPath: self.grupo.appendingPathComponent("ajustes.plist").path)
+        #expect(self.falla { _ = try Respaldo.restaurar(e) }?.deOtra == ["group.com.ejemplo"])
+        try self.pon("ajustes.plist", "de la otra", en: self.grupo)
         try FileManager.default.removeItem(at: self.grupo.appendingPathComponent("numero"))
         #expect(self.falla { _ = try Respaldo.restaurar(e) }?.deOtra == ["group.com.ejemplo"] && self.lee("ajustes.plist", en: self.grupo) == "de la otra")
         try self.otraCarpeta(["ajustes.plist": "de la otra", "numero": "9"])
@@ -1277,9 +1281,12 @@ import Testing
         try self.pon("Documents/notas.txt", "hola")
         try self.respalda()
         try self.pon("foto", "de la otra", en: self.grupo)
-        var e = self.encargo()
-        e.noEstaba = true
-        #expect(try Respaldo.restaurar(e).entera && self.lee("foto", en: self.grupo) == "de la otra")
+        for puesta in [false, true]
+        {
+            var e = self.encargo()
+            (e.noEstaba, e.deOtras) = (!puesta, ["group.com.ejemplo"])
+            #expect(try Respaldo.restaurar(e).entera && self.lee("foto", en: self.grupo) == "de la otra", "\(puesta)")
+        }
     }
     
     /// La app perdió un grupo y ha vuelto a tenerlo: su carpeta entra vacía, y lo que guardaba solo está en un respaldo. Hacer otro no se lo lleva por delante.
@@ -1496,21 +1503,20 @@ import Testing
         try self.pon("Documents/paquete/a", "hoy")
         let paquete = self.datos.appendingPathComponent("Documents/paquete")
         try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: paquete.path)
-        // las pruebas corren como administrador, que sí podría
+        // las pruebas corren como administrador, que sí podría. A los demás el disco no les deja mover una carpeta así, ni sacar o meter nada en ella
         let cerrada = { @Sendable (x: URL) in ((try? FileManager.default.attributesOfItem(atPath: x.path))?[.posixPermissions] as? NSNumber)?.intValue == 0o555 }
+        let noDeja = { @Sendable (de: URL, a: URL) in [de, de.deletingLastPathComponent(), a.deletingLastPathComponent()].contains(where: cerrada) }
         // si algo falla después, vuelve con sus permisos
         try self.pon("Library/otra.txt", "hoy")
-        #expect(throws: (any Error).self) { try self.restaura(self.terco(alMover: { de, _ in de.lastPathComponent == "otra.txt" || cerrada(de) })) }
+        #expect(throws: (any Error).self) { try self.restaura(self.terco(alMover: { de, a in de.lastPathComponent == "otra.txt" || noDeja(de, a) })) }
         #expect(self.lee("Documents/paquete/a") == "hoy" && cerrada(paquete))
-        try self.restaura(self.terco(alMover: { de, _ in cerrada(de) }))
+        try self.restaura(self.terco(alMover: noDeja))
         #expect(self.lee("Documents/paquete/a") == "aquel día" && !Respaldo.existe(self.taller))
     }
     
-    /// El día del respaldo no se dejó mirar Documents, y la persona lo aceptó así. Al restaurar se queda la de hoy, no una vacía.
-    @Test func unaCarpetaQueNuncaSePudoMirarSeQuedaEntera() throws
+    /// Deja el respaldo como si ese día iOS no hubiera dejado mirar Documents: la carpeta está, sin nada dentro. Al administrador no se le niega ninguna.
+    private func sinPoderMirarDocuments() throws
     {
-        try self.llenar()
-        try self.respalda()
         var m = try #require(try Respaldo.manifiesto(de: self.suyo))
         m.fichas.removeAll { $0.ruta.hasPrefix("App/Documents/") }
         m.omitidos.append(.init(ruta: "App/Documents", porque: "iOS no lo permite", necesario: true))
@@ -1519,6 +1525,27 @@ import Testing
         try FileManager.default.removeItem(at: guardada)
         try FileManager.default.createDirectory(at: guardada, withIntermediateDirectories: true)
         try JSONEncoder().encode(m).write(to: self.suyo.appendingPathComponent(Respaldo.archivoDelManifiesto))
+    }
+    
+    /// Lo que había dentro solo está en el respaldo anterior.
+    @Test func siNoSeDejoMirarUnaCarpetaSeGuardaElAnterior() throws
+    {
+        try self.llenar()
+        try self.respalda()
+        try self.confirma()
+        try self.respalda("dos")
+        try self.sinPoderMirarDocuments()
+        try self.confirma("dos")
+        try #require(self.deAntes.count == 1)
+        #expect(self.lee("App/Documents/notas.txt", en: self.deAntes[0]) == "hola")
+    }
+    
+    /// El día del respaldo no se dejó mirar Documents, y la persona lo aceptó así. Al restaurar se queda la de hoy, no una vacía.
+    @Test func unaCarpetaQueNuncaSePudoMirarSeQuedaEntera() throws
+    {
+        try self.llenar()
+        try self.respalda()
+        try self.sinPoderMirarDocuments()
         try self.pon("Documents/notas.txt", "de hoy")
         try self.pon("Library/Preferences/com.ejemplo.plist", "de hoy")
         let documentos = self.foto(self.datos.appendingPathComponent("Documents"))
