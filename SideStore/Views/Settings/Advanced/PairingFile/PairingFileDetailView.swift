@@ -144,7 +144,7 @@ struct PairingFileDetailView: View {
                 divider
                 metadataRow(label: "Protocol Type", value: mode.shownName)
                 divider
-                metadataRow(label: "Status", value: isInstalled ? NSLocalizedString("In use", comment: "") : NSLocalizedString("Missing", comment: ""), valueColor: isInstalled ? .green : .red)
+                metadataRow(label: "Status", value: isInstalled ? NSLocalizedString("In use", comment: "") : NSLocalizedString("Missing", comment: ""), valueColor: isInstalled ? .bien : .mal)
                 if isInstalled {
                     divider
                     metadataRow(label: "File Size", value: ByteCountFormatter.string(fromByteCount: fileSize, countStyle: .file))

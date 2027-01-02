@@ -194,6 +194,26 @@ private struct StepButton: View {
     }
 }
 
+/// El botón gris de un paso. De noche, el morado sobre ese gris se queda en 3,6 a 1, así que ahí la letra va en blanco.
+private struct SecondaryLabel: View {
+    let title: String
+    let icon: String
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: icon)
+            Text(title)
+        }
+        .font(.headline)
+        .foregroundColor(colorScheme == .dark ? .white : .accentColor)
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 14)
+        .background(.ultraThinMaterial)
+        .cornerRadius(12)
+    }
+}
+
 private struct LaterButton: View {
     let action: () -> Void
 
@@ -329,18 +349,12 @@ private struct PairingFileStep: View {
             VStack(spacing: 12) {
                 #if !os(tvOS)
                     SwiftUI.Button(action: { isShowingFilePicker = true }) {
-                        HStack(spacing: 8) {
-                            Image(systemName: "square.and.arrow.down")
-                            Text(hasPairingFile
+                        SecondaryLabel(
+                            title: hasPairingFile
                                 ? NSLocalizedString("Choose Different File", comment: "")
-                                : NSLocalizedString("Select Pairing File", comment: ""))
-                        }
-                        .font(.headline)
-                        .foregroundColor(.accentColor)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 14)
-                        .background(.ultraThinMaterial)
-                        .cornerRadius(12)
+                                : NSLocalizedString("Select Pairing File", comment: ""),
+                            icon: "square.and.arrow.down"
+                        )
                     }
 
                     SwiftUI.Button(action: {
@@ -441,16 +455,7 @@ private struct LocalDevVPNStep: View {
             VStack(spacing: 12) {
                 if !isConnected {
                     SwiftUI.Button(action: verifyVPN) {
-                        HStack(spacing: 8) {
-                            Image(systemName: "bolt.horizontal.fill")
-                            Text(NSLocalizedString("Verify VPN", comment: ""))
-                        }
-                        .font(.headline)
-                        .foregroundColor(.accentColor)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 14)
-                        .background(.ultraThinMaterial)
-                        .cornerRadius(12)
+                        SecondaryLabel(title: NSLocalizedString("Verify VPN", comment: ""), icon: "bolt.horizontal.fill")
                     }
                 }
 

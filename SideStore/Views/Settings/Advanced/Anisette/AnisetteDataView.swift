@@ -441,12 +441,12 @@ struct AnisetteDataView: View {
                         HStack {
                             Spacer()
                             Label("Save Overrides", systemImage: "checkmark.circle.fill")
-                                .font(.system(size: 17, weight: .bold))
-                                .foregroundColor(.white)
+                                .font(.body.weight(.bold))
+                                .foregroundColor(.morado)
                             Spacer()
                         }
-                        .frame(height: 50)
-                        .background(Color.accentColor)
+                        .frame(minHeight: 50)
+                        .background(Color.white)
                         .cornerRadius(14)
                     }
                     .disabled(viewModel.clientInfo.isEmpty || viewModel.userAgent.isEmpty)
@@ -473,12 +473,12 @@ struct AnisetteDataView: View {
                                 HStack {
                                     Spacer()
                                     Label("Save Raw JSON", systemImage: "square.and.arrow.down.fill")
-                                        .font(.system(size: 16, weight: .bold))
-                                        .foregroundColor(.white)
+                                        .font(.callout.weight(.bold))
+                                        .foregroundColor(.morado)
                                     Spacer()
                                 }
-                                .frame(height: 48)
-                                .background(Color.accentColor)
+                                .frame(minHeight: 48)
+                                .background(Color.white)
                                 .cornerRadius(12)
                             }
                             .disabled(viewModel.rawEditableJSON.isEmpty)
@@ -515,7 +515,9 @@ struct AnisetteDataView: View {
                                                 Text(isCopiedServer ? "Copied" : "Copy")
                                             }
                                             .font(.footnote.weight(.semibold))
-                                            .foregroundColor(isCopiedServer ? .green : .accentColor)
+                                            .foregroundColor(isCopiedServer ? .bien : .white)
+                                            .frame(minHeight: 44)
+                                            .contentShape(Rectangle())
                                         }
                                     }
                                     
@@ -564,11 +566,13 @@ struct AnisetteDataView: View {
                                             Text("Fetch")
                                         }
                                         .font(.footnote.weight(.semibold))
-                                        .foregroundColor(.accentColor)
+                                        .foregroundColor(.white)
                                         .padding(.horizontal, 10)
                                         .padding(.vertical, 5)
                                         .background(Color.white.opacity(0.1))
                                         .cornerRadius(8)
+                                        .frame(minHeight: 44)
+                                        .contentShape(Rectangle())
                                     }
                                     .buttonStyle(.borderless)
                                 }
@@ -647,7 +651,7 @@ struct AnisetteDataView: View {
                             HStack {
                                 Label("Reset to Defaults", systemImage: "arrow.circlepath")
                                     .font(.system(size: 16, weight: .bold))
-                                    .foregroundColor(.red)
+                                    .foregroundColor(.mal)
                                 Spacer()
                             }
                             .padding(.horizontal, 16)

@@ -332,18 +332,18 @@ struct PairingFileManagementView: View {
             if isValid {
                 Text("Configured")
                     .font(.system(size: 12, weight: .semibold))
-                    .foregroundColor(.green)
+                    .foregroundColor(.bien)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 3)
-                    .background(Color.green.opacity(0.15))
+                    .background(Color.black.opacity(0.25))
                     .cornerRadius(6)
             } else {
                 Text("Invalid")
                     .font(.system(size: 12, weight: .semibold))
-                    .foregroundColor(.orange)
+                    .foregroundColor(.ojo)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 3)
-                    .background(Color.orange.opacity(0.15))
+                    .background(Color.black.opacity(0.25))
                     .cornerRadius(6)
             }
 
@@ -363,7 +363,7 @@ struct PairingFileManagementView: View {
 
             Text(LocalizedStringKey(proto == .rppairing ? "Remote Pairing File" : "Lockdown Pairing File"))
                 .font(.system(size: 16, weight: .bold))
-                .foregroundColor(Color.white.opacity(0.8))
+                .foregroundColor(Color.white.opacity(0.9))
 
             Spacer()
 
