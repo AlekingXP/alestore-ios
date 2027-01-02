@@ -131,7 +131,7 @@ final class Recorrido: XCTestCase {
     }
 
     /// Qué hay y a qué altura. Si después de empujar es lo mismo, ya no hay más abajo.
-    private func sitios(_ x: XCUIElementSnapshot) -> Set<String> { x.children.reduce(into: ["\(x.label) \(Int(x.frame.minY))"]) { $0.formUnion(sitios($1)) } }
+    private func sitios(_ x: XCUIElementSnapshot) -> Set<String> { x.children.reduce(into: ["\(x.label) \(x.frame.minY.rounded())"]) { $0.formUnion(sitios($1)) } }
 
     private func textos(_ todo: XCUIElementSnapshot) -> [String] {
         var suyos: [String] = []
@@ -147,11 +147,13 @@ final class Recorrido: XCTestCase {
     /// No cuentan las que tapa una barra ni las de un botón apagado.
     private func pocoContraste(_ todo: XCUIElementSnapshot) -> [[String: String]] {
         let (barra, pestanas, foto) = (app.navigationBars.firstMatch, app.tabBars.firstMatch, app.screenshot())
-        let (arriba, abajo) = (barra.exists ? barra.frame.maxY : 0, pestanas.exists ? pestanas.frame.minY : app.frame.maxY)
+        var seVe = app.frame
+        if barra.exists { seVe = seVe.divided(atDistance: barra.frame.maxY, from: .minYEdge).remainder }
+        if pestanas.exists { seVe.size.height = max(0, pestanas.frame.minY - seVe.minY) }
         var mal: [[String: String]] = []
         func baja(_ x: XCUIElementSnapshot) {
             guard x.isEnabled else { return }
-            if x.elementType == .staticText || (x.elementType == .button && x.children.isEmpty), !x.label.isEmpty, !x.frame.isEmpty, x.frame.minY >= arriba, x.frame.maxY <= abajo {
+            if x.elementType == .staticText || (x.elementType == .button && x.children.isEmpty), !x.label.isEmpty, !x.frame.isEmpty, seVe.contains(x.frame) {
                 let medido = foto.contraste(en: x.frame)
                 if medido < 4.5 { mal.append(["que": "Letra que cuesta leer", "detalle": "", "quien": x.label, "medido": String(format: "%.1f", medido)]) }
             }
