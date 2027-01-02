@@ -1857,7 +1857,7 @@
    "motor": "aparato",
    "origen": "sidestore",
    "quien": "aparato",
-   "recomendacion": "Vuelve a firmarla desde «Mis apps»: la app vuelve a su sitio con sus datos. No la borres.",
+   "recomendacion": "Si la estabas restaurando o activando, termina de restaurarla desde «Mis apps». Si no, vuelve a firmarla: la app vuelve a su sitio con sus datos. No la borres.",
    "tecnica": "La operación se cortó después de ponerlo, y la app no pudo volver a su sitio. Sus datos siguen en el iPhone.",
    "usuario": "El ayudante de respaldos sigue en el lugar de la app."
   },

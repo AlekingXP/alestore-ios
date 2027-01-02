@@ -972,6 +972,23 @@ import Testing
         }
     }
     
+    /// Para elegir uno de antes se enseña el día en que se hizo, también si se trajo hoy de fuera.
+    @Test func elDiaEsElDeCuandoSeHizo() throws
+    {
+        try self.llenar()
+        var e = self.encargo()
+        e.cuando = Date(timeIntervalSince1970: 1_700_000_000)
+        _ = try Respaldo.respaldar(e)
+        let fuera = self.sitio.appendingPathComponent("fuera")
+        try FileManager.default.copyItem(at: self.suyo, to: fuera)
+        for _ in 1 ... 2 { try Respaldo.importar(fuera, app: self.app, en: self.respaldos) }
+        #expect(Respaldo.deAntes(self.respaldos, app: self.app).map(\.dia) == [e.cuando])
+        // uno de antes de las listas: el de su carpeta
+        let bak = Respaldo.lugarDelDeAntes(self.respaldos, self.app)
+        for x in try FileManager.default.contentsOfDirectory(atPath: bak.path) where x != "App" { try FileManager.default.removeItem(at: bak.appendingPathComponent(x)) }
+        #expect(Respaldo.deAntes(self.respaldos, app: self.app).first?.dia.map { $0 > Date(timeIntervalSinceNow: -3600) } == true)
+    }
+    
     // MARK: Lo que se podía quitar sin que nadie lo notara
     
     /// Un disco que dice que copió y escribió otra cosa.

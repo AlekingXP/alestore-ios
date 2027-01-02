@@ -379,7 +379,11 @@ extension Respaldo
     /// Los de antes, con el día en que se hizo cada uno: para que la persona elija.
     static func deAntes(_ respaldos: URL, app: String) -> [(sitio: URL, dia: Date?)]
     {
-        return Self.losDeAntes(respaldos, app).map { x in (x, [x.appendingPathComponent(Self.archivoDelManifiesto), x].lazy.compactMap { (try? Self.clase($0))?.cambio }.first) }
+        return Self.losDeAntes(respaldos, app).map { x in
+            // lo dice su lista. La fecha de la carpeta, en uno que se trajo de fuera, es la del día en que entró
+            let suyo = (try? Self.manifiesto(de: x)).flatMap { $0 }.map { Date(timeIntervalSince1970: Double($0.cuando)) }
+            return (x, suyo ?? (try? Self.clase(x))?.cambio)
+        }
     }
 
     /// ¿Hay un respaldo de esta app que se pueda usar?
