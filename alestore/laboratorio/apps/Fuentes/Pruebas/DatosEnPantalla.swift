@@ -88,7 +88,7 @@ final class LecturaEnPantalla: XCTestCase {
                 let seSabe = queja.auditType == .dynamicType || (queja.auditType == .sufficientElementDescription && esUnIdentificador)
                 if seSabe { print("NO CUENTA \(que)") }
                 // a veces la queja no dice de qué elemento es, y no hay dónde mirar: queda escrita, con una foto de la pantalla
-                else if queja.element == nil || donde.isNull { print("SIN ELEMENTO \(que) \(queja.detailedDescription)"); foto("6 queja sin elemento") }
+                else if queja.element == nil || donde.isNull { print("SIN ELEMENTO \(que) \(queja.detailedDescription)"); self.foto("6 queja sin elemento") }
                 else if seVe.contains(donde) { XCTFail(que) } else { print("NO CUENTA, está tapado: \(que)") }
                 return true
             }

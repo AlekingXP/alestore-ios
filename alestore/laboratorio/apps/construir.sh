@@ -72,7 +72,9 @@ esac
 REGISTROS="$RAIZ/compilado/registros"
 mkdir -p generado salida "$REGISTROS"
 # Una app real lleva el nombre de su grupo escrito en el programa. Sale de Ajustes.xcconfig para no fijarlo aquí.
-printf '// Generado por construir.sh a partir de Ajustes.xcconfig.\nlet grupoDeAjustes = "%s"\n' "$GRUPO" > generado/Ajustes.swift
+# Y de qué código salió: la app D lo dice en el resultado que comparte.
+COMMIT="$(git rev-parse --short HEAD 2>/dev/null || echo desconocido)"
+printf '// Generado por construir.sh a partir de Ajustes.xcconfig.\nlet grupoDeAjustes = "%s"\nlet commitDeAjustes = "%s"\n' "$GRUPO" "$COMMIT" > generado/Ajustes.swift
 xcodegen generate --spec project.yml
 
 if [ "$SOLO_PROYECTO" = si ]; then

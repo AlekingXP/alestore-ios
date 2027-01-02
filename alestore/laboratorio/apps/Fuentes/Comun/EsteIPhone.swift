@@ -130,7 +130,7 @@ extension Alrededor {
 extension Resultado {
     static func deAhora(_ laboratorio: Laboratorio) -> Resultado {
         Resultado(
-            laboratorio, .deAhora, hecho: Date(), identificador: Bundle.main.bundleIdentifier ?? "", version: Vista.versionDeLaApp, aparato: .este,
+            laboratorio, .deAhora, hecho: Date(), identificador: Bundle.main.bundleIdentifier ?? "", version: "\(Vista.versionDeLaApp), \(commitDeAjustes)", aparato: .este,
             perfil: PerfilInstalado.actual.map { Perfil(vence: $0.vence, comodin: $0.esComodin, permisos: $0.permisos) }
         )
     }
