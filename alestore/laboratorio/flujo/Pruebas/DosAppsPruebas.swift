@@ -398,12 +398,12 @@ import Testing
         let deFuera = { (x: String) in ProcessInfo.processInfo.environment[x].flatMap(Int.init) }
         var azar = Azar(x: UInt64(deFuera("SEMILLA") ?? 20270103))
         var (preguntas, deMas, calladas, restauradas) = (0, 0, 0, 0)
-        for historia in 1 ... (deFuera("HISTORIAS") ?? 60)
+        for historia in 1 ... (deFuera("HISTORIAS") ?? 200)
         {
             let c = try Casa(), cuantas = Int.random(in: 2 ... 3, using: &azar)
             for x in Casa.apps.prefix(cuantas) { try c.pon(x) }
             c.mania = [nil, 5, 13, 14, 15, 17, 18].randomElement(using: &azar)!
-            for _ in 1 ... (deFuera("DIAS") ?? 40)
+            for _ in 1 ... (deFuera("DIAS") ?? 50)
             {
                 let app = Casa.apps.prefix(cuantas).randomElement(using: &azar)!
                 guard let que = try c.dia(app, relojLoco: relojLoco, &azar) else { continue }

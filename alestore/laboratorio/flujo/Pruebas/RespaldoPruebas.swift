@@ -2030,6 +2030,46 @@ import Testing
         }
     }
     
+    /// Uno que se guardaba por si acaso deja de serlo cuando la persona vuelve a otro día: es lo que tenía antes. Los siguientes que se guarden así no se lo llevan.
+    @Test(arguments: [true, false]) func elDeAntesDeVolverAOtroDiaNoSeVaConLosDudosos(loTrajo: Bool) throws
+    {
+        func otroDudoso(_ dia: String) throws
+        {
+            try self.pon("Documents/notas.txt", dia)
+            try self.pon("numero", "de \(dia)", en: self.grupo)
+            try self.respalda(dia)
+            try self.confirma(dia)
+            try self.vaciar()
+            try self.pon("numero", "más viejo que \(dia)", en: self.grupo)
+            try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -86400)], ofItemAtPath: self.grupo.appendingPathComponent("numero").path)
+            var e = self.encargo()
+            (e.noEstaba, e.deOtras) = (true, ["group.com.ejemplo"])
+            let v = try Respaldo.restaurar(e)
+            Respaldo.apuntarVuelta(self.respaldos, app: self.app, omitidos: v.omitidos)
+            #expect(!v.entera && self.lee("Documents/notas.txt") == dia)
+        }
+        try self.llenar()
+        try self.pon("Documents/notas.txt", "enero")
+        try self.respalda("enero")
+        try self.confirma("enero")
+        let enero = self.sitio.appendingPathComponent("enero")
+        try FileManager.default.copyItem(at: self.suyo, to: enero)
+        if !loTrajo { try FileManager.default.copyItem(at: enero, to: Respaldo.lugarDelDeAntes(self.respaldos, self.app)) }
+        try otroDudoso("marzo")
+        // vuelve a enero, traído de fuera o de los de antes: lo de marzo ya solo está en su respaldo
+        if loTrajo { try Respaldo.importar(enero, app: self.app, en: self.respaldos) } else { try Respaldo.intercambiar(self.respaldos, app: self.app, con: #require(self.deAntes.first)) }
+        var e = self.encargo()
+        (e.aEseDia, e.deOtras, e.gruposComoHoy) = (true, ["group.com.ejemplo"], true)
+        Respaldo.apuntarVuelta(self.respaldos, app: self.app, omitidos: try Respaldo.restaurar(e).omitidos)
+        #expect(self.lee("Documents/notas.txt") == "enero")
+        for dia in ["abril", "mayo", "junio"]
+        {
+            try otroDudoso(dia)
+            let hay = self.deAntes.map { self.lee("App/Documents/notas.txt", en: $0) }
+            #expect(hay.contains("marzo") && hay.count <= 3, "\(dia): \(hay)")
+        }
+    }
+    
     /// Con la app fuera pide uno de sus días, AleStore se cierra antes de devolverlo, y después la activa. Está terminando lo que pidió: se pregunta igual, y lo que solo
     /// tiene ese día no se da por devuelto.
     @Test func activarDespuesDePedirUnDiaEsTerminarDePedirlo() throws

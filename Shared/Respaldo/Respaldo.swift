@@ -406,10 +406,12 @@ extension Respaldo
         if let s = Self.seña(x) { van[s] = razon }
         Self.apuntar(van, respaldos, app)
     }
-    /// Con la marca de «sin devolver», ese es lo único que queda de los datos de la app: salga como salga de su lugar, no se borra solo.
-    private static func conservarSiEsLoUltimo(_ x: URL, _ respaldos: URL, _ app: String)
+    /// El que deja su lugar porque la persona trae otro o lo pide. Con la marca de «sin devolver» es lo único que queda de los datos de la app. Y uno que se guardaba
+    /// por si acaso pasa a ser lo que ella tenía antes de ese: ninguno de los dos se borra solo.
+    private static func conservarAlSalir(_ x: URL, _ respaldos: URL, _ app: String)
     {
-        if Self.tieneLoQueFalta(x, respaldos, app), Self.porQueSeConserva(x, respaldos, app) == nil { Self.conservar(x, .falta, respaldos, app) }
+        let razon = Self.porQueSeConserva(x, respaldos, app)
+        if razon == .dudoso || (razon == nil && Self.tieneLoQueFalta(x, respaldos, app)) { Self.conservar(x, .falta, respaldos, app) }
     }
     /// Donde espera el que se está cambiando de sitio, y el que se va cuando el cambio termina. Con nombre propio: lo de `.en-curso` se borra al empezar.
     private static func cambiando(_ respaldos: URL, _ app: String) -> URL { respaldos.appendingPathComponent(".cambiando." + app, isDirectory: true) }
@@ -1721,8 +1723,7 @@ extension Respaldo
 
         let (suyo, bak, cambiando, saliente) = (Self.lugar(respaldos, app), Self.lugarDelDeAntes(respaldos, app), Self.cambiando(respaldos, app), Self.saliente(respaldos, app))
         guard Self.existe(suyo) else { try disco.mover(nuevo, suyo); return trae != nil }
-        // con la marca, el que hay es lo único que queda de sus datos: pasa a ser uno de los que no se borran solos
-        Self.conservarSiEsLoUltimo(suyo, respaldos, app)
+        Self.conservarAlSalir(suyo, respaldos, app)
         // el de antes se va, menos si es de esos, o si guarda de un grupo algo que no está en los otros dos: entonces pasa a esperar detrás
         let (deBak, deSuyo) = ((try? Self.manifiesto(de: bak)).flatMap { $0 }, (try? Self.manifiesto(de: suyo)).flatMap { $0 })
         let esUnico = deBak.map { x in deSuyo.map { Self.tieneLoUnico(x, sin: $0) } == true && trae.map { Self.tieneLoUnico(x, sin: $0) } != false } == true
@@ -1766,7 +1767,7 @@ extension Respaldo
         let conservados = Self.conservados(respaldos, app)
         if !desistiendo
         {
-            Self.conservarSiEsLoUltimo(suyo, respaldos, app)
+            Self.conservarAlSalir(suyo, respaldos, app)
             Self.conservar(elegido, cual == nil ? .falta : .elegido, respaldos, app)
         }
         var bien = false
